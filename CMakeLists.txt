@@ -1,0 +1,78 @@
+cmake_minimum_required(VERSION 3.16)
+project(SpriteGenerator VERSION 1.0 LANGUAGES CXX)
+
+# C++ port of the Godot sprite generator. Sources live in cpp/ (that folder
+# has a .gdignore so the Godot editor leaves it alone).
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Target ISA. "native" tunes for the build machine; "x86-64-v4" makes a
+# portable AVX-512 binary; "x86-64" / "x86-64-v3" build the scalar noise path.
+set(SPRITEGEN_ARCH "native" CACHE STRING "Value passed to -march (empty: compiler default)")
+option(SPRITEGEN_USE_ZLIB "Compress PNGs with zlib when found" ON)
+option(SPRITEGEN_BUILD_TESTS "Build tests" ON)
+
+find_package(Threads REQUIRED)
+if(SPRITEGEN_USE_ZLIB)
+  find_package(ZLIB)
+endif()
+
+add_library(spritegen STATIC
+  cpp/src/generator.cpp
+  cpp/src/names.cpp
+  cpp/src/noise.cpp
+  cpp/src/png.cpp
+)
+target_include_directories(spritegen PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/cpp/include)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(spritegen PUBLIC -Wall -Wextra
+    # Bit-exact results with the Godot original: never fuse a*b+c into FMA.
+    -ffp-contract=off)
+  if(SPRITEGEN_ARCH)
+    target_compile_options(spritegen PUBLIC -march=${SPRITEGEN_ARCH})
+  endif()
+  # Avoid 256-bit-only tuning so the auto-vectorized CA loops use zmm registers too.
+  include(CheckCXXCompilerFlag)
+  check_cxx_compiler_flag(-mprefer-vector-width=512 SPRITEGEN_HAS_PVW)
+  if(SPRITEGEN_HAS_PVW)
+    target_compile_options(spritegen PUBLIC -mprefer-vector-width=512)
+  endif()
+elseif(MSVC)
+  target_compile_options(spritegen PUBLIC /fp:precise /arch:AVX512)
+endif()
+
+if(ZLIB_FOUND)
+  target_link_libraries(spritegen PRIVATE ZLIB::ZLIB)
+  target_compile_definitions(spritegen PRIVATE SPRITEGEN_HAVE_ZLIB=1)
+else()
+  target_compile_definitions(spritegen PRIVATE SPRITEGEN_HAVE_ZLIB=0)
+endif()
+
+add_executable(spritegen-cli cpp/tools/main.cpp)
+set_target_properties(spritegen-cli PROPERTIES OUTPUT_NAME spritegen)
+target_link_libraries(spritegen-cli PRIVATE spritegen Threads::Threads)
+
+if(SPRITEGEN_BUILD_TESTS)
+  enable_testing()
+  add_executable(spritegen_tests cpp/tests/test_core.cpp)
+  target_link_libraries(spritegen_tests PRIVATE spritegen Threads::Threads)
+  add_test(NAME core COMMAND spritegen_tests)
+
+  add_executable(godot_parity cpp/tests/godot_parity.cpp)
+  target_link_libraries(godot_parity PRIVATE spritegen)
+  # Reference dumps produced by the original GDScript (cpp/tests/godot/reference.gd).
+  set(_ref ${CMAKE_CURRENT_SOURCE_DIR}/cpp/tests/godot)
+  if(EXISTS ${_ref}/reference_sprites.txt)
+    add_test(NAME godot_sprites COMMAND godot_parity sprites ${_ref}/reference_sprites.txt)
+  endif()
+  if(EXISTS ${_ref}/reference_noise.txt)
+    add_test(NAME godot_noise COMMAND godot_parity noise ${_ref}/reference_noise.txt)
+  endif()
+endif()

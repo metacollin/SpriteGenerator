@@ -1,0 +1,131 @@
+#include "spritegen/png.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+
+#if SPRITEGEN_HAVE_ZLIB
+#include <zlib.h>
+#endif
+
+namespace spritegen {
+
+namespace {
+
+#if !SPRITEGEN_HAVE_ZLIB
+const std::array<uint32_t, 256>& crc_table() {
+    static const std::array<uint32_t, 256> table = [] {
+        std::array<uint32_t, 256> t{};
+        for (uint32_t n = 0; n < 256; ++n) {
+            uint32_t c = n;
+            for (int k = 0; k < 8; ++k) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            t[n] = c;
+        }
+        return t;
+    }();
+    return table;
+}
+#endif
+
+uint32_t crc32_update(uint32_t crc, const uint8_t* data, std::size_t len) {
+#if SPRITEGEN_HAVE_ZLIB
+    return static_cast<uint32_t>(::crc32(crc, data, static_cast<uInt>(len)));
+#else
+    const auto& t = crc_table();
+    crc ^= 0xFFFFFFFFu;
+    for (std::size_t i = 0; i < len; ++i) crc = t[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
+    return crc ^ 0xFFFFFFFFu;
+#endif
+}
+
+void put32(std::vector<uint8_t>& out, uint32_t v) {
+    out.push_back(static_cast<uint8_t>(v >> 24));
+    out.push_back(static_cast<uint8_t>(v >> 16));
+    out.push_back(static_cast<uint8_t>(v >> 8));
+    out.push_back(static_cast<uint8_t>(v));
+}
+
+void chunk(std::vector<uint8_t>& out, const char* type, const uint8_t* data, std::size_t len) {
+    put32(out, static_cast<uint32_t>(len));
+    const std::size_t start = out.size();
+    out.insert(out.end(), type, type + 4);
+    if (len) out.insert(out.end(), data, data + len);
+    put32(out, crc32_update(0, out.data() + start, len + 4));
+}
+
+std::vector<uint8_t> deflate_zlib(const std::vector<uint8_t>& raw, int level) {
+#if SPRITEGEN_HAVE_ZLIB
+    uLongf bound = compressBound(static_cast<uLong>(raw.size()));
+    std::vector<uint8_t> out(bound);
+    if (level < 0) level = 0;
+    if (level > 9) level = 9;
+    if (compress2(out.data(), &bound, raw.data(), static_cast<uLong>(raw.size()), level) != Z_OK)
+        return {};
+    out.resize(bound);
+    return out;
+#else
+    (void)level;
+    // zlib header + stored blocks + adler32
+    std::vector<uint8_t> out = {0x78, 0x01};
+    std::size_t pos = 0;
+    do {
+        const std::size_t n = std::min<std::size_t>(65535, raw.size() - pos);
+        const bool last = pos + n == raw.size();
+        out.push_back(last ? 1 : 0);
+        out.push_back(static_cast<uint8_t>(n));
+        out.push_back(static_cast<uint8_t>(n >> 8));
+        out.push_back(static_cast<uint8_t>(~n));
+        out.push_back(static_cast<uint8_t>((~n) >> 8));
+        out.insert(out.end(), raw.begin() + pos, raw.begin() + pos + n);
+        pos += n;
+    } while (pos < raw.size());
+    uint32_t a = 1, b = 0;
+    for (uint8_t v : raw) {
+        a = (a + v) % 65521;
+        b = (b + a) % 65521;
+    }
+    put32(out, (b << 16) | a);
+    return out;
+#endif
+}
+
+}  // namespace
+
+bool png_has_zlib() { return SPRITEGEN_HAVE_ZLIB != 0; }
+
+std::vector<uint8_t> encode_png(const Image& img, int level) {
+    const std::size_t row = static_cast<std::size_t>(img.width) * 4;
+    std::vector<uint8_t> raw((row + 1) * img.height);
+    for (int y = 0; y < img.height; ++y) {
+        raw[y * (row + 1)] = 0;  // filter: none
+        std::memcpy(&raw[y * (row + 1) + 1], img.rgba.data() + y * row, row);
+    }
+
+    std::vector<uint8_t> out = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+    uint8_t ihdr[13];
+    const uint32_t w = static_cast<uint32_t>(img.width), h = static_cast<uint32_t>(img.height);
+    const uint8_t hdr[13] = {static_cast<uint8_t>(w >> 24), static_cast<uint8_t>(w >> 16),
+                             static_cast<uint8_t>(w >> 8),  static_cast<uint8_t>(w),
+                             static_cast<uint8_t>(h >> 24), static_cast<uint8_t>(h >> 16),
+                             static_cast<uint8_t>(h >> 8),  static_cast<uint8_t>(h),
+                             8, 6, 0, 0, 0};  // 8-bit, RGBA, deflate, no filter, no interlace
+    std::memcpy(ihdr, hdr, sizeof ihdr);
+    chunk(out, "IHDR", ihdr, sizeof ihdr);
+    const std::vector<uint8_t> z = deflate_zlib(raw, level);
+    if (z.empty()) return {};
+    chunk(out, "IDAT", z.data(), z.size());
+    chunk(out, "IEND", nullptr, 0);
+    return out;
+}
+
+bool write_png(const std::string& path, const Image& img, int level) {
+    const std::vector<uint8_t> data = encode_png(img, level);
+    if (data.empty()) return false;
+    std::unique_ptr<FILE, int (*)(FILE*)> f(std::fopen(path.c_str(), "wb"), &std::fclose);
+    if (!f) return false;
+    return std::fwrite(data.data(), 1, data.size(), f.get()) == data.size();
+}
+
+}  // namespace spritegen
