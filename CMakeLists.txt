@@ -61,9 +61,16 @@ target_link_libraries(spritegen-cli PRIVATE spritegen Threads::Threads)
 
 if(SPRITEGEN_BUILD_TESTS)
   enable_testing()
-  add_executable(spritegen_tests cpp/tests/test_core.cpp)
+  # One test binary; one CTest entry per suite (`spritegen_tests --list`).
+  add_executable(spritegen_tests
+    cpp/tests/test_main.cpp
+    cpp/tests/test_core.cpp
+    cpp/tests/test_golden.cpp
+  )
   target_link_libraries(spritegen_tests PRIVATE spritegen Threads::Threads)
-  add_test(NAME core COMMAND spritegen_tests)
+  foreach(suite core golden)
+    add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
+  endforeach()
 
   add_executable(godot_parity cpp/tests/godot_parity.cpp)
   target_link_libraries(godot_parity PRIVATE spritegen)

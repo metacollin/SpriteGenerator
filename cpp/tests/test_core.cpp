@@ -13,19 +13,9 @@
 #include "spritegen/generator.hpp"
 #include "spritegen/noise.hpp"
 #include "spritegen/png.hpp"
+#include "check.hpp"
 
 using namespace spritegen;
-
-static int failures = 0;
-#define CHECK(cond, ...)                                  \
-    do {                                                  \
-        if (!(cond)) {                                    \
-            ++failures;                                   \
-            std::fprintf(stderr, "FAIL %s:%d: ", __FILE__, __LINE__); \
-            std::fprintf(stderr, __VA_ARGS__);            \
-            std::fprintf(stderr, "\n");                   \
-        }                                                 \
-    } while (0)
 
 static void test_noise_kernel() {
     std::mt19937_64 rng(1234);
@@ -157,18 +147,11 @@ static void test_png() {
     CHECK(png.size() > 40 && png[1] == 'P' && png[2] == 'N' && png[3] == 'G', "png encoding failed");
 }
 
-int main() {
-    std::printf("noise kernel: %s\n", osn_simd_enabled() ? "AVX-512" : "scalar");
+TEST_SUITE(core) {
     test_noise_kernel();
     test_perm_init();
     test_fractal_batch();
     test_generation();
     test_threads();
     test_png();
-    if (failures) {
-        std::fprintf(stderr, "%d failure(s)\n", failures);
-        return 1;
-    }
-    std::printf("all core tests passed\n");
-    return 0;
 }
