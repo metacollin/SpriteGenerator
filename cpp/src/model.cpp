@@ -99,6 +99,9 @@ void SpriteModel::palette(std::vector<uint32_t>& out) const {
             out.push_back(p.outline_shadow);
         }
     }
+    for (const EyeDesc& e : eyes)
+        for (uint32_t c : {e.sclera, e.sclera_shadow, e.iris, e.iris_dark, e.pupil, e.glint, e.lid, e.lash})
+            out.push_back(c);
     std::sort(out.begin(), out.end());
     out.erase(std::unique(out.begin(), out.end()), out.end());
 }

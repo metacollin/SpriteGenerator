@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "spritegen/eyes.hpp"
 #include "spritegen/model.hpp"
 
 namespace spritegen {
@@ -28,16 +29,20 @@ struct AnimSpec {
     bool glance = true;
 };
 
-// Maps an output position to a source position, in model cell coordinates.
+// Maps an output position to a source position. x is measured from the
+// sprite's mirror axis (u = x - (width - 1) / 2) so that mirror-symmetric
+// motion produces exactly mirrored coordinates:
+//   source_u = a * u + b * y + tx,   source_y = c * u + d * y + ty
 struct Affine2 {
     double a = 1, b = 0, c = 0, d = 1, tx = 0, ty = 0;
-    double x(double px, double py) const { return a * px + b * py + tx; }
-    double y(double px, double py) const { return c * px + d * py + ty; }
+    double u(double pu, double py) const { return a * pu + b * py + tx; }
+    double y(double pu, double py) const { return c * pu + d * py + ty; }
     bool linear_identity() const { return a == 1 && b == 0 && c == 0 && d == 1; }
     // inverse map of "move by (dx, dy)"
     static Affine2 moved(double dx, double dy);
-    // inverse map of "scale by (sx, sy) about (px, py), then move by (dx, dy)"
-    static Affine2 scaled(double sx, double sy, double px, double py, double dx = 0, double dy = 0);
+    // inverse map of "scale by (sx, sy) about (pu, py), then move by (dx, dy)";
+    // pu is relative to the mirror axis
+    static Affine2 scaled(double sx, double sy, double pu, double py, double dx = 0, double dy = 0);
 };
 
 struct PartPose {
@@ -47,6 +52,7 @@ struct PartPose {
 
 struct FramePose {
     std::vector<PartPose> parts;  // one per model part
+    std::vector<EyeState> eyes;   // one per model eye (empty: all open, looking ahead)
 };
 
 // Model cell (0, 0) is drawn at canvas pixel (ox, oy).
@@ -90,12 +96,23 @@ public:
     // Canvas for a style; depends only on the options and sprite size.
     static Canvas canvas_for(const AnimSpec& spec, int width, int height);
 
+    // eye state at a frame (blinks and glances of the idle style)
+    EyeState eye_state(int frame) const;
+
 private:
+    struct Glance {
+        int start;
+        float gx, gy;
+    };
     const SpriteModel* model_ = nullptr;
     AnimSpec spec_;
     int frames_ = 1;
     Clock clock_;
     Canvas canvas_;
+    std::vector<int> blinks_;     // blink centre frames
+    double blink_half_ = 1.5;     // blink half width in frames
+    std::vector<Glance> glances_;  // gaze segments, sorted by start frame
+    int glance_blend_ = 1;        // frames to move the eyes between targets
 };
 
 // The original Godot bob offset: round(sin(lifetime + 2*pi*frame/frames) * A).

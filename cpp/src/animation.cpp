@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "spritegen/detmath.hpp"
+#include "spritegen/rng.hpp"
 
 namespace spritegen {
 
@@ -46,12 +47,12 @@ Affine2 Affine2::moved(double dx, double dy) {
     return t;
 }
 
-Affine2 Affine2::scaled(double sx, double sy, double px, double py, double dx, double dy) {
+Affine2 Affine2::scaled(double sx, double sy, double pu, double py, double dx, double dy) {
     // forward: out = p + s * (src - p) + d  =>  src = p + (out - d - p) / s
     Affine2 t;
     t.a = 1.0 / sx;
     t.d = 1.0 / sy;
-    t.tx = px - (px + dx) / sx;
+    t.tx = pu == 0 && dx == 0 ? 0.0 : pu - (pu + dx) / sx;
     t.ty = py - (py + dy) / sy;
     return t;
 }
@@ -144,12 +145,102 @@ void Animator::setup(const SpriteModel& model, const AnimSpec& spec) {
     }
     clock_ = Clock(frames_, cycles);
     canvas_ = canvas_for(spec, model.width, model.height);
+
+    // idle: blinks and glances, from their own random stream
+    blinks_.clear();
+    glances_.clear();
+    if (spec.style == AnimStyle::Idle && !model.eyes.empty()) {
+        const double fps = spec.fps > 0 ? spec.fps : 12.0;
+        const double seconds = frames_ / fps;
+        FeatureRng rng(model.seed, salt("anim"));
+        if (spec.blink && frames_ >= 4) {
+            FeatureRng rb = rng.fork(1);
+            const int n = seconds >= 1.5 ? std::max(1, static_cast<int>(seconds / 3.5)) : 0;
+            for (int i = 0; i < n; ++i) {
+                const int c = static_cast<int>(frames_ * ((i + 0.25 + 0.5 * rb.uniform()) / n)) % frames_;
+                blinks_.push_back(c);
+                if (rb.chance(0.15))
+                    blinks_.push_back((c + std::max(2, static_cast<int>(std::lround(0.25 * fps)))) % frames_);
+            }
+            blink_half_ = std::max(1.5, 0.12 * fps);
+        }
+        if (spec.glance && frames_ >= 6) {
+            FeatureRng rg = rng.fork(2);
+            const int segments = 2 + rg.below(2);
+            float px = 9, py = 9;
+            for (int j = 0; j < segments; ++j) {
+                const int start = static_cast<int>(frames_ * ((j + 0.3 * rg.uniform()) / segments));
+                float gx = 0, gy = 0;
+                for (int tries = 0; tries < 4; ++tries) {
+                    const double u = rg.uniform();
+                    gx = u < 0.5 ? 0.0f : (u < 0.7 ? -0.8f : (u < 0.9 ? 0.8f : 0.0f));
+                    gy = u >= 0.9 ? -0.7f : 0.0f;
+                    if (gx != px || gy != py) break;
+                }
+                glances_.push_back(Glance{start, gx, gy});
+                px = gx;
+                py = gy;
+            }
+            glance_blend_ = std::max(1, static_cast<int>(std::lround(0.08 * fps)));
+        }
+    }
+}
+
+EyeState Animator::eye_state(int frame) const {
+    EyeState st;
+    const int F = frames_;
+    frame %= F;
+    for (int c : blinks_) {
+        int d = std::abs(frame - c);
+        d = std::min(d, F - d);
+        st.closure = std::max(st.closure, static_cast<float>(std::clamp(1.0 - d / blink_half_, 0.0, 1.0)));
+    }
+    if (!glances_.empty()) {
+        // the segment containing `frame` (cyclic) and the one before it
+        int cur = static_cast<int>(glances_.size()) - 1;
+        for (int j = 0; j < static_cast<int>(glances_.size()); ++j)
+            if (glances_[j].start <= frame) cur = j;
+        const Glance& g = glances_[cur];
+        const Glance& prev = glances_[(cur + glances_.size() - 1) % glances_.size()];
+        int since = frame - g.start;
+        if (since < 0) since += F;
+        double t = since >= glance_blend_ ? 1.0 : detmath::smoothstep(0, glance_blend_ + 1.0, since + 1.0);
+        st.gx = static_cast<float>(prev.gx + (g.gx - prev.gx) * t);
+        st.gy = static_cast<float>(prev.gy + (g.gy - prev.gy) * t);
+    }
+    return st;
 }
 
 void Animator::pose(int frame, FramePose& out) const {
     const SpriteModel& m = *model_;
     out.parts.assign(m.parts.size(), PartPose{});
+    out.eyes.assign(m.eyes.size(), EyeState{});
     switch (spec_.style) {
+        case AnimStyle::Idle: {
+            // breathing: the main body squashes and stretches about its feet
+            const double breath = clock_.sin(frame);
+            for (std::size_t i = 0; i < m.parts.size(); ++i) {
+                const Part& p = m.parts[i];
+                if (p.kind == PartKind::Hole) continue;
+                const bool body = static_cast<int>(i) == m.main_body || (m.main_body >= 0 && p.twin == m.main_body);
+                if (body) {
+                    // the main body (and its mirror twin) breathe about the mirror axis
+                    const Part& mb = m.parts[m.main_body];
+                    const double a = std::min(0.045, 2.0 / std::max(1, mb.box.h()));
+                    out.parts[i].inv = Affine2::scaled(1 - 0.5 * a * breath, 1 + a * breath, 0.0, mb.box.y1 + 0.5);
+                } else {
+                    const double phi = p.lifetime / detmath::kTau;
+                    out.parts[i].inv = Affine2::moved(0, 0.5 * spec_.amplitude * clock_.sin(frame, phi));
+                }
+            }
+            for (std::size_t i = 0; i < m.parts.size(); ++i) {
+                const Part& p = m.parts[i];
+                if (p.kind == PartKind::Hole && p.parent >= 0) out.parts[i].inv = out.parts[p.parent].inv;
+            }
+            const EyeState st = eye_state(frame);
+            for (EyeState& e : out.eyes) e = st;
+            break;
+        }
         case AnimStyle::Bob:
             // the original: every part bobs with its own phase
             for (std::size_t i = 0; i < m.parts.size(); ++i)

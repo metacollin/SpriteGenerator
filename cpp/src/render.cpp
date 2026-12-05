@@ -4,15 +4,15 @@
 #include <cmath>
 #include <cstring>
 
+#include "spritegen/eyes.hpp"
+
 namespace spritegen {
 
 namespace {
 
-// Source column for a mapped x, rounding symmetrically about the mirror axis
-// xc = (width - 1) / 2 so that mirrored output cells pick mirrored sources.
-inline int round_x(double qx, int width) {
-    const double xc = (width - 1) * 0.5;
-    const double dx = qx - xc;
+// Source column for a mapped position du (relative to the mirror axis),
+// rounding symmetrically so that mirrored output cells pick mirrored sources.
+inline int round_x(double dx, int width) {
     const double adx = std::fabs(dx);
     if (width % 2) {  // the axis is a cell centre
         const int k = static_cast<int>(std::floor(adx + 0.5));
@@ -66,22 +66,40 @@ void Raster1x::render(const SpriteModel& m, const FramePose& pose, const Canvas&
             cur_.push_back(Px{k, rgba});
         };
 
+        // eyes are recoloured for the frame's blink / gaze state
+        const bool eye = part.eye >= 0 && part.eye < static_cast<int>(pose.eyes.size());
+        if (eye) {
+            eye_colors(m, m.eyes[part.eye], pose.eyes[part.eye], eye_cols_);
+            eye_grid_.assign(static_cast<std::size_t>(part.box.w()) * part.box.h(), 0);
+            for (std::size_t k = 0; k < part.cells.size(); ++k)
+                eye_grid_[static_cast<std::size_t>(part.cells[k].y - part.box.y0) * part.box.w() +
+                          (part.cells[k].x - part.box.x0)] = eye_cols_[k];
+        }
+        const auto colour = [&](int sx, int sy) {
+            return eye ? eye_grid_[static_cast<std::size_t>(sy - part.box.y0) * part.box.w() + (sx - part.box.x0)]
+                       : m.rgba_at(sx, sy);
+        };
+
         const Affine2& t = pp.inv;
         if (t.linear_identity() && t.tx == std::floor(t.tx)) {
             // translation by whole cells horizontally: a plain shift
             const int sx = static_cast<int>(t.tx);
             const int sy = static_cast<int>(std::floor(t.ty + 0.5));
-            for (const ModelCell& c : part.cells) put(c.x - sx + cv.ox, c.y - sy + cv.oy, c.rgba);
+            for (std::size_t k = 0; k < part.cells.size(); ++k) {
+                const ModelCell& c = part.cells[k];
+                put(c.x - sx + cv.ox, c.y - sy + cv.oy, eye ? eye_cols_[k] : c.rgba);
+            }
         } else {
             // inverse mapping over the forward-mapped bounding box
             const double det = t.a * t.d - t.b * t.c;
             if (det == 0) continue;
             const double ia = t.d / det, ib = -t.b / det, ic = -t.c / det, id = t.a / det;
             double x0 = 1e30, y0 = 1e30, x1 = -1e30, y1 = -1e30;
+            const double xc = (m.width - 1) * 0.5;
             for (int k = 0; k < 4; ++k) {
-                const double sxp = (k & 1 ? part.box.x1 + 1.0 : part.box.x0 - 1.0) - t.tx;
+                const double sxp = (k & 1 ? part.box.x1 + 1.0 : part.box.x0 - 1.0) - xc - t.tx;
                 const double syp = (k & 2 ? part.box.y1 + 1.0 : part.box.y0 - 1.0) - t.ty;
-                const double ox = ia * sxp + ib * syp, oy = ic * sxp + id * syp;
+                const double ox = ia * sxp + ib * syp + xc, oy = ic * sxp + id * syp;
                 x0 = std::min(x0, ox);
                 y0 = std::min(y0, oy);
                 x1 = std::max(x1, ox);
@@ -93,10 +111,11 @@ void Raster1x::render(const SpriteModel& m, const FramePose& pose, const Canvas&
             const int oy1 = std::min(static_cast<int>(std::ceil(y1)) + 1, cv.h - 1 - cv.oy);
             for (int oy = oy0; oy <= oy1; ++oy) {
                 for (int ox = ox0; ox <= ox1; ++ox) {
-                    const int sx = round_x(t.x(ox, oy), m.width);
-                    const int sy = static_cast<int>(std::floor(t.y(ox, oy) + 0.5));
+                    const double pu = ox - xc;  // exact (integer or half-integer)
+                    const int sx = round_x(t.u(pu, oy), m.width);
+                    const int sy = static_cast<int>(std::floor(t.y(pu, oy) + 0.5));
                     if (m.label_at(sx, sy) != i) continue;
-                    put(ox + cv.ox, oy + cv.oy, m.rgba_at(sx, sy));
+                    put(ox + cv.ox, oy + cv.oy, colour(sx, sy));
                 }
             }
         }

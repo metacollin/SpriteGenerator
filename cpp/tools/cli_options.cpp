@@ -33,12 +33,16 @@ Look:
       --markings M      none | auto | belly | spots | stripes (enhanced; default auto)
       --dither          ordered dithering between shades (enhanced)
       --ramp N          shades per body ramp, 3-16 (enhanced; default 7)
+      --eyes E          classic | auto | none (default classic). auto turns eye-like
+                        holes into real eyes (or carves eye sockets) that can blink
 Presets (explicit options override them):
       --preset P        classic: the original look
-                        remaster: enhanced style, selective outline, float
-                        animation, MMPX 4x
+                        remaster: enhanced style, selective outline, eyes,
+                        idle animation, MMPX 4x, GIF
 Animation:
-      --anim STYLE      none | bob | float (default: none; bob if -f > 1)
+      --anim STYLE      none | bob | float | idle (default: none; bob if -f > 1)
+                        idle: breathing, floating parts, blinking/glancing eyes
+      --no-blink, --no-glance   disable those parts of the idle animation
   -f, --frames N        frames per loop (default per style; -f N alone = classic bob)
       --fps F           frames per second for GIF/APNG/JSON timing (default 12)
       --cycles N        motion cycles per loop (default: from the style's speed)
@@ -107,7 +111,8 @@ void apply_preset(const std::string& name, ExportSpec& sp) {
     } else if (name == "remaster") {
         sp.features.style = Style::Enhanced;
         sp.features.outline = OutlineStyle::Selective;
-        sp.anim.style = AnimStyle::Float;
+        sp.features.eyes = EyeMode::Auto;
+        sp.anim.style = AnimStyle::Idle;
         sp.filter = Filter::Mmpx;
         sp.scale = 4;
         sp.formats = kFmtGif;
@@ -197,6 +202,13 @@ CliOptions parse_cli(int argc, char** argv) {
         } else if (a == "--markings") {
             const std::string s = val();
             if (!parse_markings(s, sp.features.markings)) die("unknown markings: " + s);
+        } else if (a == "--eyes") {
+            const std::string s = val();
+            if (!parse_eyes(s, sp.features.eyes)) die("unknown eye mode: " + s);
+        } else if (a == "--no-blink") {
+            sp.anim.blink = false;
+        } else if (a == "--no-glance") {
+            sp.anim.glance = false;
         } else if (a == "--dither") {
             sp.features.dither = true;
         } else if (a == "--ramp") {
@@ -205,7 +217,7 @@ CliOptions parse_cli(int argc, char** argv) {
             const std::string s = val();
             if (!parse_anim(s, sp.anim.style)) die("unknown animation style: " + s);
             if (sp.anim.style != AnimStyle::None && sp.anim.style != AnimStyle::Bob &&
-                sp.anim.style != AnimStyle::Float)
+                sp.anim.style != AnimStyle::Float && sp.anim.style != AnimStyle::Idle)
                 die("animation style '" + s + "' is not available yet");
         } else if (a == "--fps") {
             sp.anim.fps = real(0.1, 1000);

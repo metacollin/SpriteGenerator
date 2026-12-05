@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "spritegen/eyes.hpp"
 #include "spritegen/image.hpp"
 #include "spritegen/palette.hpp"
 
@@ -92,13 +93,14 @@ struct SpriteModel {
     // 3 left of the cell); those use Part::outline_lit.
     uint8_t outline_lit_dirs = (1u << 2) | (1u << 3);
     Ramps ramps;  // enhanced style palettes (empty for classic models)
+    std::vector<EyeDesc> eyes;
 
     // Recomputes `label` and `cell_rgba` from the parts' cells.
     void rebuild_labels();
     // Recomputes boxes, centroids, main body, twins, hole parents and pivots.
     void compute_relations();
     // Sorted list of every colour the model can draw (cells and outlines).
-    void palette(std::vector<uint32_t>& out) const;
+    void palette(std::vector<uint32_t>& out) const;  // includes eye blink colours
     uint32_t rgba_at(int x, int y) const { return cell_rgba[static_cast<std::size_t>(y) * width + x]; }
     int label_at(int x, int y) const {
         return (x < 0 || y < 0 || x >= width || y >= height) ? -1 : label[static_cast<std::size_t>(y) * width + x];

@@ -86,6 +86,21 @@ redraws the colours:
   (`--markings auto|none|belly|spots|stripes`).
 * **Dithering:** optional ordered dithering between shades (`--dither`).
 
+#### Eyes and idle animation
+
+```sh
+./build/spritegen -s 107 --style enhanced --eyes auto --anim idle --format gif -x 4 --filter mmpx
+./build/spritegen -s 107 --preset remaster      # the same, in one option
+```
+
+* **`--eyes auto`:** small, compact holes high up on a body become real eyes
+  (sclera, iris, pupil, glint), and wide holes low on the centre line become
+  mouths. Sprites without such holes get eye sockets carved into the head.
+  `--eyes none` removes the original darkened eye centres.
+* **`--anim idle`:** the main body breathes (squash and stretch about its
+  feet), the other parts float, and the eyes blink and glance around. Use
+  `--no-blink` or `--no-glance` to turn those off.
+
 ### Fidelity to the Godot version
 
 The port repeats the GDScript pipeline step for step and consumes the random
