@@ -81,15 +81,18 @@ struct SpriteModel {
     std::vector<Part> parts;  // draw order
     int main_body = -1;       // largest body part
     ClassicInfo classic;
-    // Per cell (y * width + x): index of the body/hole/wing part owning it, or -1.
+    // Per cell (y * width + x): index of the body/hole/wing part owning it, or -1,
+    // and that cell's colour.
     std::vector<int16_t> label;
+    std::vector<uint32_t> cell_rgba;
 
-    // Recomputes `label` from the parts' cells.
+    // Recomputes `label` and `cell_rgba` from the parts' cells.
     void rebuild_labels();
     // Recomputes boxes, centroids, main body, twins, hole parents and pivots.
     void compute_relations();
     // Sorted list of every colour the model can draw (cells and outlines).
     void palette(std::vector<uint32_t>& out) const;
+    uint32_t rgba_at(int x, int y) const { return cell_rgba[static_cast<std::size_t>(y) * width + x]; }
     int label_at(int x, int y) const {
         return (x < 0 || y < 0 || x >= width || y >= height) ? -1 : label[static_cast<std::size_t>(y) * width + x];
     }

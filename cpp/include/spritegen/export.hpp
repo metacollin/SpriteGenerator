@@ -1,0 +1,64 @@
+// Exporter: the whole per-sprite pipeline (generate -> model -> animate ->
+// render -> magnify -> encode) as a library, one instance per thread.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "spritegen/animation.hpp"
+#include "spritegen/generator.hpp"
+#include "spritegen/image.hpp"
+#include "spritegen/model.hpp"
+#include "spritegen/render.hpp"
+#include "spritegen/upscale.hpp"
+
+namespace spritegen {
+
+enum Format : uint32_t { kFmtPng = 1, kFmtStrip = 2, kFmtGif = 4, kFmtApng = 8 };
+bool parse_formats(const std::string& list, uint32_t& out);
+
+struct ExportSpec {
+    Params params;
+    AnimSpec anim;  // style None with frames > 1 means the classic bob
+    Filter filter = Filter::Nearest;
+    int scale = 1;
+    int png_level = 6;
+    uint32_t formats = kFmtPng;
+
+    // Effective animation (resolves "frames > 1 without a style" to bob).
+    AnimSpec effective_anim() const;
+    // True when the output is produced by the original classic code path.
+    bool classic_fast_path() const;
+};
+
+struct OutputFile {
+    std::string ext;  // ".png", ".json", ".gif", ".apng"
+    std::vector<uint8_t> bytes;
+};
+
+struct ExportOutput {
+    std::string name;
+    std::vector<OutputFile> files;
+    Image tile;           // the still, or all frames as a strip (what --sheet packs)
+    uint64_t digest = 0;  // image_hash(tile)
+    int frames = 1;
+};
+
+class Exporter {
+public:
+    // Produces the sprite for `seed`. With want_files = false only `tile`,
+    // `name` and `digest` are filled. Returns false if encoding failed.
+    bool run(uint64_t seed, const ExportSpec& spec, ExportOutput& out, bool want_files);
+
+private:
+    SpriteGenerator gen_;
+    SpriteModel model_;
+    Animator anim_;
+    Raster1x raster_;
+    FramePose pose_;
+    Image frame_;
+    std::vector<Image> frames_;
+};
+
+}  // namespace spritegen

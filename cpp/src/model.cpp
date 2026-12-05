@@ -13,12 +13,15 @@ void Part::reset() {
 
 void SpriteModel::rebuild_labels() {
     label.assign(static_cast<std::size_t>(width) * height, -1);
+    cell_rgba.assign(static_cast<std::size_t>(width) * height, 0);
     for (std::size_t i = 0; i < parts.size(); ++i) {
         const Part& p = parts[i];
         if (p.kind == PartKind::Chain) continue;
         for (const ModelCell& c : p.cells)
-            if (c.x >= 0 && c.y >= 0 && c.x < width && c.y < height)
+            if (c.x >= 0 && c.y >= 0 && c.x < width && c.y < height) {
                 label[static_cast<std::size_t>(c.y) * width + c.x] = static_cast<int16_t>(i);
+                cell_rgba[static_cast<std::size_t>(c.y) * width + c.x] = c.rgba;
+            }
     }
 }
 

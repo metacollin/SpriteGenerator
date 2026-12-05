@@ -1,4 +1,5 @@
 #include "spritegen/generator.hpp"
+#include "spritegen/animation.hpp"
 #include "spritegen/model.hpp"
 
 #include <algorithm>
@@ -500,9 +501,8 @@ void SpriteGenerator::render_frame(Image& out, int frame, int frames, float ampl
     out.resize(image_width(), image_height() + 2 * margin);
     const int iw = out.width;
     uint8_t* px = out.rgba.data();
-    const double phase = frames > 0 ? 6.283185307179586 * frame / frames : 0.0;
     for (const Layer& layer : layers_) {
-        const int off = static_cast<int>(std::lround(std::sin(layer.lifetime + phase) * amplitude));
+        const int off = classic_bob_offset(layer.lifetime, frame, frames, amplitude);
         for_each_layer_pixel(layer, [&](int x, int y, uint32_t c) {
             const int yy = y + 1 + margin + off;
             std::memcpy(px + (static_cast<std::size_t>(yy) * iw + (x + 1)) * 4, &c, 4);

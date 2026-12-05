@@ -95,29 +95,93 @@ std::vector<uint8_t> deflate_zlib(const std::vector<uint8_t>& raw, int level) {
 
 bool png_has_zlib() { return SPRITEGEN_HAVE_ZLIB != 0; }
 
-std::vector<uint8_t> encode_png(const Image& img, int level) {
+namespace {
+
+// Scanlines with filter type 0 (none).
+std::vector<uint8_t> raw_rows(const Image& img) {
     const std::size_t row = static_cast<std::size_t>(img.width) * 4;
     std::vector<uint8_t> raw((row + 1) * img.height);
     for (int y = 0; y < img.height; ++y) {
-        raw[y * (row + 1)] = 0;  // filter: none
+        raw[y * (row + 1)] = 0;
         std::memcpy(&raw[y * (row + 1) + 1], img.rgba.data() + y * row, row);
     }
+    return raw;
+}
 
-    std::vector<uint8_t> out = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
-    uint8_t ihdr[13];
-    const uint32_t w = static_cast<uint32_t>(img.width), h = static_cast<uint32_t>(img.height);
+void ihdr(std::vector<uint8_t>& out, int width, int height) {
+    const uint32_t w = static_cast<uint32_t>(width), h = static_cast<uint32_t>(height);
     const uint8_t hdr[13] = {static_cast<uint8_t>(w >> 24), static_cast<uint8_t>(w >> 16),
                              static_cast<uint8_t>(w >> 8),  static_cast<uint8_t>(w),
                              static_cast<uint8_t>(h >> 24), static_cast<uint8_t>(h >> 16),
                              static_cast<uint8_t>(h >> 8),  static_cast<uint8_t>(h),
                              8, 6, 0, 0, 0};  // 8-bit, RGBA, deflate, no filter, no interlace
-    std::memcpy(ihdr, hdr, sizeof ihdr);
-    chunk(out, "IHDR", ihdr, sizeof ihdr);
-    const std::vector<uint8_t> z = deflate_zlib(raw, level);
+    chunk(out, "IHDR", hdr, sizeof hdr);
+}
+
+void be32(uint8_t* p, uint32_t v) {
+    p[0] = static_cast<uint8_t>(v >> 24);
+    p[1] = static_cast<uint8_t>(v >> 16);
+    p[2] = static_cast<uint8_t>(v >> 8);
+    p[3] = static_cast<uint8_t>(v);
+}
+
+}  // namespace
+
+std::vector<uint8_t> encode_png(const Image& img, int level) {
+    std::vector<uint8_t> out = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+    ihdr(out, img.width, img.height);
+    const std::vector<uint8_t> z = deflate_zlib(raw_rows(img), level);
     if (z.empty()) return {};
     chunk(out, "IDAT", z.data(), z.size());
     chunk(out, "IEND", nullptr, 0);
     return out;
+}
+
+std::vector<uint8_t> encode_apng(const std::vector<ApngFrame>& frames, int loops, int level) {
+    if (frames.empty()) return {};
+    const int w = frames[0].img->width, h = frames[0].img->height;
+    std::vector<uint8_t> out = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+    ihdr(out, w, h);
+    uint8_t actl[8];
+    be32(actl, static_cast<uint32_t>(frames.size()));
+    be32(actl + 4, static_cast<uint32_t>(loops));
+    chunk(out, "acTL", actl, sizeof actl);
+    uint32_t seq = 0;  // shared by fcTL and fdAT, starting at 0, no gaps
+    for (std::size_t f = 0; f < frames.size(); ++f) {
+        const ApngFrame& fr = frames[f];
+        if (fr.img->width != w || fr.img->height != h) return {};
+        uint8_t fctl[26] = {};
+        be32(fctl, seq++);
+        be32(fctl + 4, static_cast<uint32_t>(w));
+        be32(fctl + 8, static_cast<uint32_t>(h));
+        // x/y offset 0
+        fctl[20] = static_cast<uint8_t>(fr.delay_num >> 8);
+        fctl[21] = static_cast<uint8_t>(fr.delay_num);
+        fctl[22] = static_cast<uint8_t>(fr.delay_den >> 8);
+        fctl[23] = static_cast<uint8_t>(fr.delay_den);
+        fctl[24] = 0;  // dispose: none (every frame covers the whole canvas)
+        fctl[25] = 0;  // blend: source
+        chunk(out, "fcTL", fctl, sizeof fctl);
+        const std::vector<uint8_t> z = deflate_zlib(raw_rows(*fr.img), level);
+        if (z.empty()) return {};
+        if (f == 0) {
+            chunk(out, "IDAT", z.data(), z.size());  // the default image is frame 0
+        } else {
+            std::vector<uint8_t> fdat(4 + z.size());
+            be32(fdat.data(), seq++);
+            std::memcpy(fdat.data() + 4, z.data(), z.size());
+            chunk(out, "fdAT", fdat.data(), fdat.size());
+        }
+    }
+    chunk(out, "IEND", nullptr, 0);
+    return out;
+}
+
+bool write_file(const std::string& path, const std::vector<uint8_t>& data) {
+    if (data.empty()) return false;
+    std::unique_ptr<FILE, int (*)(FILE*)> f(std::fopen(path.c_str(), "wb"), &std::fclose);
+    if (!f) return false;
+    return std::fwrite(data.data(), 1, data.size(), f.get()) == data.size();
 }
 
 bool write_png(const std::string& path, const Image& img, int level) {

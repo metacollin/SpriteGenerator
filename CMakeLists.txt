@@ -24,14 +24,19 @@ if(SPRITEGEN_USE_ZLIB)
 endif()
 
 add_library(spritegen STATIC
+  cpp/src/animation.cpp
   cpp/src/detmath.cpp
+  cpp/src/export.cpp
   cpp/src/generator.cpp
+  cpp/src/gif.cpp
   cpp/src/image.cpp
   cpp/src/model.cpp
   cpp/src/names.cpp
   cpp/src/noise.cpp
   cpp/src/png.cpp
   cpp/src/render.cpp
+  cpp/src/sheet.cpp
+  cpp/src/upscale.cpp
 )
 target_include_directories(spritegen PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/cpp/include)
 
@@ -59,7 +64,7 @@ else()
   target_compile_definitions(spritegen PRIVATE SPRITEGEN_HAVE_ZLIB=0)
 endif()
 
-add_executable(spritegen-cli cpp/tools/main.cpp)
+add_executable(spritegen-cli cpp/tools/main.cpp cpp/tools/cli_options.cpp)
 set_target_properties(spritegen-cli PROPERTIES OUTPUT_NAME spritegen)
 target_link_libraries(spritegen-cli PRIVATE spritegen Threads::Threads)
 
@@ -72,9 +77,13 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_golden.cpp
     cpp/tests/test_math.cpp
     cpp/tests/test_model.cpp
+    cpp/tests/test_encoders.cpp
+    cpp/tests/test_upscale.cpp
+    cpp/tests/test_anim.cpp
   )
   target_link_libraries(spritegen_tests PRIVATE spritegen Threads::Threads)
-  foreach(suite core golden classic_invariants detmath feature_rng model_identity model_relations genhooks)
+  foreach(suite core golden classic_invariants detmath feature_rng model_identity model_relations genhooks
+                gif apng upscale anim_bob anim_clock anim_float exporter)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
 

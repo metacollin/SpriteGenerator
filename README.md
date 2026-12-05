@@ -14,6 +14,8 @@ produces sprites in batch from the command line on many cores.
 cmake -S . -B build                 # Release, -march=native by default
 cmake --build build -j
 ctest --test-dir build --output-on-failure
+cpp/tests/verify/ab_cli.sh          # byte-for-byte CLI comparison with the original port
+python3 cpp/tests/verify/check_outputs.py DIR   # decode GIF/APNG/JSON output with PIL/ffmpeg
 ```
 
 CMake options:
@@ -30,7 +32,7 @@ CMake options:
 ./build/spritegen -s 1337 -x 8                  # sprites/1337.png, upscaled 8x
 ./build/spritegen -s 0 -n 10000                 # 10k sprites, seeds 0..9999, all cores
 ./build/spritegen -n 256 --sheet 16 -x 2        # one 16x16 sprite sheet
-./build/spritegen -s 42 -f 8 -x 4               # 8-frame idle animation strip
+./build/spritegen -s 42 -f 8 -x 4               # classic 8-frame bob animation strip
 ./build/spritegen --bench -n 100000             # throughput, no files written
 ./build/spritegen --help
 ```
@@ -38,6 +40,29 @@ CMake options:
 Each run writes `manifest.tsv` with every sprite's seed and generated name.
 Options cover size (`-W/-H`, default 45x45), palette size (`-c`), `--no-outline`,
 upscaling, animation frames/amplitude and thread count (`-j`).
+
+#### Animation and output formats
+
+```sh
+# smooth floating animation, 24 frames, as GIF + APNG + strip/JSON, magnified 4x with MMPX
+./build/spritegen -s 42 --anim float --format gif,apng,strip -x 4 --filter mmpx
+```
+
+* `--anim none|bob|float`: `bob` is the original Godot animation (each part
+  jumps up and down); `float` moves the parts smoothly and keeps holes and eyes
+  attached to the body around them. Loops always contain a whole number of
+  motion cycles, so they are seamless at any frame count; `-f` sets the
+  frames per loop, `--fps` the playback rate, `--cycles` the number of motion
+  cycles.
+* `--format png,strip,gif,apng`: `png` is the still (or all frames side by
+  side), `strip` adds `<seed>.json` in Aseprite's array format (frame
+  rectangles, durations, a frame tag and an origin pivot), `gif` and `apng`
+  are animated files that loop forever.
+* `--filter nearest|epx|scale3x|mmpx` with `-x N` magnifies without blurring:
+  [Scale2x/EPX and Scale3x](https://www.scale2x.it/algorithm), and MMPX
+  (M. McGuire and M. Gagiu, "MMPX Style-Preserving Pixel-Art Magnification",
+  JCGT 2021), which keeps corners sharp while smoothing diagonals. All of them
+  only reuse the sprite's own colours.
 
 ### Fidelity to the Godot version
 

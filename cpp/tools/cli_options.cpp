@@ -1,0 +1,197 @@
+#include "cli_options.hpp"
+
+#include <algorithm>
+#include <cerrno>
+#include <cstdlib>
+#include <random>
+#include <thread>
+
+using namespace spritegen;
+
+void print_usage(FILE* f) {
+    std::fprintf(f,
+R"(usage: spritegen [options]
+
+Procedural pixel-art sprite generator (C++ port of the Godot SpriteGenerator).
+A seed produces the same sprite and name as the original Godot version.
+
+Sprite:
+  -W, --width N         sprite width in cells (default 45)
+  -H, --height N        sprite height in cells (default 45)
+  -c, --colors N        palette size (default 12)
+      --no-outline      disable the black outline
+Seeds:
+  -s, --seed S          first seed; sprites use S, S+1, ... (default: random)
+  -n, --count N         number of sprites (default 1)
+      --seeds a,b,c     explicit list of seeds (overrides --seed/--count)
+Animation:
+      --anim STYLE      none | bob | float (default: none; bob if -f > 1)
+  -f, --frames N        frames per loop (default per style; -f N alone = classic bob)
+      --fps F           frames per second for GIF/APNG/JSON timing (default 12)
+      --cycles N        motion cycles per loop (default: from the style's speed)
+  -a, --amplitude PX    bob / float amplitude in pixels (default 2)
+Output:
+  -o, --out DIR         output directory (default "sprites")
+      --format LIST     comma list of png, strip, gif, apng (default png)
+                        png: still, or all frames side by side when animated
+                        strip: the png plus <seed>.json (Aseprite format)
+  -x, --scale N         integer magnification (default 1)
+      --filter F        magnification filter: nearest | epx | scale3x | mmpx
+                        (default nearest)
+      --sheet COLS      pack all sprites into DIR/sheet.png with COLS columns
+      --png-level L     zlib level 0-9 (default 6)
+Performance:
+  -j, --threads N       worker threads (default: all hardware threads)
+      --bench           generate and render only (no files); print throughput
+  -q, --quiet           do not print names
+  -h, --help
+
+Files: DIR/<seed>.png|.json|.gif|.apng (or DIR/sheet.png) plus DIR/manifest.tsv.
+)");
+}
+
+[[noreturn]] void die(const std::string& msg) {
+    std::fprintf(stderr, "spritegen: %s\n", msg.c_str());
+    std::exit(2);
+}
+
+namespace {
+
+bool parse_u64(const char* s, uint64_t& out) {
+    char* end = nullptr;
+    errno = 0;
+    const unsigned long long v = std::strtoull(s, &end, 0);
+    if (errno || end == s || *end) return false;
+    out = v;
+    return true;
+}
+
+bool parse_int(const char* s, long long lo, long long hi, long long& out) {
+    char* end = nullptr;
+    errno = 0;
+    const long long v = std::strtoll(s, &end, 0);
+    if (errno || end == s || *end || v < lo || v > hi) return false;
+    out = v;
+    return true;
+}
+
+bool parse_double(const char* s, double lo, double hi, double& out) {
+    char* end = nullptr;
+    errno = 0;
+    const double v = std::strtod(s, &end);
+    if (errno || end == s || *end || !(v >= lo && v <= hi)) return false;
+    out = v;
+    return true;
+}
+
+}  // namespace
+
+CliOptions parse_cli(int argc, char** argv) {
+    CliOptions o;
+    ExportSpec& sp = o.spec;
+    uint64_t seed = 0;
+    bool seed_given = false;
+    long long count = 1;
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        auto val = [&]() -> const char* {
+            if (i + 1 >= argc) die("missing value for " + a);
+            return argv[++i];
+        };
+        auto num = [&](long long lo, long long hi) {
+            long long v;
+            const char* s = val();
+            if (!parse_int(s, lo, hi, v)) die("invalid value for " + a + ": " + s);
+            return v;
+        };
+        auto real = [&](double lo, double hi) {
+            double v;
+            const char* s = val();
+            if (!parse_double(s, lo, hi, v)) die("invalid value for " + a + ": " + s);
+            return v;
+        };
+        if (a == "-h" || a == "--help") {
+            print_usage(stdout);
+            std::exit(0);
+        } else if (a == "-W" || a == "--width") {
+            sp.params.width = static_cast<int>(num(1, 4096));
+        } else if (a == "-H" || a == "--height") {
+            sp.params.height = static_cast<int>(num(1, 4096));
+        } else if (a == "-c" || a == "--colors") {
+            sp.params.colors = static_cast<int>(num(2, 256));
+        } else if (a == "--no-outline") {
+            sp.params.outline = false;
+        } else if (a == "-s" || a == "--seed") {
+            const char* s = val();
+            if (!parse_u64(s, seed)) die(std::string("invalid seed: ") + s);
+            seed_given = true;
+        } else if (a == "-n" || a == "--count") {
+            count = num(1, 1LL << 40);
+        } else if (a == "--seeds") {
+            std::string list = val();
+            std::size_t pos = 0;
+            while (pos <= list.size()) {
+                const std::size_t comma = list.find(',', pos);
+                const std::string item =
+                    list.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
+                uint64_t v;
+                if (!parse_u64(item.c_str(), v)) die("invalid seed in --seeds: " + item);
+                o.seeds.push_back(v);
+                if (comma == std::string::npos) break;
+                pos = comma + 1;
+            }
+        } else if (a == "-o" || a == "--out") {
+            o.out_dir = val();
+        } else if (a == "-x" || a == "--scale") {
+            sp.scale = static_cast<int>(num(1, 64));
+        } else if (a == "-f" || a == "--frames") {
+            sp.anim.frames = static_cast<int>(num(1, 1024));
+        } else if (a == "-a" || a == "--amplitude") {
+            sp.anim.amplitude = static_cast<float>(real(0, 1000));
+        } else if (a == "--anim") {
+            const std::string s = val();
+            if (!parse_anim(s, sp.anim.style)) die("unknown animation style: " + s);
+            if (sp.anim.style != AnimStyle::None && sp.anim.style != AnimStyle::Bob &&
+                sp.anim.style != AnimStyle::Float)
+                die("animation style '" + s + "' is not available yet");
+        } else if (a == "--fps") {
+            sp.anim.fps = real(0.1, 1000);
+        } else if (a == "--cycles") {
+            sp.anim.cycles = static_cast<int>(num(1, 1000));
+        } else if (a == "--format") {
+            const std::string s = val();
+            if (!parse_formats(s, sp.formats)) die("invalid --format list: " + s);
+        } else if (a == "--filter") {
+            const std::string s = val();
+            if (!parse_filter(s, sp.filter)) die("unknown filter: " + s);
+            if (sp.filter == Filter::Hd) die("--filter hd is not available yet");
+        } else if (a == "--sheet") {
+            o.sheet_cols = static_cast<int>(num(1, 1 << 16));
+        } else if (a == "--png-level") {
+            sp.png_level = static_cast<int>(num(0, 9));
+        } else if (a == "-j" || a == "--threads") {
+            o.threads = static_cast<unsigned>(num(1, 4096));
+        } else if (a == "--bench") {
+            o.bench = true;
+        } else if (a == "-q" || a == "--quiet") {
+            o.quiet = true;
+        } else {
+            print_usage(stderr);
+            die("unknown option " + a);
+        }
+    }
+    if (o.seeds.empty()) {
+        if (!seed_given) {
+            std::random_device rd;
+            seed = (static_cast<uint64_t>(rd()) << 32 | rd()) & 0xFFFFFFFFu;  // like randi()
+        }
+        o.seeds.resize(static_cast<std::size_t>(count));
+        for (long long i = 0; i < count; ++i) o.seeds[i] = seed + static_cast<uint64_t>(i);
+    }
+    if (o.sheet_cols > 0 && (sp.formats & ~static_cast<uint32_t>(kFmtPng)))
+        die("--sheet writes a single PNG; it cannot be combined with --format " +
+            std::string("strip/gif/apng"));
+    if (o.threads == 0) o.threads = std::max(1u, std::thread::hardware_concurrency());
+    o.threads = static_cast<unsigned>(std::min<std::size_t>(o.threads, o.seeds.size()));
+    return o;
+}
