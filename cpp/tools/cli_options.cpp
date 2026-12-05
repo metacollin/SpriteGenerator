@@ -24,6 +24,19 @@ Seeds:
   -s, --seed S          first seed; sprites use S, S+1, ... (default: random)
   -n, --count N         number of sprites (default 1)
       --seeds a,b,c     explicit list of seeds (overrides --seed/--count)
+Look:
+      --style S         classic | enhanced (default classic). enhanced relights the
+                        sprite with rounded volumes and perceptual palettes
+      --outline-style S black | selective (default: black for classic,
+                        selective for enhanced: coloured, lighter where lit)
+      --light L         top-left | top (default top-left)
+      --markings M      none | auto | belly | spots | stripes (enhanced; default auto)
+      --dither          ordered dithering between shades (enhanced)
+      --ramp N          shades per body ramp, 3-16 (enhanced; default 7)
+Presets (explicit options override them):
+      --preset P        classic: the original look
+                        remaster: enhanced style, selective outline, float
+                        animation, MMPX 4x
 Animation:
       --anim STYLE      none | bob | float (default: none; bob if -f > 1)
   -f, --frames N        frames per loop (default per style; -f N alone = classic bob)
@@ -86,9 +99,31 @@ bool parse_double(const char* s, double lo, double hi, double& out) {
 
 }  // namespace
 
+namespace {
+
+void apply_preset(const std::string& name, ExportSpec& sp) {
+    if (name == "classic") {
+        sp = ExportSpec{};
+    } else if (name == "remaster") {
+        sp.features.style = Style::Enhanced;
+        sp.features.outline = OutlineStyle::Selective;
+        sp.anim.style = AnimStyle::Float;
+        sp.filter = Filter::Mmpx;
+        sp.scale = 4;
+        sp.formats = kFmtGif;
+    } else {
+        die("unknown preset: " + name);
+    }
+}
+
+}  // namespace
+
 CliOptions parse_cli(int argc, char** argv) {
     CliOptions o;
     ExportSpec& sp = o.spec;
+    // presets first, so explicit options override them
+    for (int i = 1; i + 1 < argc; ++i)
+        if (std::string(argv[i]) == "--preset") apply_preset(argv[i + 1], sp);
     uint64_t seed = 0;
     bool seed_given = false;
     long long count = 1;
@@ -148,6 +183,24 @@ CliOptions parse_cli(int argc, char** argv) {
             sp.anim.frames = static_cast<int>(num(1, 1024));
         } else if (a == "-a" || a == "--amplitude") {
             sp.anim.amplitude = static_cast<float>(real(0, 1000));
+        } else if (a == "--preset") {
+            val();  // applied above
+        } else if (a == "--style") {
+            const std::string s = val();
+            if (!parse_style(s, sp.features.style)) die("unknown style: " + s);
+        } else if (a == "--outline-style") {
+            const std::string s = val();
+            if (!parse_outline(s, sp.features.outline)) die("unknown outline style: " + s);
+        } else if (a == "--light") {
+            const std::string s = val();
+            if (!parse_light(s, sp.features.light)) die("unknown light: " + s);
+        } else if (a == "--markings") {
+            const std::string s = val();
+            if (!parse_markings(s, sp.features.markings)) die("unknown markings: " + s);
+        } else if (a == "--dither") {
+            sp.features.dither = true;
+        } else if (a == "--ramp") {
+            sp.features.ramp = static_cast<int>(num(3, 16));
         } else if (a == "--anim") {
             const std::string s = val();
             if (!parse_anim(s, sp.anim.style)) die("unknown animation style: " + s);

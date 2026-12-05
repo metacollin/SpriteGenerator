@@ -27,14 +27,18 @@ add_library(spritegen STATIC
   cpp/src/animation.cpp
   cpp/src/detmath.cpp
   cpp/src/export.cpp
+  cpp/src/features.cpp
   cpp/src/generator.cpp
   cpp/src/gif.cpp
   cpp/src/image.cpp
   cpp/src/model.cpp
   cpp/src/names.cpp
   cpp/src/noise.cpp
+  cpp/src/palette.cpp
+  cpp/src/pipeline.cpp
   cpp/src/png.cpp
   cpp/src/render.cpp
+  cpp/src/shading.cpp
   cpp/src/sheet.cpp
   cpp/src/upscale.cpp
 )
@@ -80,10 +84,12 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_encoders.cpp
     cpp/tests/test_upscale.cpp
     cpp/tests/test_anim.cpp
+    cpp/tests/test_shading.cpp
   )
   target_link_libraries(spritegen_tests PRIVATE spritegen Threads::Threads)
   foreach(suite core golden classic_invariants detmath feature_rng model_identity model_relations genhooks
-                gif apng upscale anim_bob anim_clock anim_float exporter)
+                gif apng upscale anim_bob anim_clock anim_float exporter
+                palette edt enhanced golden_enhanced)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
 

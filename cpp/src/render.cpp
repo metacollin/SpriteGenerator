@@ -102,16 +102,23 @@ void Raster1x::render(const SpriteModel& m, const FramePose& pose, const Canvas&
         }
 
         if (part.outline) {
-            for (const Px& p : cur_) {
-                const int x = static_cast<int>(p.idx % cv.w), y = static_cast<int>(p.idx / cv.w);
-                // down, right, up, left; an edge on the upper/left side faces the light
-                const int nx[4] = {x, x + 1, x, x - 1}, ny[4] = {y + 1, y, y - 1, y};
-                for (int k = 0; k < 4; ++k) {
-                    if (nx[k] < 0 || ny[k] < 0 || nx[k] >= cv.w || ny[k] >= cv.h) continue;
-                    const std::size_t n = static_cast<std::size_t>(ny[k]) * cv.w + nx[k];
-                    if (stamp_[n] == stamp) continue;
-                    const uint32_t col = k >= 2 ? part.outline_lit : part.outline_shadow;
-                    std::memcpy(px + n * 4, &col, 4);
+            // Outline cells facing the light (m.outline_lit_dirs) get the lit
+            // colour; where both apply, the shadow colour wins (second pass).
+            const bool two = part.outline_lit != part.outline_shadow;
+            for (int pass = two ? 0 : 1; pass < 2; ++pass) {
+                for (const Px& p : cur_) {
+                    const int x = static_cast<int>(p.idx % cv.w), y = static_cast<int>(p.idx / cv.w);
+                    // down, right, up, left of the cell
+                    const int nx[4] = {x, x + 1, x, x - 1}, ny[4] = {y + 1, y, y - 1, y};
+                    for (int k = 0; k < 4; ++k) {
+                        const bool lit = two && ((m.outline_lit_dirs >> k) & 1);
+                        if (two && lit != (pass == 0)) continue;
+                        if (nx[k] < 0 || ny[k] < 0 || nx[k] >= cv.w || ny[k] >= cv.h) continue;
+                        const std::size_t n = static_cast<std::size_t>(ny[k]) * cv.w + nx[k];
+                        if (stamp_[n] == stamp) continue;
+                        const uint32_t col = lit ? part.outline_lit : part.outline_shadow;
+                        std::memcpy(px + n * 4, &col, 4);
+                    }
                 }
             }
         }

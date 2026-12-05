@@ -404,7 +404,10 @@ void SpriteGenerator::apply_eye(const Group& g) {
         const float dx = ax - c.x;
         const float dy = ay - c.y;
         const float dist = std::sqrt(dx * dx + dy * dy);
-        if (static_cast<double>(dist) < cutoff) c.rgba = pack(darkened(c.color, 0.85f));
+        if (static_cast<double>(dist) < cutoff) {
+            c.rgba = pack(darkened(c.color, 0.85f));
+            c.dark = true;
+        }
     }
 }
 
@@ -557,7 +560,8 @@ void SpriteGenerator::export_model(SpriteModel& m) const {
         p.outline = params_.outline;
         p.cells.reserve(g.cell_end - g.cell_begin);
         for (uint32_t k = g.cell_begin; k < g.cell_end; ++k)
-            p.cells.push_back(ModelCell{cells_[k].x, cells_[k].y, cells_[k].rgba});
+            p.cells.push_back(ModelCell{cells_[k].x, cells_[k].y, cells_[k].rgba, 0.0f, 0,
+                                        static_cast<uint8_t>(cells_[k].dark ? ModelCell::kClassicPupil : 0)});
     }
     ClassicInfo& ci = m.classic;
     ci.scheme = scheme_;

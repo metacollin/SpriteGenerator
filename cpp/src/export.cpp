@@ -36,8 +36,8 @@ AnimSpec ExportSpec::effective_anim() const {
 
 bool ExportSpec::classic_fast_path() const {
     const AnimSpec a = effective_anim();
-    return (a.style == AnimStyle::None || a.style == AnimStyle::Bob) && filter == Filter::Nearest &&
-           formats == kFmtPng;
+    return features.is_classic() && (a.style == AnimStyle::None || a.style == AnimStyle::Bob) &&
+           filter == Filter::Nearest && formats == kFmtPng;
 }
 
 bool Exporter::run(uint64_t seed, const ExportSpec& spec, ExportOutput& out, bool want_files) {
@@ -64,15 +64,14 @@ bool Exporter::run(uint64_t seed, const ExportSpec& spec, ExportOutput& out, boo
         return true;
     }
 
-    gen_.generate(seed, spec.params);
-    out.name = gen_.name();
-    gen_.export_model(model_);
-    anim_.setup(model_, anim);
+    const SpriteModel& model = pipeline_.build(seed, spec.params, spec.features);
+    out.name = model.name;
+    anim_.setup(model, anim);
     const int n = anim_.frames();
     frames_.resize(n);
     for (int f = 0; f < n; ++f) {
         anim_.pose(f, pose_);
-        raster_.render(model_, pose_, anim_.canvas(), frame_);
+        raster_.render(model, pose_, anim_.canvas(), frame_);
         if (!upscale_filtered(frame_, spec.filter, spec.scale, frames_[f])) return false;
     }
     out.frames = n;
@@ -96,11 +95,11 @@ bool Exporter::run(uint64_t seed, const ExportSpec& spec, ExportOutput& out, boo
         meta.tag = anim_name(anim.style);
         const Canvas& cv = anim_.canvas();
         meta.pivot_x = frames_[0].width / 2;
-        meta.pivot_y = (cv.oy + model_.height) * spec.scale;
+        meta.pivot_y = (cv.oy + model.height) * spec.scale;
         meta.seed = seed;
         meta.name = out.name;
-        meta.style = "classic";
-        meta.body = "classic";
+        meta.style = style_name(spec.features.style);
+        meta.body = body_name(spec.features.body);
         meta.anim = anim_name(anim.style);
         meta.fps = anim.fps;
         meta.cycles = anim_.cycles();

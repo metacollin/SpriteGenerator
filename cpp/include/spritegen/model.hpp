@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "spritegen/image.hpp"
+#include "spritegen/palette.hpp"
 
 namespace spritegen {
 
@@ -29,6 +30,8 @@ enum class PartKind : uint8_t { Body, Hole, Chain, Wing };
 enum class HoleRole : uint8_t { Cavity, Eye, Mouth };
 
 struct ModelCell {
+    static constexpr uint8_t kClassicPupil = 1;  // darkened by the classic eye effect
+
     int16_t x, y;
     uint32_t rgba;     // colour as drawn (classic: incl. eye darkening)
     float shade = 0;   // lighting value 0..1 (enhanced style)
@@ -85,6 +88,10 @@ struct SpriteModel {
     // and that cell's colour.
     std::vector<int16_t> label;
     std::vector<uint32_t> cell_rgba;
+    // Outline directions that face the light (bit k: 0 down, 1 right, 2 up,
+    // 3 left of the cell); those use Part::outline_lit.
+    uint8_t outline_lit_dirs = (1u << 2) | (1u << 3);
+    Ramps ramps;  // enhanced style palettes (empty for classic models)
 
     // Recomputes `label` and `cell_rgba` from the parts' cells.
     void rebuild_labels();

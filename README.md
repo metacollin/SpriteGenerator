@@ -64,6 +64,28 @@ upscaling, animation frames/amplitude and thread count (`-j`).
   JCGT 2021), which keeps corners sharp while smoothing diagonals. All of them
   only reuse the sprite's own colours.
 
+#### Enhanced look
+
+```sh
+./build/spritegen -n 64 --sheet 8 -x 3 --style enhanced     # remastered colours, same creatures
+./build/spritegen -s 7 --preset remaster                    # enhanced + MMPX 4x + animation (GIF)
+```
+
+`--style enhanced` keeps each sprite's shape, names and overall hues. It
+redraws the colours:
+
+* **Lighting:** every part gets a rounded volume from its distance field and is
+  lit from the top left (`--light top` for symmetric light). The classic noise
+  patterns stay as surface detail. Holes are lit as cavities.
+* **Palettes:** perceptual OKLCH ramps whose shadows drift toward blue-violet
+  and highlights toward warm yellow, plus a complementary accent colour
+  (`--ramp N` shades).
+* **Outlines:** coloured instead of black, lighter on the edges that face the
+  light (`--outline-style selective|black`).
+* **Markings:** a belly patch, spots or stripes in the accent colour
+  (`--markings auto|none|belly|spots|stripes`).
+* **Dithering:** optional ordered dithering between shades (`--dither`).
+
 ### Fidelity to the Godot version
 
 The port repeats the GDScript pipeline step for step and consumes the random

@@ -100,6 +100,7 @@ private:
         int16_t x, y;
         uint32_t rgba;  // final 8-bit colour (darkened for eye pupils)
         Color color;    // shaded colour before quantization
+        bool dark = false;  // darkened as an eye pupil
     };
     struct Group {
         uint32_t cell_begin = 0, cell_end = 0;        // into cells_

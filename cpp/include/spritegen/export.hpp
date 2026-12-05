@@ -7,9 +7,11 @@
 #include <vector>
 
 #include "spritegen/animation.hpp"
+#include "spritegen/features.hpp"
 #include "spritegen/generator.hpp"
 #include "spritegen/image.hpp"
 #include "spritegen/model.hpp"
+#include "spritegen/pipeline.hpp"
 #include "spritegen/render.hpp"
 #include "spritegen/upscale.hpp"
 
@@ -20,6 +22,7 @@ bool parse_formats(const std::string& list, uint32_t& out);
 
 struct ExportSpec {
     Params params;
+    Features features;
     AnimSpec anim;  // style None with frames > 1 means the classic bob
     Filter filter = Filter::Nearest;
     int scale = 1;
@@ -53,7 +56,7 @@ public:
 
 private:
     SpriteGenerator gen_;
-    SpriteModel model_;
+    SpritePipeline pipeline_;
     Animator anim_;
     Raster1x raster_;
     FramePose pose_;
