@@ -19,14 +19,11 @@
 #include <string>
 #include <vector>
 
+#include "spritegen/image.hpp"
 #include "spritegen/noise.hpp"
 #include "spritegen/random.hpp"
 
 namespace spritegen {
-
-struct Color {
-    float r = 0.0f, g = 0.0f, b = 0.0f, a = 1.0f;
-};
 
 struct Params {
     int width = 45;     // sprite width in cells   (GUI default 45, range 10..128)
@@ -35,28 +32,23 @@ struct Params {
     bool outline = true;
 };
 
-// Tightly packed 8-bit RGBA image.
-struct Image {
-    int width = 0;
-    int height = 0;
-    std::vector<uint8_t> rgba;
+struct SpriteModel;
 
-    void resize(int w, int h) {
-        width = w;
-        height = h;
-        rgba.assign(static_cast<std::size_t>(w) * h * 4, 0);
-    }
-    uint8_t* pixel(int x, int y) { return rgba.data() + (static_cast<std::size_t>(y) * width + x) * 4; }
-    const uint8_t* pixel(int x, int y) const {
-        return rgba.data() + (static_cast<std::size_t>(y) * width + x) * 4;
-    }
+// Opt-in hooks into the classic pipeline (used by body plans). With no hooks
+// the pipeline is exactly the classic one.
+struct GenHooks {
+    // Probability that a cell starts filled, per mirrored column x in
+    // [0, ceil(W/2)) and row y: fill_prob[y * ceil(W/2) + x]. nullptr keeps
+    // the classic 0.52. The classic random draws are made either way.
+    const float* fill_prob = nullptr;
+    float boost_threshold = 0.3f;  // centre-column boost only where p > this
+    float walk_threshold = 0.2f;   // random-walk cells only where p > this
+    int ca_steps = 4;
+    // Called after the cellular automaton with the zero-padded map
+    // (1 = filled, index (y + 1) * pitch + (x + 1)).
+    void (*post_ca)(void* ctx, uint8_t* map, int pitch, int width, int height) = nullptr;
+    void* ctx = nullptr;
 };
-
-// Returns `src` scaled up by an integer factor (nearest neighbour).
-Image upscale(const Image& src, int factor);
-
-// Copies `src` into `dst` with its top-left corner at (x, y). Must fit.
-void blit(Image& dst, const Image& src, int x, int y);
 
 class SpriteGenerator {
 public:
@@ -70,6 +62,11 @@ public:
     // Runs the full pipeline. Afterwards name() and the render functions refer
     // to this sprite.
     void generate(uint64_t seed, const Params& params);
+    void generate(uint64_t seed, const Params& params, const GenHooks* hooks);
+
+    // Describes the generated sprite as a SpriteModel (parts in draw order,
+    // cells with their classic colours, palettes, noise lattice, ...).
+    void export_model(SpriteModel& out) const;
 
     const std::string& name() const { return name_; }
     const Params& params() const { return params_; }
@@ -144,8 +141,11 @@ private:
     void for_each_layer_pixel(const Layer& layer, Fn&& fn) const;
 
     Params params_;
+    uint64_t seed_ = 0;
+    const GenHooks* hooks_ = nullptr;  // only during generate()
     GodotRandom rng_;
     OpenSimplexNoise noise_, noise2_;
+    int32_t noise_seed_[2] = {0, 0};
 
     int pitch_ = 0;               // width + 2 (zero padding around the map)
     std::vector<uint8_t> map_;    // padded positive map

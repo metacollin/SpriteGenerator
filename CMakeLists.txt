@@ -24,10 +24,14 @@ if(SPRITEGEN_USE_ZLIB)
 endif()
 
 add_library(spritegen STATIC
+  cpp/src/detmath.cpp
   cpp/src/generator.cpp
+  cpp/src/image.cpp
+  cpp/src/model.cpp
   cpp/src/names.cpp
   cpp/src/noise.cpp
   cpp/src/png.cpp
+  cpp/src/render.cpp
 )
 target_include_directories(spritegen PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/cpp/include)
 
@@ -66,9 +70,11 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_main.cpp
     cpp/tests/test_core.cpp
     cpp/tests/test_golden.cpp
+    cpp/tests/test_math.cpp
+    cpp/tests/test_model.cpp
   )
   target_link_libraries(spritegen_tests PRIVATE spritegen Threads::Threads)
-  foreach(suite core golden classic_invariants)
+  foreach(suite core golden classic_invariants detmath feature_rng model_identity model_relations genhooks)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
 

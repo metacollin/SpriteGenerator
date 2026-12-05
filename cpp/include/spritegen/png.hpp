@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "spritegen/generator.hpp"
+#include "spritegen/image.hpp"
 
 namespace spritegen {
 

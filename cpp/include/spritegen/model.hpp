@@ -1,0 +1,98 @@
+// SpriteModel: a renderer-independent description of a generated sprite.
+//
+// SpriteGenerator::export_model() fills it from the classic pipeline; feature
+// passes (palettes, lighting, eyes, appendages, ...) then edit it, and the
+// renderers (Raster1x, RasterHD) draw it, optionally animated.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "spritegen/image.hpp"
+
+namespace spritegen {
+
+struct Vec2 {
+    float x = 0, y = 0;
+};
+
+// Inclusive cell bounds; empty when x1 < x0.
+struct Box {
+    int x0 = 0, y0 = 0, x1 = -1, y1 = -1;
+    bool empty() const { return x1 < x0; }
+    int w() const { return x1 - x0 + 1; }
+    int h() const { return y1 - y0 + 1; }
+};
+
+enum class PartKind : uint8_t { Body, Hole, Chain, Wing };
+enum class HoleRole : uint8_t { Cavity, Eye, Mouth };
+
+struct ModelCell {
+    int16_t x, y;
+    uint32_t rgba;     // colour as drawn (classic: incl. eye darkening)
+    float shade = 0;   // lighting value 0..1 (enhanced style)
+    uint8_t ramp = 0;  // palette ramp (enhanced style)
+    uint8_t flags = 0;
+};
+
+struct Part {
+    PartKind kind = PartKind::Body;
+    HoleRole role = HoleRole::Cavity;
+    int8_t z = 0;                // -1 behind, 0 normal, +1 in front (stable order)
+    bool outline = true;         // draw a 1-cell outline around the part
+    bool classic_eye = false;    // classic darkened-centre eye hole
+    int16_t classic_layer = -1;  // index in the classic draw order (-1: added)
+    int16_t parent = -1;         // part this one moves with (holes, attachments)
+    int16_t twin = -1;           // mirror-image part (itself if self-symmetric)
+    int16_t eye = -1;            // index into SpriteModel::eyes (later)
+    int16_t chain = -1;          // index into SpriteModel::chains (later)
+    int lifetime = 0;            // classic animation phase (GroupDrawer start_time)
+    int arr_size = 0;            // classic group size incl. outline entries
+    std::vector<ModelCell> cells;
+    Box box;
+    Vec2 centroid, pivot;
+    uint32_t outline_lit = 0xFF000000u;     // outline facing the light
+    uint32_t outline_shadow = 0xFF000000u;  // outline elsewhere
+
+    // Resets everything but keeps the capacity of `cells`.
+    void reset();
+};
+
+// Data of the classic pipeline that later passes reuse.
+struct ClassicInfo {
+    std::vector<Color> scheme, eye_scheme;
+    int32_t noise_seed[2] = {0, 0};
+    int max_col = 0;      // largest mirrored column index
+    int field1_cols = 0;  // field1 covers col_x in [-1, max_col + 1], y in [-1, H]
+    std::vector<float> field1;
+    std::vector<int> col_x;  // mirrored column per x
+
+    float field1_at(int cx, int y) const {
+        return field1[static_cast<std::size_t>(y + 1) * field1_cols + (cx + 1)];
+    }
+};
+
+struct SpriteModel {
+    int width = 0, height = 0;
+    uint64_t seed = 0;
+    std::string name;
+    bool outline = true;
+    std::vector<Part> parts;  // draw order
+    int main_body = -1;       // largest body part
+    ClassicInfo classic;
+    // Per cell (y * width + x): index of the body/hole/wing part owning it, or -1.
+    std::vector<int16_t> label;
+
+    // Recomputes `label` from the parts' cells.
+    void rebuild_labels();
+    // Recomputes boxes, centroids, main body, twins, hole parents and pivots.
+    void compute_relations();
+    // Sorted list of every colour the model can draw (cells and outlines).
+    void palette(std::vector<uint32_t>& out) const;
+    int label_at(int x, int y) const {
+        return (x < 0 || y < 0 || x >= width || y >= height) ? -1 : label[static_cast<std::size_t>(y) * width + x];
+    }
+};
+
+}  // namespace spritegen

@@ -1,0 +1,103 @@
+#include "spritegen/model.hpp"
+
+#include <algorithm>
+
+namespace spritegen {
+
+void Part::reset() {
+    std::vector<ModelCell> keep = std::move(cells);
+    keep.clear();
+    *this = Part{};
+    cells = std::move(keep);
+}
+
+void SpriteModel::rebuild_labels() {
+    label.assign(static_cast<std::size_t>(width) * height, -1);
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        const Part& p = parts[i];
+        if (p.kind == PartKind::Chain) continue;
+        for (const ModelCell& c : p.cells)
+            if (c.x >= 0 && c.y >= 0 && c.x < width && c.y < height)
+                label[static_cast<std::size_t>(c.y) * width + c.x] = static_cast<int16_t>(i);
+    }
+}
+
+void SpriteModel::compute_relations() {
+    main_body = -1;
+    std::size_t best = 0;
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        Part& p = parts[i];
+        p.box = Box{};
+        double sx = 0, sy = 0;
+        for (const ModelCell& c : p.cells) {
+            if (p.box.empty()) {
+                p.box = Box{c.x, c.y, c.x, c.y};
+            } else {
+                p.box.x0 = std::min<int>(p.box.x0, c.x);
+                p.box.y0 = std::min<int>(p.box.y0, c.y);
+                p.box.x1 = std::max<int>(p.box.x1, c.x);
+                p.box.y1 = std::max<int>(p.box.y1, c.y);
+            }
+            sx += c.x;
+            sy += c.y;
+        }
+        if (!p.cells.empty()) {
+            p.centroid = Vec2{static_cast<float>(sx / p.cells.size()), static_cast<float>(sy / p.cells.size())};
+        }
+        p.pivot = p.centroid;
+        if (p.kind == PartKind::Body && p.cells.size() > best) {
+            best = p.cells.size();
+            main_body = static_cast<int>(i);
+        }
+    }
+
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        Part& p = parts[i];
+        if (p.kind == PartKind::Chain || p.cells.empty()) continue;
+        // twin: the part owning the mirror image of the first cell, if sizes match
+        const ModelCell& c = p.cells.front();
+        const int j = label_at(width - 1 - c.x, c.y);
+        p.twin = (j >= 0 && parts[j].kind == p.kind && parts[j].cells.size() == p.cells.size())
+                     ? static_cast<int16_t>(j)
+                     : static_cast<int16_t>(-1);
+
+        if (p.kind == PartKind::Hole) {
+            // parent: the body part sharing the most 4-neighbours with the hole
+            std::vector<int> count(parts.size(), 0);
+            for (const ModelCell& h : p.cells) {
+                const int nb[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+                for (const auto& d : nb) {
+                    const int k = label_at(h.x + d[0], h.y + d[1]);
+                    if (k >= 0 && parts[k].kind == PartKind::Body) ++count[k];
+                }
+            }
+            int bestk = main_body, bestc = 0;
+            for (std::size_t k = 0; k < count.size(); ++k)
+                if (count[k] > bestc) {
+                    bestc = count[k];
+                    bestk = static_cast<int>(k);
+                }
+            p.parent = static_cast<int16_t>(bestk);
+        }
+    }
+
+    if (main_body >= 0) {
+        Part& mb = parts[main_body];
+        mb.pivot = Vec2{(width - 1) * 0.5f, mb.box.y1 + 0.5f};
+    }
+}
+
+void SpriteModel::palette(std::vector<uint32_t>& out) const {
+    out.clear();
+    for (const Part& p : parts) {
+        for (const ModelCell& c : p.cells) out.push_back(c.rgba);
+        if (p.outline) {
+            out.push_back(p.outline_lit);
+            out.push_back(p.outline_shadow);
+        }
+    }
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+}
+
+}  // namespace spritegen

@@ -19,6 +19,7 @@
 #include "spritegen/generator.hpp"
 #include "spritegen/noise.hpp"
 #include "spritegen/png.hpp"
+#include "spritegen/rng.hpp"
 
 namespace fs = std::filesystem;
 using namespace spritegen;
@@ -178,28 +179,6 @@ Options parse(int argc, char** argv) {
     if (o.threads == 0) o.threads = std::max(1u, std::thread::hardware_concurrency());
     o.threads = static_cast<unsigned>(std::min<std::size_t>(o.threads, o.seeds.size()));
     return o;
-}
-
-inline uint64_t mix64(uint64_t z) {
-    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
-    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
-    return z ^ (z >> 31);
-}
-
-// Fast 64-bit hash of an image (dimensions + pixels).
-uint64_t image_hash(const Image& img) {
-    uint64_t h = mix64((static_cast<uint64_t>(img.width) << 32) | static_cast<uint32_t>(img.height));
-    const uint8_t* p = img.rgba.data();
-    const std::size_t n = img.rgba.size();
-    std::size_t i = 0;
-    for (; i + 8 <= n; i += 8) {
-        uint64_t w;
-        std::memcpy(&w, p + i, 8);
-        h = ((h ^ w) * 0x9E3779B97F4A7C15ULL);
-        h ^= h >> 29;
-    }
-    for (; i < n; ++i) h = (h ^ p[i]) * 0x100000001B3ULL;
-    return mix64(h ^ n);
 }
 
 // Renders the current sprite of `gen` according to the options.

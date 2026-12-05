@@ -1,4 +1,5 @@
 #include "spritegen/generator.hpp"
+#include "spritegen/model.hpp"
 
 #include <algorithm>
 #include <array>
@@ -44,33 +45,13 @@ inline Color darkened(Color c, float amount) {
 }  // namespace
 
 // ---------------------------------------------------------------------------
-// Image helpers
-
-Image upscale(const Image& src, int factor) {
-    if (factor <= 1) return src;
-    Image out;
-    out.resize(src.width * factor, src.height * factor);
-    for (int y = 0; y < src.height; ++y) {
-        uint8_t* row = out.pixel(0, y * factor);
-        for (int x = 0; x < src.width; ++x) {
-            const uint8_t* p = src.pixel(x, y);
-            for (int k = 0; k < factor; ++k) std::memcpy(row + (x * factor + k) * 4, p, 4);
-        }
-        for (int k = 1; k < factor; ++k)
-            std::memcpy(out.pixel(0, y * factor + k), row, static_cast<std::size_t>(out.width) * 4);
-    }
-    return out;
-}
-
-void blit(Image& dst, const Image& src, int x, int y) {
-    for (int row = 0; row < src.height; ++row)
-        std::memcpy(dst.pixel(x, y + row), src.pixel(0, row), static_cast<std::size_t>(src.width) * 4);
-}
-
-// ---------------------------------------------------------------------------
 // Pipeline
 
-void SpriteGenerator::generate(uint64_t seed, const Params& params) {
+void SpriteGenerator::generate(uint64_t seed, const Params& params) { generate(seed, params, nullptr); }
+
+void SpriteGenerator::generate(uint64_t seed, const Params& params, const GenHooks* hooks) {
+    hooks_ = hooks;
+    seed_ = seed;
     if (params.width < 1 || params.height < 1 || params.width > 16000 || params.height > 16000)
         throw std::invalid_argument("sprite size out of range");
     if (params.colors < 2) throw std::invalid_argument("need at least 2 colors");
@@ -80,6 +61,7 @@ void SpriteGenerator::generate(uint64_t seed, const Params& params) {
     rng_.set_seed(seed);       // SpriteGenerator.get_sprite: seed(sd)
     generate_map();            // MapGenerator.generate_new
     run_automaton();           // CellularAutomata.do_steps
+    if (hooks_ && hooks_->post_ca) hooks_->post_ca(hooks_->ctx, map_.data(), pitch_, params_.width, params_.height);
     generate_scheme(scheme_);  // ColorSchemeGenerator, body palette
     generate_scheme(eye_scheme_);  // ... and the palette for holes / eyes
 
@@ -92,8 +74,10 @@ void SpriteGenerator::generate(uint64_t seed, const Params& params) {
     noise2_.period = 40.0f;
     noise2_.persistence = 0.4f;
     noise2_.lacunarity = 3.0f;
-    noise_.set_seed(static_cast<int32_t>(rng_.randi()));
-    noise2_.set_seed(static_cast<int32_t>(rng_.randi()));
+    noise_seed_[0] = static_cast<int32_t>(rng_.randi());
+    noise_.set_seed(noise_seed_[0]);
+    noise_seed_[1] = static_cast<int32_t>(rng_.randi());
+    noise2_.set_seed(noise_seed_[1]);
     compute_noise_fields();
     precompute_shading();
 
@@ -117,6 +101,7 @@ void SpriteGenerator::generate(uint64_t seed, const Params& params) {
 
     build_layers();   // GroupDrawer._ready
     generate_name();  // GUI.gd calls NameGenerator right after get_sprite
+    hooks_ = nullptr;
 }
 
 // MapGenerator.gd
@@ -126,15 +111,21 @@ void SpriteGenerator::generate_map() {
 
     const int half = static_cast<int>(std::ceil(W * 0.5));
     const int center = static_cast<int>(std::floor(W * 0.5));
+    // Optional body-plan field (GenHooks). Every classic random draw is still
+    // made, in the same order, so the RNG stream (palettes, noise seeds, name)
+    // is unaffected; only the decisions change.
+    const float* fp = hooks_ ? hooks_->fill_prob : nullptr;
     for (int x = 0; x < half; ++x) {
         const int mx = W - x - 1;
         for (int y = 0; y < H; ++y) {
-            bool v = rng_.rand_range(0.0, 1.0) > 0.48;  // rand_bool(0.48)
+            const double r = rng_.rand_range(0.0, 1.0);
+            const float p = fp ? fp[static_cast<std::size_t>(y) * half + x] : 0.0f;
+            bool v = fp ? r > 1.0 - p : r > 0.48;  // rand_bool(0.48)
             // Close to the centre: higher chance to fill, so the sprite tends
             // to be connected in the middle.
             const double to_center = (std::fabs(y - H * 0.5) * 2.0) / H;
             if (x == center - 1 || x == center - 2) {
-                if (rng_.rand_range(0.0, 0.4) > to_center) v = true;
+                if (rng_.rand_range(0.0, 0.4) > to_center && (!fp || p > hooks_->boost_threshold)) v = true;
             }
             map_[idx(x, y)] = v;
             map_[idx(mx, y)] = v;
@@ -146,8 +137,11 @@ void SpriteGenerator::generate_map() {
         int64_t py = rng_.randi() % static_cast<int64_t>(H);
         for (int i = 0; i < 100; ++i) {
             if (px >= 0 && px < W && py >= 0 && py < H) {
-                map_[idx(static_cast<int>(px), static_cast<int>(py))] = 1;
-                map_[idx(static_cast<int>(W - px - 1), static_cast<int>(py))] = 1;
+                const int cx = static_cast<int>(px < half ? px : W - 1 - px);
+                if (!fp || fp[static_cast<std::size_t>(py) * half + cx] > hooks_->walk_threshold) {
+                    map_[idx(static_cast<int>(px), static_cast<int>(py))] = 1;
+                    map_[idx(static_cast<int>(W - px - 1), static_cast<int>(py))] = 1;
+                }
             }
             px += static_cast<int64_t>(rng_.randi() % 3) - 1;
             py += static_cast<int64_t>(rng_.randi() % 3) - 1;
@@ -164,7 +158,8 @@ void SpriteGenerator::run_automaton() {
     tmp_.assign(map_.size(), 0);
     const std::ptrdiff_t begin = P + 1;
     const std::ptrdiff_t end = P * (H + 1) - 1;
-    for (int step = 0; step < kSteps; ++step) {
+    const int steps = hooks_ ? hooks_->ca_steps : kSteps;
+    for (int step = 0; step < steps; ++step) {
         const uint8_t* __restrict a = map_.data();
         uint8_t* __restrict b = tmp_.data();
         for (std::ptrdiff_t i = begin; i < end; ++i) {
@@ -541,5 +536,40 @@ std::vector<uint8_t> SpriteGenerator::cell_map() const {
 }
 
 void SpriteGenerator::generate_name() { name_ = spritegen::generate_name(rng_); }
+
+void SpriteGenerator::export_model(SpriteModel& m) const {
+    m.width = params_.width;
+    m.height = params_.height;
+    m.seed = seed_;
+    m.name = name_;
+    m.outline = params_.outline;
+    m.parts.resize(layers_.size());
+    for (std::size_t i = 0; i < layers_.size(); ++i) {
+        const Layer& l = layers_[i];
+        const Group& g = l.negative ? negative_groups_[l.group] : groups_[l.group];
+        Part& p = m.parts[i];
+        p.reset();
+        p.kind = l.negative ? PartKind::Hole : PartKind::Body;
+        p.classic_eye = l.eye;
+        p.classic_layer = static_cast<int16_t>(i);
+        p.lifetime = l.lifetime;
+        p.arr_size = g.arr_size;
+        p.outline = params_.outline;
+        p.cells.reserve(g.cell_end - g.cell_begin);
+        for (uint32_t k = g.cell_begin; k < g.cell_end; ++k)
+            p.cells.push_back(ModelCell{cells_[k].x, cells_[k].y, cells_[k].rgba});
+    }
+    ClassicInfo& ci = m.classic;
+    ci.scheme = scheme_;
+    ci.eye_scheme = eye_scheme_;
+    ci.noise_seed[0] = noise_seed_[0];
+    ci.noise_seed[1] = noise_seed_[1];
+    ci.max_col = max_col_;
+    ci.field1_cols = n1_cols_;
+    ci.field1 = field1_;
+    ci.col_x = col_x_;
+    m.rebuild_labels();
+    m.compute_relations();
+}
 
 }  // namespace spritegen
