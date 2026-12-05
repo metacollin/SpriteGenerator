@@ -180,6 +180,28 @@ Options parse(int argc, char** argv) {
     return o;
 }
 
+inline uint64_t mix64(uint64_t z) {
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
+}
+
+// Fast 64-bit hash of an image (dimensions + pixels).
+uint64_t image_hash(const Image& img) {
+    uint64_t h = mix64((static_cast<uint64_t>(img.width) << 32) | static_cast<uint32_t>(img.height));
+    const uint8_t* p = img.rgba.data();
+    const std::size_t n = img.rgba.size();
+    std::size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+        uint64_t w;
+        std::memcpy(&w, p + i, 8);
+        h = ((h ^ w) * 0x9E3779B97F4A7C15ULL);
+        h ^= h >> 29;
+    }
+    for (; i < n; ++i) h = (h ^ p[i]) * 0x100000001B3ULL;
+    return mix64(h ^ n);
+}
+
 // Renders the current sprite of `gen` according to the options.
 void render(const SpriteGenerator& gen, const Options& o, Image& img) {
     if (o.frames > 1) {
@@ -222,11 +244,12 @@ int main(int argc, char** argv) {
     std::atomic<std::size_t> next{0};
     std::atomic<bool> io_error{false};
     std::atomic<uint64_t> checksum{0};
+    std::atomic<uint64_t> digest{0};  // order/thread independent: sum of per-sprite hashes
 
     auto worker = [&] {
         SpriteGenerator gen;
         Image img;
-        uint64_t local_sum = 0;
+        uint64_t local_sum = 0, local_digest = 0;
         for (;;) {
             // grab small batches to keep contention negligible
             const std::size_t begin = next.fetch_add(16, std::memory_order_relaxed);
@@ -237,7 +260,8 @@ int main(int argc, char** argv) {
                 names[i] = gen.name();
                 render(gen, o, img);
                 if (o.bench) {
-                    local_sum += img.rgba[img.rgba.size() / 2];  // keep the work observable
+                    local_sum += img.rgba[img.rgba.size() / 2];  // legacy checksum
+                    local_digest += mix64(image_hash(img) ^ (i * 0x9E3779B97F4A7C15ULL));
                 } else if (o.sheet_cols > 0) {
                     blit(sheet, img, static_cast<int>(i % cols) * tile_w,
                          static_cast<int>(i / cols) * tile_h);
@@ -248,6 +272,7 @@ int main(int argc, char** argv) {
             }
         }
         checksum += local_sum;
+        digest += local_digest;
     };
 
     const auto t0 = std::chrono::steady_clock::now();
@@ -266,10 +291,11 @@ int main(int argc, char** argv) {
 
     if (o.bench) {
         std::printf("%zu sprites (%dx%d) in %.3f s on %u thread(s): %.0f sprites/s, %.2f us/sprite/thread"
-                    " [noise kernel: %s, checksum %llu]\n",
+                    " [noise kernel: %s, checksum %llu, digest %016llx]\n",
                     n, o.params.width, o.params.height, secs, o.threads, n / secs,
                     secs * 1e6 * o.threads / n, osn_simd_enabled() ? "AVX-512" : "scalar",
-                    static_cast<unsigned long long>(checksum.load()));
+                    static_cast<unsigned long long>(checksum.load()),
+                    static_cast<unsigned long long>(digest.load()));
         return 0;
     }
 

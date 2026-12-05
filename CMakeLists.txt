@@ -68,7 +68,7 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_golden.cpp
   )
   target_link_libraries(spritegen_tests PRIVATE spritegen Threads::Threads)
-  foreach(suite core golden)
+  foreach(suite core golden classic_invariants)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
 

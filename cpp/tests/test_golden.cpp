@@ -169,3 +169,34 @@ TEST_SUITE(golden) {
         }
     }
 }
+
+// Structural invariants of the classic output that later features rely on.
+TEST_SUITE(classic_invariants) {
+    SpriteGenerator gen;
+    Image img, frame;
+    struct Case {
+        int w, h, seeds;
+    };
+    const Case cases[] = {{45, 45, 2000}, {10, 10, 2000}, {128, 128, 200}, {33, 17, 2000}, {1, 1, 200}, {46, 45, 2000}};
+    for (const Case& c : cases) {
+        for (int outline = 0; outline < 2; ++outline) {
+            int asym = 0, frame_diff = 0;
+            for (int s = 0; s < c.seeds; ++s) {
+                gen.generate(static_cast<uint64_t>(s) * 7919u, Params{c.w, c.h, 12, outline != 0});
+                gen.render(img);
+                // alpha is mirror symmetric (colours are not: left/right highlights
+                // are applied in a fixed order in ColorFiller._get_color)
+                for (int y = 0; y < img.height; ++y)
+                    for (int x = 0; x < img.width; ++x)
+                        asym += img.pixel(x, y)[3] != img.pixel(img.width - 1 - x, y)[3];
+                if (s % 10 == 0) {
+                    gen.render_frame(frame, s % 7, 7, 0.0f);
+                    frame_diff += frame.rgba != img.rgba;
+                }
+            }
+            CHECK(asym == 0, "%dx%d outline=%d: %d asymmetric alpha pixels", c.w, c.h, outline, asym);
+            CHECK(frame_diff == 0, "%dx%d outline=%d: render_frame(amplitude 0) != render() in %d cases", c.w,
+                  c.h, outline, frame_diff);
+        }
+    }
+}
