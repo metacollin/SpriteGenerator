@@ -41,6 +41,37 @@ struct ModelCell {
     uint8_t flags = 0;
 };
 
+enum class AppendageKind : uint8_t { Leg, Antenna, Horn, Tentacle };
+
+// A jointed appendage drawn from its pose every frame. The geometry is stored
+// for the left-hand version (u < 0, measured from the mirror axis); chains on
+// the right are drawn as exact mirror images of that geometry.
+struct ChainDesc {
+    AppendageKind kind = AppendageKind::Leg;
+    int part = -1;       // the Chain part that draws it
+    int parent = -1;     // body part it is attached to (moves with it)
+    int side = -1;       // -1 left, +1 right (mirrored)
+    double root_u = 0, root_y = 0;  // attachment, inside the parent
+    int n = 2;                      // segments (1..4)
+    double len[4] = {0, 0, 0, 0};   // segment lengths (cells)
+    double rad[5] = {0.5, 0.5, 0.5, 0.5, 0.5};  // radius at each joint
+    double rest[4] = {0, 0, 0, 0};  // rest direction of each segment (turns; y points down)
+    double phase = 0;               // gait / wave phase offset (turns)
+    double ground_y = 0;            // legs: where the feet stand
+    bool behind = false;            // quadruped back legs: shorter, further back
+};
+
+struct ChainPose {
+    double angle[4] = {0, 0, 0, 0};  // direction of each segment (turns), left-hand geometry
+    double len_scale[4] = {1, 1, 1, 1};
+    double root_du = 0, root_dy = 0;  // root displacement (follows the parent)
+};
+
+struct ChainCell {
+    int16_t x, y;
+    uint32_t rgba;
+};
+
 struct Part {
     PartKind kind = PartKind::Body;
     HoleRole role = HoleRole::Cavity;
@@ -98,6 +129,9 @@ struct SpriteModel {
     BodyPlan body = BodyPlan::Classic;          // resolved body plan
     AnimStyle natural_anim = AnimStyle::Idle;   // what --anim auto uses
     std::vector<EyeDesc> eyes;
+    std::vector<ChainDesc> chains;
+    Light light = Light::TopLeft;
+    double wing_shoulder = 0, wing_span = 0;  // flyers: wing root distance from the axis, span
 
     // Recomputes `label` and `cell_rgba` from the parts' cells.
     void rebuild_labels();

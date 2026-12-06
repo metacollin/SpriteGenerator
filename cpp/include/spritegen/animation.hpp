@@ -49,11 +49,12 @@ struct Affine2 {
 // positions: the renderer finds the source point that the field moves onto
 // each output cell. u is measured from the mirror axis.
 struct FieldDesc {
-    enum Kind : uint8_t { None, Wiggle } kind = None;
+    enum Kind : uint8_t { None, Wiggle, Flap } kind = None;
     double amp = 0;     // cells
     double wave = 0;    // turns per cell along y
     double phase = 0;   // turns
-    double cy = 0, rx = 1, ry = 1;  // falloff ellipse (centred on the axis)
+    double cy = 0, rx = 1, ry = 1;  // wiggle: falloff ellipse (centred on the axis)
+    double shoulder = 0, span = 1;  // flap: wing root distance from the axis and wing span
     void displacement(double u, double y, double& du, double& dy) const;
     double max_displacement() const { return amp * 1.2; }
 };
@@ -68,6 +69,7 @@ struct FramePose {
     std::vector<PartPose> parts;  // one per model part
     std::vector<EyeState> eyes;   // one per model eye (empty: all open, looking ahead)
     std::vector<FieldDesc> fields;
+    std::vector<ChainPose> chains;  // one per model chain
 };
 
 // Model cell (0, 0) is drawn at canvas pixel (ox, oy).
@@ -113,8 +115,10 @@ public:
 
     // eye state at a frame (blinks and glances of the idle style)
     EyeState eye_state(int frame) const;
+    AnimStyle style() const { return spec_.style; }
 
 private:
+    void pose_chains(int frame, FramePose& out) const;
     struct Glance {
         int start;
         float gx, gy;

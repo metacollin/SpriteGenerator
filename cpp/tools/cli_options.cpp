@@ -38,15 +38,21 @@ Look:
 Anatomy:
       --body PLAN       classic | blob | jelly | beast | insect | flyer | random
                         (default classic): steer the automaton toward a body layout
+      --appendages A    none | auto (default none): rigged legs, antennae, horns
+                        and tentacles that walk / wave in the animations
 Presets (explicit options override them):
       --preset P        classic: the original look
                         remaster: enhanced style, selective outline, eyes,
                         idle animation, MMPX 4x, GIF
+                        creature: remaster + random body plan, appendages and
+                        the matching animation (walk, flap, wiggle)
 Animation:
-      --anim STYLE      none | bob | float | idle | wiggle | auto
+      --anim STYLE      none | bob | float | idle | wiggle | walk | flap | auto
                         (default: none; bob if -f > 1)
                         idle: breathing, floating parts, blinking/glancing eyes
                         wiggle: jelly-like travelling wave
+                        walk: legs step (front view) or a tripod gait (insects)
+                        flap: wings beat (flyers)
                         auto: what suits the body plan
       --no-blink, --no-glance   disable those parts of the idle animation
   -f, --frames N        frames per loop (default per style; -f N alone = classic bob)
@@ -114,6 +120,11 @@ namespace {
 void apply_preset(const std::string& name, ExportSpec& sp) {
     if (name == "classic") {
         sp = ExportSpec{};
+    } else if (name == "creature") {
+        apply_preset("remaster", sp);
+        sp.features.body = BodyPlan::Random;
+        sp.features.appendages = true;
+        sp.anim.style = AnimStyle::Auto;
     } else if (name == "remaster") {
         sp.features.style = Style::Enhanced;
         sp.features.outline = OutlineStyle::Selective;
@@ -211,6 +222,14 @@ CliOptions parse_cli(int argc, char** argv) {
         } else if (a == "--eyes") {
             const std::string s = val();
             if (!parse_eyes(s, sp.features.eyes)) die("unknown eye mode: " + s);
+        } else if (a == "--appendages") {
+            const std::string s = val();
+            if (s == "auto")
+                sp.features.appendages = true;
+            else if (s == "none")
+                sp.features.appendages = false;
+            else
+                die("unknown --appendages value: " + s);
         } else if (a == "--body") {
             const std::string s = val();
             if (!parse_body(s, sp.features.body)) die("unknown body plan: " + s);
@@ -225,8 +244,7 @@ CliOptions parse_cli(int argc, char** argv) {
         } else if (a == "--anim") {
             const std::string s = val();
             if (!parse_anim(s, sp.anim.style)) die("unknown animation style: " + s);
-            if (sp.anim.style == AnimStyle::Sway || sp.anim.style == AnimStyle::Walk ||
-                sp.anim.style == AnimStyle::Flap)
+            if (sp.anim.style == AnimStyle::Sway)
                 die("animation style '" + s + "' is not available yet");
         } else if (a == "--fps") {
             sp.anim.fps = real(0.1, 1000);

@@ -25,6 +25,7 @@ endif()
 
 add_library(spritegen STATIC
   cpp/src/animation.cpp
+  cpp/src/appendage.cpp
   cpp/src/bodyplan.cpp
   cpp/src/detmath.cpp
   cpp/src/export.cpp
@@ -91,11 +92,11 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_anatomy.cpp
   )
   target_link_libraries(spritegen_tests PRIVATE spritegen Threads::Threads)
-  foreach(suite core golden classic_invariants detmath feature_rng model_identity model_relations genhooks
+  foreach(suite core golden classic_invariants detmath feature_rng model_identity model_relations genhooks model_reuse
                 gif apng upscale anim_bob anim_clock anim_float exporter
                 palette edt enhanced golden_enhanced
                 eyes anim_idle golden_creature
-                bodyplan anim_wiggle golden_anatomy)
+                bodyplan anim_wiggle golden_anatomy appendages)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
 

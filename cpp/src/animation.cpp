@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "spritegen/anatomy.hpp"
 #include "spritegen/detmath.hpp"
 #include "spritegen/rng.hpp"
 
@@ -87,6 +88,12 @@ double Clock::turns(int frame, double phi, int harmonic) const {
 
 void FieldDesc::displacement(double u, double y, double& du, double& dy) const {
     du = dy = 0;
+    if (kind == Flap) {
+        // wings bend up and down, more toward the tips (symmetric in u)
+        const double r = std::max(0.0, std::fabs(u) - shoulder) / span;
+        if (r > 0) dy = -amp * detmath::pow(r, 1.3) * detmath::sin_turns(phase);
+        return;
+    }
     if (kind != Wiggle) return;
     const double a = u / rx, b = (y - cy) / ry;
     const double w = detmath::smoothstep(0.35, 1.0, std::sqrt(a * a + b * b));
@@ -106,7 +113,7 @@ int Animator::default_frames(AnimStyle s) {
         case AnimStyle::None: return 1;
         case AnimStyle::Bob: return 12;
         case AnimStyle::Walk: return 12;
-        case AnimStyle::Flap: return 8;
+        case AnimStyle::Flap: return 12;
         default: return 24;
     }
 }
@@ -131,6 +138,7 @@ Canvas Animator::canvas_for(const AnimSpec& spec, int width, int height) {
         case AnimStyle::None: break;
         case AnimStyle::Bob:
         case AnimStyle::Float: my = amp; break;
+        case AnimStyle::Flap: my = amp + 4; mx = 1; break;
         default: my = amp + 2; mx = 1; break;
     }
     c.w = width + 2 + 2 * mx;
@@ -145,8 +153,7 @@ void Animator::setup(const SpriteModel& model, const AnimSpec& spec_in) {
     AnimSpec spec = spec_in;
     if (spec.style == AnimStyle::Auto) {
         spec.style = model.natural_anim;
-        // styles of later milestones fall back to idle
-        if (spec.style != AnimStyle::Idle && spec.style != AnimStyle::Wiggle) spec.style = AnimStyle::Idle;
+        if (spec.style == AnimStyle::Walk && model.chains.empty()) spec.style = AnimStyle::Idle;
     }
     spec_ = spec;
     frames_ = spec.frames > 0 ? spec.frames : default_frames(spec.style);
@@ -261,6 +268,41 @@ void Animator::pose(int frame, FramePose& out) const {
             for (EyeState& e : out.eyes) e = st;
             break;
         }
+        case AnimStyle::Walk: {
+            if (m.body == BodyPlan::Insect) break;  // top view: legs only (below)
+            // front view: the body bobs (twice per stride) and shifts its weight
+            double lift = 1.0;
+            for (const ChainDesc& c : m.chains)
+                if (c.kind == AppendageKind::Leg) lift = std::max(lift, 0.18 * (c.len[0] + c.len[1]));
+            const double dy = -0.35 * lift * (0.5 - 0.5 * clock_.cos(frame, 0, 2));
+            const double dx = 0.3 * clock_.sin(frame);
+            for (std::size_t i = 0; i < m.parts.size(); ++i)
+                if (m.parts[i].kind != PartKind::Chain) out.parts[i].inv = Affine2::moved(dx, dy);
+            const EyeState st = eye_state(frame);
+            for (EyeState& e : out.eyes) e = st;
+            break;
+        }
+        case AnimStyle::Flap: {
+            const double span = std::max(1.0, m.wing_span), shoulder = m.wing_shoulder;
+            FieldDesc fd;
+            fd.kind = FieldDesc::Flap;
+            fd.amp = 0.3 * span;  // tip displacement
+            fd.span = span;
+            fd.shoulder = shoulder;
+            int64_t n, d;
+            clock_.phase(frame, 0, 1, n, d);
+            fd.phase = static_cast<double>(n % d) / static_cast<double>(d);
+            out.fields.assign(1, fd);
+            const double body_dy = 0.15 * fd.amp * clock_.sin(frame);  // the body moves against the wings
+            for (std::size_t i = 0; i < m.parts.size(); ++i) {
+                if (m.parts[i].kind == PartKind::Chain) continue;
+                out.parts[i].inv = Affine2::moved(0, body_dy);
+                if (m.parts[i].kind == PartKind::Wing) out.parts[i].field = 0;
+            }
+            const EyeState st = eye_state(frame);
+            for (EyeState& e : out.eyes) e = st;
+            break;
+        }
         case AnimStyle::Wiggle: {
             // jelly: a travelling wave whose strength grows toward the rim
             FieldDesc fd;
@@ -313,6 +355,68 @@ void Animator::pose(int frame, FramePose& out) const {
             break;
         }
         case AnimStyle::None: break;
+    }
+    pose_chains(frame, out);
+}
+
+void Animator::pose_chains(int frame, FramePose& out) const {
+    const SpriteModel& m = *model_;
+    out.chains.assign(m.chains.size(), ChainPose{});
+    const double xc = (m.width - 1) * 0.5;
+    for (std::size_t ci = 0; ci < m.chains.size(); ++ci) {
+        const ChainDesc& c = m.chains[ci];
+        ChainPose& cp = out.chains[ci];
+        for (int k = 0; k < 4; ++k) cp.angle[k] = c.rest[k];
+        // the root follows its parent's motion (forward map of the inverse pose)
+        if (c.parent >= 0 && c.parent < static_cast<int>(out.parts.size())) {
+            const PartPose& pp = out.parts[c.parent];
+            const double ru = c.side > 0 ? -c.root_u : c.root_u;  // actual position
+            double su = ru, sy = c.root_y;
+            if (pp.field >= 0 && pp.field < static_cast<int>(out.fields.size())) {
+                double du, dy;
+                out.fields[pp.field].displacement(su, sy, du, dy);
+                su += du;
+                sy += dy;
+            }
+            const Affine2& t = pp.inv;
+            const double det = t.a * t.d - t.b * t.c;
+            if (det != 0) {
+                const double qu = su - t.tx, qy = sy - t.ty;
+                const double ou = (t.d * qu - t.b * qy) / det, oy = (-t.c * qu + t.a * qy) / det;
+                cp.root_du = ou - ru;
+                cp.root_dy = oy - c.root_y;
+            }
+            (void)xc;
+        }
+        const double hip_u = c.root_u + (c.side > 0 ? -cp.root_du : cp.root_du);  // left-hand geometry
+        const double hip_y = c.root_y + cp.root_dy;
+        const AnimStyle st = spec_.style;
+        if (c.kind == AppendageKind::Leg && st == AnimStyle::Walk && m.body != BodyPlan::Insect) {
+            // planted feet with two-bone IK; the swinging foot lifts
+            const double s = clock_.sin(frame, c.phase);
+            const double lift = 0.18 * (c.len[0] + c.len[1]);
+            const double fu = c.root_u - 0.08 * (c.len[0] + c.len[1]);
+            const double fy = c.ground_y - lift * std::max(0.0, s);
+            solve_two_bone(hip_u, hip_y, fu, fy, c.len[0], c.len[1], -1.0, cp.angle[0], cp.angle[1]);
+        } else if (c.kind == AppendageKind::Leg && st == AnimStyle::Walk) {
+            // insect tripod: hips swing, knees flex, swinging legs lift (shorter)
+            const double deg = 1.0 / 360.0;
+            const double s = clock_.sin(frame, c.phase), co = clock_.cos(frame, c.phase);
+            cp.angle[0] = c.rest[0] + 18 * deg * s;
+            cp.angle[1] = cp.angle[0] + (c.rest[1] - c.rest[0]) + 8 * deg * co;
+            if (co > 0) cp.len_scale[1] = 0.9;
+        } else if (c.kind == AppendageKind::Tentacle && st != AnimStyle::None && st != AnimStyle::Bob) {
+            for (int k = 0; k < c.n; ++k)
+                cp.angle[k] = c.rest[k] + 14.0 / 360.0 * ((k + 1.0) / c.n) * clock_.sin(frame, c.phase - 0.12 * k);
+        } else if (st != AnimStyle::None && st != AnimStyle::Bob && c.kind != AppendageKind::Leg) {
+            // antennae and horns sway gently, whip-like: mirror symmetric,
+            // except while walking, when they alternate like the legs
+            const double amp = (c.kind == AppendageKind::Horn ? 3.0 : 10.0) / 360.0;
+            const double ph = c.phase + (st == AnimStyle::Walk && c.side > 0 ? 0.5 : 0.0);
+            for (int k = 0; k < c.n; ++k) cp.angle[k] = c.rest[k] + amp * clock_.sin(frame, ph - 0.15 * k);
+        } else if (st == AnimStyle::Flap && c.kind == AppendageKind::Leg) {
+            for (int k = 0; k < c.n; ++k) cp.angle[k] = c.rest[k] + 6.0 / 360.0 * clock_.sin(frame, 0.25);
+        }
     }
 }
 

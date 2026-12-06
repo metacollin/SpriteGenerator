@@ -1,12 +1,13 @@
 #include "spritegen/pipeline.hpp"
 
 #include "spritegen/eyes.hpp"
+#include "spritegen/palette.hpp"
 #include "spritegen/shading.hpp"
 
 namespace spritegen {
 
 const SpriteModel& SpritePipeline::build(uint64_t seed, const Params& params, const Features& f) {
-    const bool planned = make_body_plan(f.body, seed, params.width, params.height, plan_);
+    const bool planned = make_body_plan(f.body, seed, params.width, params.height, plan_, f.appendages);
     if (planned) {
         const GenHooks hooks = plan_.hooks();
         gen_.generate(seed, params, &hooks);
@@ -25,6 +26,11 @@ const SpriteModel& SpritePipeline::build(uint64_t seed, const Params& params, co
         apply_eyes(model_, f);
     else if (f.eyes == EyeMode::None)
         remove_classic_pupils(model_);
+    model_.light = f.light;
+    if (f.appendages) {
+        if (model_.ramps.body.empty()) build_ramps(model_, f, model_.ramps);
+        add_appendages(model_, planned ? &plan_ : nullptr);
+    }
     model_.rebuild_labels();
     return model_;
 }

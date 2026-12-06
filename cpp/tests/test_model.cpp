@@ -105,3 +105,36 @@ TEST_SUITE(genhooks) {
     CHECK(shape_diff > 450, "fill_prob had no visible effect (%d of 500 differ)", shape_diff);
     CHECK(cleared_parts == 0, "post_ca clear left %d body parts", cleared_parts);
 }
+
+#include "spritegen/pipeline.hpp"
+
+// A reused pipeline must not leak state from the previous sprite into the
+// next one (this happened once with palette ramps): every feature
+// combination must give the same result as a fresh pipeline.
+TEST_SUITE(model_reuse) {
+    std::vector<Features> variants(6);
+    variants[1].style = Style::Enhanced;
+    variants[2].outline = OutlineStyle::Selective;
+    variants[3].eyes = EyeMode::Auto;
+    variants[4].style = Style::Enhanced;
+    variants[4].eyes = EyeMode::Auto;
+    variants[4].body = BodyPlan::Random;
+    variants[4].appendages = true;
+    variants[5].eyes = EyeMode::None;
+    variants[5].body = BodyPlan::Flyer;
+    SpritePipeline reused;
+    Raster1x raster;
+    Image a, b;
+    int bad = 0;
+    for (std::size_t vi = 0; vi < variants.size(); ++vi) {
+        for (int s = 0; s < 40; ++s) {
+            // build something else first, with another feature set
+            reused.build(1000 + s, Params{}, variants[(vi + 1 + s) % variants.size()]);
+            raster.render_still(reused.build(s, Params{}, variants[vi]), a);
+            SpritePipeline fresh;
+            raster.render_still(fresh.build(s, Params{}, variants[vi]), b);
+            bad += a.rgba != b.rgba;
+        }
+    }
+    CHECK(bad == 0, "reused pipeline differs from a fresh one in %d cases", bad);
+}

@@ -32,6 +32,7 @@ private:
     uint32_t generation_ = 0;
     std::vector<Px> cur_;
     std::vector<uint32_t> eye_cols_, eye_grid_;
+    std::vector<ChainCell> chain_cells_;
     std::vector<int> order_;
     FramePose identity_;
     uint32_t next_stamp(std::size_t canvas_size);

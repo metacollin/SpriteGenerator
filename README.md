@@ -117,6 +117,33 @@ same seed keeps its name and palette. A detached head is reconnected, and
 specks far from the body are removed. `--anim wiggle` adds a jelly-like
 travelling wave, and `--anim auto` picks the motion that suits the body plan.
 
+#### Limbs and gaits
+
+```sh
+./build/spritegen -s 301 --body insect --appendages auto --anim walk --preset remaster
+./build/spritegen -n 16 --preset creature        # random body plan, limbs, matching motion
+```
+
+`--appendages auto` adds rigged chains suited to the body plan:
+
+| body | chains |
+| --- | --- |
+| beast | legs (two or four), sometimes antennae or horns |
+| insect | six legs and two antennae |
+| jelly | tentacles |
+| flyer | dangling legs, sometimes antennae |
+| blob | sometimes antennae |
+
+Chains are attached inside the body and drawn behind it, so the outline hides
+the joints. They are rasterized from their pose every frame: shaded tapered
+capsules, or pixel-perfect lines when thin.
+
+* **`--anim walk`:** front-view legs plant their feet with two-bone inverse
+  kinematics while the body bobs and shifts its weight. Insects walk in an
+  alternating tripod gait.
+* **`--anim flap`:** wings beat.
+* **Other styles:** tentacles wave and antennae sway.
+
 ### Fidelity to the Godot version
 
 The port repeats the GDScript pipeline step for step and consumes the random

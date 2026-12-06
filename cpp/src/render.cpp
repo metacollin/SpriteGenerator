@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "spritegen/anatomy.hpp"
 #include "spritegen/eyes.hpp"
 
 namespace spritegen {
@@ -55,7 +56,8 @@ void Raster1x::render(const SpriteModel& m, const FramePose& pose, const Canvas&
         const Part& part = m.parts[i];
         static const PartPose kIdentity;
         const PartPose& pp = i < static_cast<int>(pose.parts.size()) ? pose.parts[i] : kIdentity;
-        if (!pp.visible || part.cells.empty()) continue;
+        const bool chain = part.kind == PartKind::Chain && part.chain >= 0 && part.chain < static_cast<int>(m.chains.size());
+        if (!pp.visible || (part.cells.empty() && !chain)) continue;
         const uint32_t stamp = next_stamp(csize);
         cur_.clear();
         auto put = [&](int x, int y, uint32_t rgba) {  // x, y: canvas pixel
@@ -66,6 +68,15 @@ void Raster1x::render(const SpriteModel& m, const FramePose& pose, const Canvas&
             cur_.push_back(Px{k, rgba});
         };
 
+        if (chain) {
+            // appendages are rasterized from their pose every frame
+            ChainPose rest;
+            const ChainDesc& cd = m.chains[part.chain];
+            for (int k = 0; k < 4; ++k) rest.angle[k] = cd.rest[k];
+            const ChainPose& cp = part.chain < static_cast<int>(pose.chains.size()) ? pose.chains[part.chain] : rest;
+            rasterize_chain(m, cd, cp, chain_cells_);
+            for (const ChainCell& c : chain_cells_) put(c.x + cv.ox, c.y + cv.oy, c.rgba);
+        } else {
         // Eyes are recoloured for the frame's blink / gaze state. Parts that
         // are not in the label grid (wings, chains) use their own cells.
         const bool eye = part.eye >= 0 && part.eye < static_cast<int>(pose.eyes.size());
@@ -141,6 +152,8 @@ void Raster1x::render(const SpriteModel& m, const FramePose& pose, const Canvas&
                 }
             }
         }
+
+        }  // not a chain
 
         if (part.outline) {
             // Outline cells facing the light (m.outline_lit_dirs) get the lit

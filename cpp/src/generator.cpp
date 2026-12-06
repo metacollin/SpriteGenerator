@@ -541,6 +541,15 @@ std::vector<uint8_t> SpriteGenerator::cell_map() const {
 void SpriteGenerator::generate_name() { name_ = spritegen::generate_name(rng_); }
 
 void SpriteGenerator::export_model(SpriteModel& m) const {
+    // the model is reused between sprites: reset everything a pass may add
+    m.eyes.clear();
+    m.chains.clear();
+    m.ramps = Ramps{};
+    m.body = BodyPlan::Classic;
+    m.natural_anim = AnimStyle::Idle;
+    m.light = Light::TopLeft;
+    m.wing_shoulder = m.wing_span = 0;
+    m.outline_lit_dirs = (1u << 2) | (1u << 3);
     m.width = params_.width;
     m.height = params_.height;
     m.seed = seed_;

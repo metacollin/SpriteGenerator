@@ -143,7 +143,7 @@ double body_plan_shape(const BodyPlanData& d, int x, int y) {
     return s;
 }
 
-bool make_body_plan(BodyPlan plan, uint64_t seed, int W, int H, BodyPlanData& d) {
+bool make_body_plan(BodyPlan plan, uint64_t seed, int W, int H, BodyPlanData& d, bool appendages) {
     d = BodyPlanData{};
     if (plan == BodyPlan::Classic || W < 12 || H < 12) return false;
     FeatureRng rng(seed, salt("body"));
@@ -175,8 +175,9 @@ bool make_body_plan(BodyPlan plan, uint64_t seed, int W, int H, BodyPlanData& d)
             }
             if (rng.chance(0.35)) {  // eye stalks
                 const double su = R(0.15, 0.45) * rx;
-                d.prims.push_back(capsule(su, cy - 0.6 * ry, su + R(0.0, 0.15) * hw, cy - ry - R(0.15, 0.3) * H,
-                                          std::max(2.0, 0.05 * W)));
+                const double tip_u = su + R(0.0, 0.15) * hw;  // one draw per statement:
+                const double tip_y = cy - ry - R(0.15, 0.3) * H;  // argument order is unspecified
+                d.prims.push_back(capsule(su, cy - 0.6 * ry, tip_u, tip_y, std::max(2.0, 0.05 * W)));
             }
             d.natural_anim = AnimStyle::Wiggle;
             break;
@@ -184,7 +185,7 @@ bool make_body_plan(BodyPlan plan, uint64_t seed, int W, int H, BodyPlanData& d)
         case BodyPlan::Jelly: {
             const double cy = R(0.28, 0.38) * H, rx = R(0.55, 0.85) * hw, ry = R(0.20, 0.30) * H;
             d.prims.push_back(ellipse(0, cy, rx, ry));
-            const int n = 2 + rng.below(2);  // tentacles per side
+            const int n = appendages ? 0 : 2 + rng.below(2);  // tentacles per side (chains instead)
             const double r = std::max(1.6, 0.035 * W);
             for (int i = 0; i < n; ++i) {
                 const double u = (i + 0.6) / (n + 0.2) * rx * 0.95;
@@ -204,14 +205,19 @@ bool make_body_plan(BodyPlan plan, uint64_t seed, int W, int H, BodyPlanData& d)
             d.prims.push_back(ellipse(0, ty, trx, try_));
             d.prims.push_back(ellipse(0, hy, hr * R(0.9, 1.25), hr));
             const double legu = R(0.30, 0.65) * trx;
-            d.prims.push_back(capsule(legu, ty + 0.5 * try_, legu + R(-0.05, 0.18) * hw, R(0.88, 0.97) * H,
-                                      std::max(2.0, R(0.05, 0.09) * W)));
-            if (rng.chance(0.5))  // arms
-                d.prims.push_back(capsule(0.85 * trx, ty - 0.3 * try_, R(0.75, 0.95) * hw, ty + R(-0.25, 0.2) * H,
-                                          std::max(1.8, 0.045 * W)));
-            if (rng.chance(0.5))  // horns or ears
-                d.prims.push_back(capsule(0.5 * hr, hy - 0.5 * hr, R(0.7, 1.2) * hr, hy - R(1.2, 1.7) * hr,
-                                          std::max(1.5, 0.045 * W)));
+            const double leg_end = R(0.88, 0.97) * H, leg_r = std::max(2.0, R(0.05, 0.09) * W), leg_dx = R(-0.05, 0.18);
+            if (!appendages)  // otherwise the legs are rigged chains
+                d.prims.push_back(capsule(legu, ty + 0.5 * try_, legu + leg_dx * hw, leg_end, leg_r));
+            if (rng.chance(0.5)) {  // arms
+                const double hand_u = R(0.75, 0.95) * hw;
+                const double hand_y = ty + R(-0.25, 0.2) * H;
+                d.prims.push_back(capsule(0.85 * trx, ty - 0.3 * try_, hand_u, hand_y, std::max(1.8, 0.045 * W)));
+            }
+            if (rng.chance(0.5)) {  // horns or ears
+                const double tip_u = R(0.7, 1.2) * hr;
+                const double tip_y = hy - R(1.2, 1.7) * hr;
+                d.prims.push_back(capsule(0.5 * hr, hy - 0.5 * hr, tip_u, tip_y, std::max(1.5, 0.045 * W)));
+            }
             d.bridge = true;
             d.head_y = hy;
             d.torso_y = ty;
@@ -222,8 +228,13 @@ bool make_body_plan(BodyPlan plan, uint64_t seed, int W, int H, BodyPlanData& d)
             const double hy = R(0.13, 0.18) * H, hr = R(0.16, 0.24) * hw;
             const double thy = R(0.34, 0.40) * H, abdy = R(0.62, 0.70) * H;
             d.prims.push_back(ellipse(0, hy, hr, hr * 0.9));
-            d.prims.push_back(ellipse(0, thy, R(0.24, 0.34) * hw, R(0.10, 0.13) * H));
-            d.prims.push_back(ellipse(0, abdy, R(0.34, 0.50) * hw, R(0.20, 0.27) * H));
+            const double thh = R(0.10, 0.13) * H;
+            d.prims.push_back(ellipse(0, thy, R(0.24, 0.34) * hw, thh));
+            d.thorax_y = thy;
+            d.thorax_h = 2 * thh;
+            const double abd_rx = R(0.34, 0.50) * hw;
+            const double abd_ry = R(0.20, 0.27) * H;
+            d.prims.push_back(ellipse(0, abdy, abd_rx, abd_ry));
             if (rng.chance(0.5))  // mandibles
                 d.prims.push_back(capsule(0.4 * hr, hy - 0.6 * hr, 0.9 * hr, hy - 1.4 * hr, std::max(1.5, 0.04 * W)));
             d.bridge = true;
@@ -238,9 +249,11 @@ bool make_body_plan(BodyPlan plan, uint64_t seed, int W, int H, BodyPlanData& d)
             const double hy = std::max(hr + 1.0, by - bry - 0.4 * hr);
             d.prims.push_back(ellipse(0, by, brx, bry));
             d.prims.push_back(ellipse(0, hy, hr, hr));
-            if (rng.chance(0.6))  // tail
-                d.prims.push_back(capsule(0, by + 0.8 * bry, R(0.0, 0.1) * hw, std::min(H - 2.0, by + bry + R(0.1, 0.25) * H),
-                                          std::max(1.6, 0.04 * W)));
+            if (rng.chance(0.6)) {  // tail
+                const double tip_u = R(0.0, 0.1) * hw;
+                const double tip_y = std::min(H - 2.0, by + bry + R(0.1, 0.25) * H);
+                d.prims.push_back(capsule(0, by + 0.8 * bry, tip_u, tip_y, std::max(1.6, 0.04 * W)));
+            }
             d.bridge = true;
             d.head_y = hy;
             d.torso_y = by;
@@ -350,6 +363,8 @@ void add_wings(SpriteModel& m, const BodyPlanData& d) {
     }
     m.rebuild_labels();
     m.compute_relations();
+    m.wing_shoulder = d.wing.shoulder_u;
+    m.wing_span = gw;
     // the wing pivots at its shoulder
     for (Part& p : m.parts)
         if (p.kind == PartKind::Wing)
