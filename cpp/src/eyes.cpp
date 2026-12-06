@@ -142,6 +142,41 @@ void eye_colors(const SpriteModel& m, const EyeDesc& e, const EyeState& s, std::
     }
 }
 
+uint32_t eye_color_at(const EyeDesc& e, int width, double x, double y, const EyeState& s) {
+    const double xmid = (width - 1) * 0.5;
+    const double h = e.y_bot - e.y_top + 1;
+    // blinking: the lid comes down from the top
+    if (s.closure > 0) {
+        const double top = e.y_top - 0.5;
+        if (s.closure >= 0.85f) {
+            const double lash = top + 0.5 * h;
+            return std::fabs(y - lash) < 0.35 ? e.lash : e.lid;
+        }
+        const double edge = top + s.closure * h;
+        if (y < edge - 0.35) return e.lid;
+        if (y < edge + 0.35) return e.lash;
+    }
+    const double ri = 0.6 * e.r;
+    const double reach = std::max(0.0, e.r - ri - 0.25);
+    const double icu = (e.cx - xmid) + s.gx * reach, icy = e.cy + s.gy * reach;
+    const double du = (x - xmid) - icu, dy = y - icy;
+    const double d2 = du * du + dy * dy;
+    const double gu = icu + e.glint_dx * std::max(ri, 0.6), gy = icy + e.glint_dy * std::max(ri, 0.6);
+    const double g2 = ((x - xmid) - gu) * ((x - xmid) - gu) + (y - gy) * (y - gy);
+    const double glint_r = std::max(0.22, 0.18 * e.r);
+    if (e.area <= 3) {  // bead eye with a glint
+        if (g2 <= glint_r * glint_r) return e.glint;
+        return e.pupil;
+    }
+    uint32_t col = e.sclera;
+    if (y < e.y_top + 0.1) col = e.sclera_shadow;  // shadow of the lid
+    if (d2 <= ri * ri) col = dy > 0.25 * ri ? e.iris_dark : e.iris;
+    const double rp = std::max(0.4, 0.3 * e.r);
+    if (d2 <= rp * rp) col = e.pupil;
+    if (g2 <= glint_r * glint_r) col = e.glint;
+    return col;
+}
+
 void remove_classic_pupils(SpriteModel& m) {
     for (Part& p : m.parts) {
         if (p.kind != PartKind::Hole) continue;

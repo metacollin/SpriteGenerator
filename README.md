@@ -144,6 +144,32 @@ capsules, or pixel-perfect lines when thin.
 * **`--anim flap`:** wings beat.
 * **Other styles:** tentacles wave and antennae sway.
 
+#### HD re-render
+
+```sh
+./build/spritegen -s 107 --preset hd                  # 8x, APNG, idle animation
+./build/spritegen -s 301 --preset creature --filter hd -x 6 --format apng,strip
+```
+
+`--filter hd -x N` redraws the sprite at N times the resolution instead of
+magnifying its pixels:
+
+* **Shapes:** each part becomes a smooth signed-distance field (Catmull-Rom
+  interpolation of the cell lattice), so silhouettes and outlines are round.
+* **Colour:** `--hd-color vote` keeps the original cell colours.
+  `--hd-color shade` (the default for the enhanced style) interpolates the
+  lighting and requantizes it to the same palette ramps.
+* **Eyes and limbs:** eyes are drawn as discs and limbs as capsules.
+* **Motion:** poses are applied to every HD pixel, so motion moves in
+  1/N-cell steps.
+* **Palette:** only the sprite's own colours are used, so GIF output stays
+  lossless.
+* **Options:** `--aa` gives a semi-transparent anti-aliased edge (APNG),
+  `--hd-outline W` sets the outline width, and APNGs are stored indexed when
+  they fit in 256 colours.
+* **Speed:** with fewer sprites than threads, the frames of each sprite render
+  in parallel.
+
 ### Fidelity to the Godot version
 
 The port repeats the GDScript pipeline step for step and consumes the random

@@ -38,6 +38,10 @@ void apply_eyes(SpriteModel& m, const Features& f);
 // Removes the classic darkened-centre effect from holes (--eyes none).
 void remove_classic_pupils(SpriteModel& m);
 
+// Colour of an eye at a continuous position (cell coordinates), for the HD
+// renderer. Returns 0 outside the eye's drawing (the caller clips to the hole).
+uint32_t eye_color_at(const EyeDesc& e, int width, double x, double y, const EyeState& s);
+
 // Colours of an eye's cells for a state, in the order of the part's cells.
 void eye_colors(const SpriteModel& m, const EyeDesc& e, const EyeState& s, std::vector<uint32_t>& out);
 

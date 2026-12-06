@@ -234,7 +234,12 @@ void add_appendages(SpriteModel& m, const BodyPlanData* plan) {
     const int W = m.width, H = m.height;
     const double mid = (W - 1) * 0.5;
     const int mb = m.main_body;
-    const Part& body = m.parts[mb];
+    // copies: adding chains appends to m.parts, which may reallocate
+    struct BodyInfo {
+        Box box;
+        Vec2 centroid;
+    };
+    const BodyInfo body{m.parts[mb].box, m.parts[mb].centroid};
     const BodyScan scan{m, mb};
     const BodyPlan kind = plan ? plan->plan : BodyPlan::Classic;
     auto R = [&](double lo, double hi) { return rng.range(lo, hi); };

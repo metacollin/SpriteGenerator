@@ -17,6 +17,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(SPRITEGEN_ARCH "native" CACHE STRING "Value passed to -march (empty: compiler default)")
 option(SPRITEGEN_USE_ZLIB "Compress PNGs with zlib when found" ON)
 option(SPRITEGEN_BUILD_TESTS "Build tests" ON)
+option(SPRITEGEN_SANITIZE "Build with AddressSanitizer + UndefinedBehaviorSanitizer" OFF)
+if(SPRITEGEN_SANITIZE)
+  add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address,undefined)
+endif()
 
 find_package(Threads REQUIRED)
 if(SPRITEGEN_USE_ZLIB)
@@ -32,6 +37,7 @@ add_library(spritegen STATIC
   cpp/src/eyes.cpp
   cpp/src/features.cpp
   cpp/src/generator.cpp
+  cpp/src/hd.cpp
   cpp/src/gif.cpp
   cpp/src/image.cpp
   cpp/src/model.cpp
@@ -90,13 +96,15 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_shading.cpp
     cpp/tests/test_eyes.cpp
     cpp/tests/test_anatomy.cpp
+    cpp/tests/test_hd.cpp
   )
   target_link_libraries(spritegen_tests PRIVATE spritegen Threads::Threads)
   foreach(suite core golden classic_invariants detmath feature_rng model_identity model_relations genhooks model_reuse
                 gif apng upscale anim_bob anim_clock anim_float exporter
                 palette edt enhanced golden_enhanced
                 eyes anim_idle golden_creature
-                bodyplan anim_wiggle golden_anatomy appendages)
+                bodyplan anim_wiggle golden_anatomy appendages
+                hd golden_hd)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
 

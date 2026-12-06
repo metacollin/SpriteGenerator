@@ -1,6 +1,8 @@
 #include "spritegen/export.hpp"
 
+#include <algorithm>
 #include <sstream>
+#include <thread>
 
 #include "spritegen/gif.hpp"
 #include "spritegen/png.hpp"
@@ -69,10 +71,29 @@ bool Exporter::run(uint64_t seed, const ExportSpec& spec, ExportOutput& out, boo
     anim_.setup(model, anim);
     const int n = anim_.frames();
     frames_.resize(n);
-    for (int f = 0; f < n; ++f) {
-        anim_.pose(f, pose_);
-        raster_.render(model, pose_, anim_.canvas(), frame_);
-        if (!upscale_filtered(frame_, spec.filter, spec.scale, frames_[f])) return false;
+    if (spec.filter == Filter::Hd) {
+        // re-render at high resolution from the model (no pixel magnification)
+        HdSpec hs = spec.hd;
+        hs.scale = std::max(2, spec.scale);
+        hd_.prepare(model, hs);
+        const auto work = [&](int first, int step) {
+            FramePose pose;
+            for (int f = first; f < n; f += step) {
+                anim_.pose(f, pose);
+                hd_.render(model, pose, anim_.canvas(), frames_[f]);
+            }
+        };
+        const int threads = std::clamp(spec.frame_threads, 1, n);
+        std::vector<std::thread> pool;
+        for (int t = 1; t < threads; ++t) pool.emplace_back(work, t, threads);
+        work(0, threads);
+        for (auto& t : pool) t.join();
+    } else {
+        for (int f = 0; f < n; ++f) {
+            anim_.pose(f, pose_);
+            raster_.render(model, pose_, anim_.canvas(), frame_);
+            if (!upscale_filtered(frame_, spec.filter, spec.scale, frames_[f])) return false;
+        }
     }
     out.frames = n;
     out.tile = n > 1 ? make_strip(frames_) : frames_[0];
@@ -95,7 +116,7 @@ bool Exporter::run(uint64_t seed, const ExportSpec& spec, ExportOutput& out, boo
         meta.tag = anim_name(anim.style);
         const Canvas& cv = anim_.canvas();
         meta.pivot_x = frames_[0].width / 2;
-        meta.pivot_y = (cv.oy + model.height) * spec.scale;
+        meta.pivot_y = (cv.oy + model.height) * std::max(1, spec.scale);
         meta.seed = seed;
         meta.name = out.name;
         meta.style = style_name(spec.features.style);

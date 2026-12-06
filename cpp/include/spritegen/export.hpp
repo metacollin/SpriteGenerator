@@ -9,6 +9,7 @@
 #include "spritegen/animation.hpp"
 #include "spritegen/features.hpp"
 #include "spritegen/generator.hpp"
+#include "spritegen/hd.hpp"
 #include "spritegen/image.hpp"
 #include "spritegen/model.hpp"
 #include "spritegen/pipeline.hpp"
@@ -28,6 +29,8 @@ struct ExportSpec {
     int scale = 1;
     int png_level = 6;
     uint32_t formats = kFmtPng;
+    HdSpec hd;             // with filter == Hd (hd.scale is set from `scale`)
+    int frame_threads = 1;  // > 1: render frames in parallel (useful for few, large sprites)
 
     // Effective animation (resolves "frames > 1 without a style" to bob).
     AnimSpec effective_anim() const;
@@ -59,6 +62,7 @@ private:
     SpritePipeline pipeline_;
     Animator anim_;
     Raster1x raster_;
+    RasterHD hd_;
     FramePose pose_;
     Image frame_;
     std::vector<Image> frames_;

@@ -137,11 +137,88 @@ std::vector<uint8_t> encode_png(const Image& img, int level) {
     return out;
 }
 
+namespace {
+
+// Palette of all colours of the frames (sorted), or empty if more than 256.
+std::vector<uint32_t> frame_palette(const std::vector<ApngFrame>& frames) {
+    std::vector<uint32_t> cols;
+    for (const ApngFrame& f : frames) {
+        const std::size_t n = f.img->rgba.size() / 4;
+        uint32_t last = 0;
+        bool have = false;
+        for (std::size_t i = 0; i < n; ++i) {
+            uint32_t c;
+            std::memcpy(&c, f.img->rgba.data() + i * 4, 4);
+            if ((c >> 24) == 0) c = 0;  // all fully transparent pixels are the same
+            if (have && c == last) continue;
+            cols.push_back(c);
+            last = c;
+            have = true;
+            if (cols.size() > 4096) {
+                std::sort(cols.begin(), cols.end());
+                cols.erase(std::unique(cols.begin(), cols.end()), cols.end());
+                if (cols.size() > 256) return {};
+            }
+        }
+    }
+    std::sort(cols.begin(), cols.end());
+    cols.erase(std::unique(cols.begin(), cols.end()), cols.end());
+    if (cols.size() > 256) return {};
+    return cols;
+}
+
+std::vector<uint8_t> indexed_rows(const Image& img, const std::vector<uint32_t>& pal) {
+    const std::size_t row = static_cast<std::size_t>(img.width);
+    std::vector<uint8_t> raw((row + 1) * img.height);
+    uint32_t last_c = 1;
+    uint8_t last_i = 0;
+    for (int y = 0; y < img.height; ++y) {
+        raw[y * (row + 1)] = 0;
+        for (int x = 0; x < img.width; ++x) {
+            uint32_t c;
+            std::memcpy(&c, img.pixel(x, y), 4);
+            if ((c >> 24) == 0) c = 0;
+            if (c != last_c) {
+                last_c = c;
+                last_i = static_cast<uint8_t>(std::lower_bound(pal.begin(), pal.end(), c) - pal.begin());
+            }
+            raw[y * (row + 1) + 1 + x] = last_i;
+        }
+    }
+    return raw;
+}
+
+}  // namespace
+
 std::vector<uint8_t> encode_apng(const std::vector<ApngFrame>& frames, int loops, int level) {
     if (frames.empty()) return {};
     const int w = frames[0].img->width, h = frames[0].img->height;
     std::vector<uint8_t> out = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
-    ihdr(out, w, h);
+    // sprites use few colours: store them indexed (PLTE + tRNS) when possible
+    const std::vector<uint32_t> pal = frame_palette(frames);
+    const bool indexed = !pal.empty();
+    if (indexed) {
+        const uint32_t ww = static_cast<uint32_t>(w), hh = static_cast<uint32_t>(h);
+        int bits = 8;
+        const uint8_t hdr[13] = {static_cast<uint8_t>(ww >> 24), static_cast<uint8_t>(ww >> 16),
+                                 static_cast<uint8_t>(ww >> 8),  static_cast<uint8_t>(ww),
+                                 static_cast<uint8_t>(hh >> 24), static_cast<uint8_t>(hh >> 16),
+                                 static_cast<uint8_t>(hh >> 8),  static_cast<uint8_t>(hh),
+                                 static_cast<uint8_t>(bits), 3, 0, 0, 0};  // palette colour type
+        chunk(out, "IHDR", hdr, sizeof hdr);
+        std::vector<uint8_t> plte, trns;
+        for (uint32_t c : pal) {
+            plte.push_back(static_cast<uint8_t>(c & 0xFF));
+            plte.push_back(static_cast<uint8_t>((c >> 8) & 0xFF));
+            plte.push_back(static_cast<uint8_t>((c >> 16) & 0xFF));
+            trns.push_back(static_cast<uint8_t>(c >> 24));
+        }
+        while (!trns.empty() && trns.back() == 255) trns.pop_back();
+        chunk(out, "PLTE", plte.data(), plte.size());
+        if (!trns.empty()) chunk(out, "tRNS", trns.data(), trns.size());
+    } else {
+        ihdr(out, w, h);
+    }
     uint8_t actl[8];
     be32(actl, static_cast<uint32_t>(frames.size()));
     be32(actl + 4, static_cast<uint32_t>(loops));
@@ -162,7 +239,7 @@ std::vector<uint8_t> encode_apng(const std::vector<ApngFrame>& frames, int loops
         fctl[24] = 0;  // dispose: none (every frame covers the whole canvas)
         fctl[25] = 0;  // blend: source
         chunk(out, "fcTL", fctl, sizeof fctl);
-        const std::vector<uint8_t> z = deflate_zlib(raw_rows(*fr.img), level);
+        const std::vector<uint8_t> z = deflate_zlib(indexed ? indexed_rows(*fr.img, pal) : raw_rows(*fr.img), level);
         if (z.empty()) return {};
         if (f == 0) {
             chunk(out, "IDAT", z.data(), z.size());  // the default image is frame 0

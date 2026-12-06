@@ -325,9 +325,20 @@ TEST_SUITE(apng) {
     }
     CHECK(crc_ok, "apng chunk CRCs");
     CHECK(num_frames == 4 && num_plays == 0, "acTL");
+    // indexed files (few colours) also carry PLTE / tRNS before the frames
+    std::vector<std::string> core;
+    bool palette = false;
+    for (const std::string& t : order) {
+        if (t == "PLTE" || t == "tRNS") {
+            palette = true;
+            continue;
+        }
+        core.push_back(t);
+    }
     const std::vector<std::string> want = {"IHDR", "acTL", "fcTL", "IDAT", "fcTL", "fdAT", "fcTL",
                                            "fdAT", "fcTL", "fdAT", "IEND"};
-    CHECK(order == want, "apng chunk order");
+    CHECK(core == want, "apng chunk order");
+    CHECK(palette && order[1] == "PLTE", "few colours should be stored indexed");
     bool gapless = true;
     for (std::size_t i = 0; i < seqs.size(); ++i) gapless &= seqs[i] == i;
     CHECK(gapless && seqs.size() == 7, "apng sequence numbers");

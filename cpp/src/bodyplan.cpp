@@ -325,15 +325,17 @@ void add_wings(SpriteModel& m, const BodyPlanData& d) {
             }
         }
     if (!keep) return;
-    const Part& mb = m.parts[m.main_body];
+    // copies: appending wings to m.parts may reallocate it
+    const int mb_lifetime = m.parts[m.main_body].lifetime;
+    const uint32_t mb_lit = m.parts[m.main_body].outline_lit, mb_shadow = m.parts[m.main_body].outline_shadow;
     for (int side = 0; side < 2; ++side) {
         Part wing;
         wing.kind = PartKind::Wing;
         wing.z = -1;  // behind the body
         wing.outline = m.outline;
-        wing.lifetime = mb.lifetime;
-        wing.outline_lit = mb.outline_lit;
-        wing.outline_shadow = mb.outline_shadow;
+        wing.lifetime = mb_lifetime;
+        wing.outline_lit = mb_lit;
+        wing.outline_shadow = mb_shadow;
         for (int y = 0; y < gh; ++y)
             for (int x = 0; x < gw; ++x) {
                 if (lab[static_cast<std::size_t>(y) * gw + x] != keep) continue;

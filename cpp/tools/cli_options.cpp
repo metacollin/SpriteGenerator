@@ -1,5 +1,7 @@
 #include "cli_options.hpp"
 
+#include "spritegen/hd.hpp"
+
 #include <algorithm>
 #include <cerrno>
 #include <cstdlib>
@@ -46,6 +48,7 @@ Presets (explicit options override them):
                         idle animation, MMPX 4x, GIF
                         creature: remaster + random body plan, appendages and
                         the matching animation (walk, flap, wiggle)
+                        hd: remaster rendered with --filter hd at 8x, APNG
 Animation:
       --anim STYLE      none | bob | float | idle | wiggle | walk | flap | auto
                         (default: none; bob if -f > 1)
@@ -65,8 +68,13 @@ Output:
                         png: still, or all frames side by side when animated
                         strip: the png plus <seed>.json (Aseprite format)
   -x, --scale N         integer magnification (default 1)
-      --filter F        magnification filter: nearest | epx | scale3x | mmpx
-                        (default nearest)
+      --filter F        magnification: nearest | epx | scale3x | mmpx | hd
+                        (default nearest). hd redraws the sprite at -x times the
+                        resolution from smooth distance fields (round outlines,
+                        sub-pixel smooth motion), using the sprite's own colours
+      --hd-color C      hd colours: auto | vote | shade | cells (default auto)
+      --hd-outline W    hd outline width in cells (default 1)
+      --aa              hd: anti-aliased (semi-transparent) silhouette edge
       --sheet COLS      pack all sprites into DIR/sheet.png with COLS columns
       --png-level L     zlib level 0-9 (default 6)
 Performance:
@@ -120,6 +128,11 @@ namespace {
 void apply_preset(const std::string& name, ExportSpec& sp) {
     if (name == "classic") {
         sp = ExportSpec{};
+    } else if (name == "hd") {
+        apply_preset("remaster", sp);
+        sp.filter = Filter::Hd;
+        sp.scale = 8;
+        sp.formats = kFmtApng;
     } else if (name == "creature") {
         apply_preset("remaster", sp);
         sp.features.body = BodyPlan::Random;
@@ -256,7 +269,14 @@ CliOptions parse_cli(int argc, char** argv) {
         } else if (a == "--filter") {
             const std::string s = val();
             if (!parse_filter(s, sp.filter)) die("unknown filter: " + s);
-            if (sp.filter == Filter::Hd) die("--filter hd is not available yet");
+
+        } else if (a == "--hd-color") {
+            const char* s = val();
+            if (!parse_hd_color(s, sp.hd.color)) die(std::string("unknown --hd-color: ") + s);
+        } else if (a == "--hd-outline") {
+            sp.hd.outline = static_cast<float>(real(0.0, 4.0));
+        } else if (a == "--aa") {
+            sp.hd.aa = true;
         } else if (a == "--sheet") {
             o.sheet_cols = static_cast<int>(num(1, 1 << 16));
         } else if (a == "--png-level") {
@@ -284,6 +304,9 @@ CliOptions parse_cli(int argc, char** argv) {
         die("--sheet writes a single PNG; it cannot be combined with --format " +
             std::string("strip/gif/apng"));
     if (o.threads == 0) o.threads = std::max(1u, std::thread::hardware_concurrency());
+    // few sprites, many threads: render their frames in parallel instead
+    if (o.seeds.size() < o.threads)
+        sp.frame_threads = static_cast<int>(o.threads / std::max<std::size_t>(1, o.seeds.size()));
     o.threads = static_cast<unsigned>(std::min<std::size_t>(o.threads, o.seeds.size()));
     return o;
 }
