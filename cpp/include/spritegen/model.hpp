@@ -9,37 +9,19 @@
 #include <string>
 #include <vector>
 
+#include "spritegen/cell.hpp"
 #include "spritegen/eyes.hpp"
 #include "spritegen/features.hpp"
 #include "spritegen/image.hpp"
 #include "spritegen/palette.hpp"
+#include "spritegen/rig.hpp"
 
 namespace spritegen {
 
-struct Vec2 {
-    float x = 0, y = 0;
-};
-
-// Inclusive cell bounds; empty when x1 < x0.
-struct Box {
-    int x0 = 0, y0 = 0, x1 = -1, y1 = -1;
-    bool empty() const { return x1 < x0; }
-    int w() const { return x1 - x0 + 1; }
-    int h() const { return y1 - y0 + 1; }
-};
-
-enum class PartKind : uint8_t { Body, Hole, Chain, Wing };
+// Skin: a layer of a skeleton creature (SpriteModel::rig), drawn from the
+// posed skeleton every frame (it has no cells of its own).
+enum class PartKind : uint8_t { Body, Hole, Chain, Wing, Skin };
 enum class HoleRole : uint8_t { Cavity, Eye, Mouth };
-
-struct ModelCell {
-    static constexpr uint8_t kClassicPupil = 1;  // darkened by the classic eye effect
-
-    int16_t x, y;
-    uint32_t rgba;     // colour as drawn (classic: incl. eye darkening)
-    float shade = 0;   // lighting value 0..1 (enhanced style)
-    uint8_t ramp = 0;  // palette ramp (enhanced style)
-    uint8_t flags = 0;
-};
 
 enum class AppendageKind : uint8_t { Leg, Antenna, Horn, Tentacle };
 
@@ -132,6 +114,7 @@ struct SpriteModel {
     std::vector<ChainDesc> chains;
     Light light = Light::TopLeft;
     double wing_shoulder = 0, wing_span = 0;  // flyers: wing root distance from the axis, span
+    Rig rig;  // skeleton creatures: skeleton, flesh and eye stamps (empty otherwise)
 
     // Recomputes `label` and `cell_rgba` from the parts' cells.
     void rebuild_labels();

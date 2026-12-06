@@ -49,7 +49,10 @@ add_library(spritegen STATIC
   cpp/src/png.cpp
   cpp/src/raster_util.cpp
   cpp/src/render.cpp
+  cpp/src/rig.cpp
+  cpp/src/rig_humanoid.cpp
   cpp/src/shading.cpp
+  cpp/src/skin.cpp
   cpp/src/sheet.cpp
   cpp/src/upscale.cpp
 )
@@ -100,6 +103,7 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_anatomy.cpp
     cpp/tests/test_hd.cpp
     cpp/tests/test_clips.cpp
+    cpp/tests/test_rig.cpp
   )
   target_link_libraries(spritegen_tests PRIVATE spritegen Threads::Threads)
   foreach(suite core golden classic_invariants detmath feature_rng model_identity model_relations genhooks model_reuse
@@ -108,7 +112,8 @@ if(SPRITEGEN_BUILD_TESTS)
                 eyes anim_idle golden_creature
                 bodyplan anim_wiggle golden_anatomy appendages
                 hd golden_hd
-                clips clip_export golden_clips)
+                clips clip_export golden_clips
+                rig_fk rig_build rig_anim golden_rig)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
 

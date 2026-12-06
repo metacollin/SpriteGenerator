@@ -7,6 +7,7 @@
 #include "spritegen/animation.hpp"
 #include "spritegen/image.hpp"
 #include "spritegen/model.hpp"
+#include "spritegen/skin.hpp"
 
 namespace spritegen {
 
@@ -35,6 +36,9 @@ private:
     int cur_w_ = 0, cur_h_ = 0;
     std::vector<uint32_t> eye_cols_, eye_grid_;
     std::vector<ChainCell> chain_cells_;
+    SkinRaster skin_;
+    std::vector<SkinCell> skin_cells_;
+    RigPose rest_rig_;
     std::vector<int> order_;
     FramePose identity_;
     uint32_t next_stamp(std::size_t canvas_size);

@@ -544,6 +544,7 @@ void SpriteGenerator::export_model(SpriteModel& m) const {
     // the model is reused between sprites: reset everything a pass may add
     m.eyes.clear();
     m.chains.clear();
+    m.rig.clear();
     m.ramps = Ramps{};
     m.body = BodyPlan::Classic;
     m.natural_anim = AnimStyle::Idle;

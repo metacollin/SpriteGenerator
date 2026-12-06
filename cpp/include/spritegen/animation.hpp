@@ -71,6 +71,7 @@ struct FramePose {
     std::vector<FieldDesc> fields;
     std::vector<ChainPose> chains;  // one per model chain
     int flash = 0;  // hurt flash of every fill pixel: 0 none, 1 white, 2 accent tint (outlines kept)
+    RigPose rig;    // skeleton creatures: the skeleton's pose (world transforms filled)
 };
 
 // --- game clips (clips.hpp: names, defaults, timelines, canvas) ----------------
@@ -158,6 +159,8 @@ public:
 
 private:
     void pose_chains(int frame, FramePose& out) const;
+    void setup_style(const SpriteModel& model, const AnimSpec& spec);
+    void pose_rig(int frame, FramePose& out) const;
     void pose_oneshot(int frame, FramePose& out) const;
     void pose_chain_oneshot(const SpriteModel& m, const ChainDesc& c, int frame, double hip_u, double hip_y,
                             ChainPose& cp) const;

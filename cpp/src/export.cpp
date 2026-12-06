@@ -134,7 +134,8 @@ bool Exporter::run_clips(uint64_t seed, const ExportSpec& spec, ExportOutput& ou
         meta.style = style_name(spec.features.style);
         meta.body = body_name(model.body);
         meta.scale = scale;
-        const std::string view = model.body == BodyPlan::Insect ? "top" : "front";
+        const std::string view = !model.rig.empty() ? view_name(model.rig.view)
+                                                    : (model.body == BodyPlan::Insect ? "top" : "front");
         const std::string json = aseprite_clip_json(meta, sc, view, cv.w, cv.h);
         out.files.push_back(OutputFile{".json", std::vector<uint8_t>(json.begin(), json.end())});
     }

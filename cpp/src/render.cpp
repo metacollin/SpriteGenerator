@@ -46,9 +46,20 @@ void Raster1x::render(const SpriteModel& m, const FramePose& pose, const Canvas&
         static const PartPose kIdentity;
         const PartPose& pp = i < static_cast<int>(pose.parts.size()) ? pose.parts[i] : kIdentity;
         const bool chain = part.kind == PartKind::Chain && part.chain >= 0 && part.chain < static_cast<int>(m.chains.size());
-        if (!pp.visible || (part.cells.empty() && !chain)) continue;
+        const bool skin = part.kind == PartKind::Skin && !m.rig.empty();
+        if (!pp.visible || (part.cells.empty() && !chain && !skin)) continue;
         begin_part(cv);
-        if (chain) {
+        if (skin) {
+            // skeleton creatures: the layer is drawn from the posed skeleton
+            const RigPose* rp = &pose.rig;
+            if (rp->world.size() != m.rig.bones.size()) {
+                rest_rig_ = RigPose{};
+                rig_fk(m.rig, rest_rig_);
+                rp = &rest_rig_;
+            }
+            skin_.render(m, *rp, pose.eyes, part.z, skin_cells_);
+            for (const SkinCell& c : skin_cells_) put(c.x + cv.ox, c.y + cv.oy, c.rgba);
+        } else if (chain) {
             // appendages are rasterized from their pose every frame
             ChainPose rest;
             const ChainDesc& cd = m.chains[part.chain];

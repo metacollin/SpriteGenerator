@@ -7,6 +7,7 @@
 #include "spritegen/anatomy.hpp"
 #include "spritegen/detmath.hpp"
 #include "spritegen/render.hpp"
+#include "rig_internal.hpp"
 
 namespace spritegen {
 
@@ -256,14 +257,15 @@ void Animator::setup_clip(const SpriteModel& model, const ClipSpec& clip, const 
     spec.frames = F;
     spec.fps = fps;
     spec.cycles = clip.cycles;
+    const bool rig = !model.rig.empty();
     AnimStyle motion = AnimStyle::None;
     if (clip.kind == ClipKind::Idle) motion = AnimStyle::Idle;
-    if (clip.kind == ClipKind::Walk || run) motion = walk_motion(model);
+    if (clip.kind == ClipKind::Walk || run) motion = rig ? AnimStyle::Walk : walk_motion(model);
     spec.style = d.loop ? motion : AnimStyle::None;
     if (d.loop && clip.kind != ClipKind::Idle) spec.glance = false;  // eyes look ahead while moving
     if (run && spec.cycles <= 0)  // faster than walking
         spec.cycles = std::max(1, static_cast<int>(std::lround(natural_hz(motion) * 1.6 * F / fps)));
-    setup(model, spec);  // clock, blinks, glances, ground line; resets the clip state
+    setup_style(model, spec);  // clock, blinks, glances, ground line; resets the clip state
     if (!d.loop) {
         frames_ = F;
         clock_ = Clock(F, 1);
@@ -282,7 +284,20 @@ void Animator::setup_clip(const SpriteModel& model, const ClipSpec& clip, const 
 
     // events
     if (d.loop) {
-        if (motion == AnimStyle::Walk || motion == AnimStyle::Hop) {
+        if (rig && motion == AnimStyle::Walk) {
+            // contact: a foot touches down at its gait phase 0
+            std::vector<double> phases;
+            rig_contact_phases(model.rig, phases);
+            std::vector<int> contact;
+            for (double ph : phases)
+                for (int f = 0; f < F; ++f) {
+                    const double a = clock_.turns(f, ph), b = clock_.turns((f + F - 1) % F, ph);
+                    if (a == 0 || a < b) contact.push_back(f);
+                }
+            std::sort(contact.begin(), contact.end());
+            contact.erase(std::unique(contact.begin(), contact.end()), contact.end());
+            for (int f : contact) clip_.events.push_back(ClipEvent{"contact", f});
+        } else if (motion == AnimStyle::Walk || motion == AnimStyle::Hop) {
             // contact: a foot (or the body) touches down
             std::vector<double> phases;
             if (motion == AnimStyle::Hop) phases.push_back(0.0);
@@ -332,6 +347,39 @@ void Animator::setup_clip(const SpriteModel& model, const ClipSpec& clip, const 
             clip_.events.push_back(ClipEvent{"land", land});
         }
     }
+}
+
+void Animator::pose_rig(int frame, FramePose& out) const {
+    const SpriteModel& m = *model_;
+    out.parts.assign(m.parts.size(), PartPose{});
+    out.eyes.assign(m.eyes.size(), EyeState{});
+    out.fields.clear();
+    out.chains.clear();
+    out.flash = 0;
+    RigDrive in;
+    in.clip = clip_.kind;
+    in.loop = clip_.loop;
+    in.clock = &clock_;
+    in.frame = frame;
+    in.gain = gain_;
+    in.jump = std::max(1.0, std::min(canvas_.oy - 2.5, 0.12 * m.height));
+    if (!clip_.loop) {
+        in.tau = oneshot_tau(frame);
+        in.ctl = clip_controls(clip_.kind, in.tau);
+    }
+    drive_rig(m, in, out.rig);
+    rig_fk(m.rig, out.rig);
+    EyeState st;
+    if (clip_.loop) {
+        st = eye_state(frame);
+        if (m.rig.view == View::Side) st.gx = std::fabs(st.gx);  // side views glance forward
+    } else {
+        st.closure = static_cast<float>(in.ctl.eye_closure);
+        if (clip_.kind == ClipKind::Jump) st.gy = static_cast<float>(-0.5 * in.ctl.lift);
+        if (clip_.kind == ClipKind::Attack && m.rig.view == View::Side) st.gx = 0.6f;
+        out.flash = in.ctl.flash;
+    }
+    for (EyeState& e : out.eyes) e = st;
 }
 
 void Animator::oneshot_body(double tau, double& sx, double& sy, double& dy) const {

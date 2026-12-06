@@ -40,7 +40,13 @@ Look:
                         holes into real eyes (or carves eye sockets) that can blink
 Anatomy:
       --body PLAN       classic | blob | jelly | beast | insect | flyer | random
-                        (default classic): steer the automaton toward a body layout
+                        (default classic): steer the automaton toward a body layout;
+                        humanoid: a skeleton creature with smooth flesh (sprites of
+                        at least 20x20 cells)
+      --view V          skeleton creatures: auto | side | front | top (default auto:
+                        the creature's natural view)
+      --texture T       skeleton creatures: organic | clean (default organic;
+                        organic is not drawn yet and looks like clean)
       --appendages A    none | auto (default none): rigged legs, antennae, horns
                         and tentacles that walk / wave in the animations
 Presets (explicit options override them):
@@ -257,7 +263,8 @@ CliOptions parse_cli(int argc, char** argv) {
         } else if (a == "--body") {
             const std::string s = val();
             if (!parse_body(s, sp.features.body)) die("unknown body plan: " + s);
-            if (is_rig_body(sp.features.body) || sp.features.body == BodyPlan::Any)
+            if ((is_rig_body(sp.features.body) && sp.features.body != BodyPlan::Humanoid) ||
+                sp.features.body == BodyPlan::Any)
                 die("body plan '" + s + "' is not available yet");
         } else if (a == "--view") {
             const std::string s = val();
@@ -324,6 +331,8 @@ CliOptions parse_cli(int argc, char** argv) {
         o.seeds.resize(static_cast<std::size_t>(count));
         for (long long i = 0; i < count; ++i) o.seeds[i] = seed + static_cast<uint64_t>(i);
     }
+    if (is_rig_body(sp.features.body) && sp.filter == Filter::Hd)
+        die("--filter hd is not available for skeleton creatures yet");
     if (!sp.clips.empty()) {
         if (anim_given) die("--clips and --anim cannot be combined");
         for (ClipSpec& c : sp.clips) {

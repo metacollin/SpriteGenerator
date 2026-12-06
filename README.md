@@ -172,6 +172,34 @@ magnifying its pixels:
 * **Speed:** with fewer sprites than threads, the frames of each sprite render
   in parallel.
 
+#### Skeleton creatures
+
+```sh
+./build/spritegen -n 16 --sheet 8 -x 3 --body humanoid --style enhanced --eyes auto
+./build/spritegen -s 5 --body humanoid --view front --clips all --format png,strip,gif -x 3
+```
+
+`--body humanoid` builds a creature from a random skeleton instead of the
+cellular automaton. The seed still gives the name, palette and hues of the
+original sprite.
+
+* **Body.** Bones carry smooth flesh: round cones and ellipses blended into
+  one surface. Limbs blend only into the torso, never into each other, so
+  arms and legs stay separate.
+* **Variety.** Head size, torso, limb lengths and thickness vary, with
+  variants (brute, imp, lanky, chibi, knight) and features (tails, pointed
+  ears, horns, spikes).
+* **Views.** `--view side` (the default) draws the far arm and leg darker,
+  behind the body. `--view front` mirrors the creature exactly.
+* **Motion.** The clips are real skeletal animation: feet stay planted with
+  inverse kinematics while the body bobs, and the walk and run are gaits with
+  swinging arms. The attack is a punch from the side or a two-armed slam from
+  the front. Hurt and jump work as for the other creatures.
+* **Shading.** It is analytic: each primitive has a 3D normal, lit like the
+  enhanced style and quantized to the sprite's palette ramps.
+* **Size.** Creatures need at least 20x20 cells; smaller sprites fall back to
+  a cellular-automaton creature.
+
 #### Game clips
 
 ```sh

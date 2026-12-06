@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "spritegen/anatomy.hpp"
+#include "spritegen/clips.hpp"
 #include "spritegen/detmath.hpp"
 #include "spritegen/rng.hpp"
 
@@ -152,7 +153,23 @@ Canvas Animator::canvas_for(const AnimSpec& spec, int width, int height) {
     return c;
 }
 
-void Animator::setup(const SpriteModel& model, const AnimSpec& spec_in) {
+void Animator::setup(const SpriteModel& model, const AnimSpec& spec) {
+    if (!model.rig.empty()) {
+        // skeleton creatures play clips: idle (also for the still and the
+        // other in-place styles) or walk
+        AnimStyle st = spec.style == AnimStyle::Auto ? model.natural_anim : spec.style;
+        ClipSpec c;
+        c.kind = st == AnimStyle::Walk || st == AnimStyle::Flap ? ClipKind::Walk : ClipKind::Idle;
+        c.frames = st == AnimStyle::None ? 1 : (spec.frames > 0 ? spec.frames : default_frames(st));
+        c.fps = spec.fps;
+        c.cycles = spec.cycles;
+        setup_clip(model, c, spec, canvas_for_clips({c}, spec, model.width, model.height));
+        return;
+    }
+    setup_style(model, spec);
+}
+
+void Animator::setup_style(const SpriteModel& model, const AnimSpec& spec_in) {
     model_ = &model;
     AnimSpec spec = spec_in;
     if (spec.style == AnimStyle::Auto) {
@@ -259,6 +276,11 @@ void Animator::pose(int frame, FramePose& out) const {
     out.eyes.assign(m.eyes.size(), EyeState{});
     out.fields.clear();
     out.flash = 0;
+    if (!m.rig.empty()) {
+        pose_rig(frame, out);
+        return;
+    }
+    out.rig = RigPose{};
     if (clip_mode_ && !clip_.loop) {
         pose_oneshot(frame, out);
         pose_chains(frame, out);

@@ -7,6 +7,18 @@
 namespace spritegen {
 
 const SpriteModel& SpritePipeline::build(uint64_t seed, const Params& params, const Features& f) {
+    Archetype type;
+    if (body_archetype(f.body, type)) {
+        // skeleton creature: the classic generator supplies the name, palettes and hues
+        gen_.generate(seed, params);
+        gen_.export_model(model_);
+        build_ramps(model_, f, model_.ramps);
+        model_.light = f.light;
+        if (build_rig(model_, f, type)) return model_;
+        Features g = f;  // too small for a skeleton: a CA creature
+        g.body = BodyPlan::Classic;
+        return build(seed, params, g);
+    }
     const bool planned = make_body_plan(f.body, seed, params.width, params.height, plan_, f.appendages);
     if (planned) {
         const GenHooks hooks = plan_.hooks();
