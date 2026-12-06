@@ -9,7 +9,9 @@
 # AB_SET=classic (default) checks the classic options against fa7fe84 (the
 # original port); AB_SET=features checks the feature options of milestones
 # M1-M4 (enhanced look, eyes, body plans, appendages, animations, filters,
-# HD, GIF/APNG/strip output) against 83f33af. current-build-dir defaults to
+# HD, GIF/APNG/strip output) against ba8d692 (83f33af until appendages of
+# classic-coloured creatures took the original colouring; every other
+# feature case is identical to 83f33af). current-build-dir defaults to
 # ./build. The baseline build is cached in $AB_CACHE (default:
 # $TMPDIR/spritegen-ab-<rev>).
 set -euo pipefail
@@ -18,7 +20,7 @@ repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 set_name=${AB_SET:-classic}
 case $set_name in
     classic) default_base=fa7fe84 ;;
-    features) default_base=83f33af ;;
+    features) default_base=ba8d692 ;;
     *) echo "unknown AB_SET=$set_name" >&2; exit 2 ;;
 esac
 base=${1:-$default_base}
