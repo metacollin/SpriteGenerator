@@ -66,22 +66,30 @@ void Raster1x::render(const SpriteModel& m, const FramePose& pose, const Canvas&
             cur_.push_back(Px{k, rgba});
         };
 
-        // eyes are recoloured for the frame's blink / gaze state
+        // Eyes are recoloured for the frame's blink / gaze state. Parts that
+        // are not in the label grid (wings, chains) use their own cells.
         const bool eye = part.eye >= 0 && part.eye < static_cast<int>(pose.eyes.size());
-        if (eye) {
-            eye_colors(m, m.eyes[part.eye], pose.eyes[part.eye], eye_cols_);
+        const bool local = eye || part.kind == PartKind::Wing || part.kind == PartKind::Chain;
+        if (eye) eye_colors(m, m.eyes[part.eye], pose.eyes[part.eye], eye_cols_);
+        if (local) {
             eye_grid_.assign(static_cast<std::size_t>(part.box.w()) * part.box.h(), 0);
             for (std::size_t k = 0; k < part.cells.size(); ++k)
                 eye_grid_[static_cast<std::size_t>(part.cells[k].y - part.box.y0) * part.box.w() +
-                          (part.cells[k].x - part.box.x0)] = eye_cols_[k];
+                          (part.cells[k].x - part.box.x0)] = eye ? eye_cols_[k] : part.cells[k].rgba;
         }
-        const auto colour = [&](int sx, int sy) {
-            return eye ? eye_grid_[static_cast<std::size_t>(sy - part.box.y0) * part.box.w() + (sx - part.box.x0)]
-                       : m.rgba_at(sx, sy);
+        // colour of source cell (sx, sy) if it belongs to this part, else 0
+        const auto source = [&](int sx, int sy) -> uint32_t {
+            if (local) {
+                if (sx < part.box.x0 || sy < part.box.y0 || sx > part.box.x1 || sy > part.box.y1) return 0;
+                return eye_grid_[static_cast<std::size_t>(sy - part.box.y0) * part.box.w() + (sx - part.box.x0)];
+            }
+            return m.label_at(sx, sy) == i ? m.rgba_at(sx, sy) : 0;
         };
+        const FieldDesc* field =
+            pp.field >= 0 && pp.field < static_cast<int>(pose.fields.size()) ? &pose.fields[pp.field] : nullptr;
 
         const Affine2& t = pp.inv;
-        if (t.linear_identity() && t.tx == std::floor(t.tx)) {
+        if (!field && t.linear_identity() && t.tx == std::floor(t.tx)) {
             // translation by whole cells horizontally: a plain shift
             const int sx = static_cast<int>(t.tx);
             const int sy = static_cast<int>(std::floor(t.ty + 0.5));
@@ -105,17 +113,31 @@ void Raster1x::render(const SpriteModel& m, const FramePose& pose, const Canvas&
                 x1 = std::max(x1, ox);
                 y1 = std::max(y1, oy);
             }
-            const int ox0 = std::max(static_cast<int>(std::floor(x0)) - 1, -cv.ox);
-            const int oy0 = std::max(static_cast<int>(std::floor(y0)) - 1, -cv.oy);
-            const int ox1 = std::min(static_cast<int>(std::ceil(x1)) + 1, cv.w - 1 - cv.ox);
-            const int oy1 = std::min(static_cast<int>(std::ceil(y1)) + 1, cv.h - 1 - cv.oy);
+            const int grow = field ? static_cast<int>(std::ceil(field->max_displacement())) + 1 : 0;
+            const int ox0 = std::max(static_cast<int>(std::floor(x0)) - 1 - grow, -cv.ox);
+            const int oy0 = std::max(static_cast<int>(std::floor(y0)) - 1 - grow, -cv.oy);
+            const int ox1 = std::min(static_cast<int>(std::ceil(x1)) + 1 + grow, cv.w - 1 - cv.ox);
+            const int oy1 = std::min(static_cast<int>(std::ceil(y1)) + 1 + grow, cv.h - 1 - cv.oy);
             for (int oy = oy0; oy <= oy1; ++oy) {
                 for (int ox = ox0; ox <= ox1; ++ox) {
                     const double pu = ox - xc;  // exact (integer or half-integer)
-                    const int sx = round_x(t.u(pu, oy), m.width);
-                    const int sy = static_cast<int>(std::floor(t.y(pu, oy) + 0.5));
-                    if (m.label_at(sx, sy) != i) continue;
-                    put(ox + cv.ox, oy + cv.oy, colour(sx, sy));
+                    double qu = t.u(pu, oy), qy = t.y(pu, oy);
+                    if (field) {
+                        // find the source point the field moves onto this cell
+                        double du, dy;
+                        field->displacement(qu, qy, du, dy);
+                        double su = qu - du, sy2 = qy - dy;
+                        field->displacement(su, sy2, du, dy);
+                        su = qu - du;
+                        sy2 = qy - dy;
+                        qu = su;
+                        qy = sy2;
+                    }
+                    const int sx = round_x(qu, m.width);
+                    const int sy = static_cast<int>(std::floor(qy + 0.5));
+                    const uint32_t col = source(sx, sy);
+                    if (!col) continue;
+                    put(ox + cv.ox, oy + cv.oy, col);
                 }
             }
         }

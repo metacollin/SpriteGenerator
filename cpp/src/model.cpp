@@ -16,7 +16,7 @@ void SpriteModel::rebuild_labels() {
     cell_rgba.assign(static_cast<std::size_t>(width) * height, 0);
     for (std::size_t i = 0; i < parts.size(); ++i) {
         const Part& p = parts[i];
-        if (p.kind == PartKind::Chain) continue;
+        if (p.kind != PartKind::Body && p.kind != PartKind::Hole) continue;
         for (const ModelCell& c : p.cells)
             if (c.x >= 0 && c.y >= 0 && c.x < width && c.y < height) {
                 label[static_cast<std::size_t>(c.y) * width + c.x] = static_cast<int16_t>(i);
@@ -56,7 +56,7 @@ void SpriteModel::compute_relations() {
 
     for (std::size_t i = 0; i < parts.size(); ++i) {
         Part& p = parts[i];
-        if (p.kind == PartKind::Chain || p.cells.empty()) continue;
+        if ((p.kind != PartKind::Body && p.kind != PartKind::Hole) || p.cells.empty()) continue;
         // twin: the part owning the mirror image of the first cell, if sizes match
         const ModelCell& c = p.cells.front();
         const int j = label_at(width - 1 - c.x, c.y);

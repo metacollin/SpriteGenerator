@@ -85,6 +85,17 @@ double Clock::turns(int frame, double phi, int harmonic) const {
     return static_cast<double>(n % d) / static_cast<double>(d);
 }
 
+void FieldDesc::displacement(double u, double y, double& du, double& dy) const {
+    du = dy = 0;
+    if (kind != Wiggle) return;
+    const double a = u / rx, b = (y - cy) / ry;
+    const double w = detmath::smoothstep(0.35, 1.0, std::sqrt(a * a + b * b));
+    if (w == 0) return;
+    const double t = phase - wave * y;
+    du = amp * w * detmath::sin_turns(t) * std::clamp(u * 0.5, -1.0, 1.0);  // antisymmetric in u
+    dy = 0.5 * amp * w * detmath::sin_turns(t + 0.25);
+}
+
 int classic_bob_offset(int lifetime, int frame, int frames, float amplitude) {
     const double phase = frames > 0 ? 6.283185307179586 * frame / frames : 0.0;
     return static_cast<int>(std::lround(std::sin(lifetime + phase) * amplitude));
@@ -129,8 +140,14 @@ Canvas Animator::canvas_for(const AnimSpec& spec, int width, int height) {
     return c;
 }
 
-void Animator::setup(const SpriteModel& model, const AnimSpec& spec) {
+void Animator::setup(const SpriteModel& model, const AnimSpec& spec_in) {
     model_ = &model;
+    AnimSpec spec = spec_in;
+    if (spec.style == AnimStyle::Auto) {
+        spec.style = model.natural_anim;
+        // styles of later milestones fall back to idle
+        if (spec.style != AnimStyle::Idle && spec.style != AnimStyle::Wiggle) spec.style = AnimStyle::Idle;
+    }
     spec_ = spec;
     frames_ = spec.frames > 0 ? spec.frames : default_frames(spec.style);
     if (spec.style == AnimStyle::None) frames_ = 1;
@@ -149,7 +166,9 @@ void Animator::setup(const SpriteModel& model, const AnimSpec& spec) {
     // idle: blinks and glances, from their own random stream
     blinks_.clear();
     glances_.clear();
-    if (spec.style == AnimStyle::Idle && !model.eyes.empty()) {
+    const bool lively = spec.style == AnimStyle::Idle || spec.style == AnimStyle::Wiggle ||
+                        spec.style == AnimStyle::Walk || spec.style == AnimStyle::Flap;
+    if (lively && !model.eyes.empty()) {
         const double fps = spec.fps > 0 ? spec.fps : 12.0;
         const double seconds = frames_ / fps;
         FeatureRng rng(model.seed, salt("anim"));
@@ -215,6 +234,7 @@ void Animator::pose(int frame, FramePose& out) const {
     const SpriteModel& m = *model_;
     out.parts.assign(m.parts.size(), PartPose{});
     out.eyes.assign(m.eyes.size(), EyeState{});
+    out.fields.clear();
     switch (spec_.style) {
         case AnimStyle::Idle: {
             // breathing: the main body squashes and stretches about its feet
@@ -237,6 +257,35 @@ void Animator::pose(int frame, FramePose& out) const {
                 const Part& p = m.parts[i];
                 if (p.kind == PartKind::Hole && p.parent >= 0) out.parts[i].inv = out.parts[p.parent].inv;
             }
+            const EyeState st = eye_state(frame);
+            for (EyeState& e : out.eyes) e = st;
+            break;
+        }
+        case AnimStyle::Wiggle: {
+            // jelly: a travelling wave whose strength grows toward the rim
+            FieldDesc fd;
+            fd.kind = FieldDesc::Wiggle;
+            fd.amp = 0.625 * spec_.amplitude;
+            fd.phase = clock_.turns(frame);
+            if (m.main_body >= 0) {
+                const Part& mb = m.parts[m.main_body];
+                double su = 0, sy = 0, suu = 0, syy = 0;
+                for (const ModelCell& c : mb.cells) {
+                    const double u = c.x - (m.width - 1) * 0.5;
+                    su += u;
+                    sy += c.y;
+                    suu += u * u;
+                    syy += static_cast<double>(c.y) * c.y;
+                }
+                const double n = static_cast<double>(mb.cells.size());
+                const double my = sy / n;
+                fd.cy = my;
+                fd.rx = std::max(2.0, 2.0 * std::sqrt(std::max(0.0, suu / n)));
+                fd.ry = std::max(2.0, 2.0 * std::sqrt(std::max(0.0, syy / n - my * my)));
+                fd.wave = 1.0 / (0.8 * std::max(4, mb.box.h()));
+            }
+            out.fields.assign(1, fd);
+            for (PartPose& pp : out.parts) pp.field = 0;
             const EyeState st = eye_state(frame);
             for (EyeState& e : out.eyes) e = st;
             break;

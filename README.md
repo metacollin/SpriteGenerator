@@ -101,6 +101,22 @@ redraws the colours:
   feet), the other parts float, and the eyes blink and glance around. Use
   `--no-blink` or `--no-glance` to turn those off.
 
+#### Body plans
+
+```sh
+./build/spritegen -n 32 --sheet 8 -x 2 --style enhanced --eyes auto --body random
+./build/spritegen -s 301 --body jelly --preset remaster --anim wiggle
+```
+
+`--body blob|jelly|beast|insect|flyer|random` steers the cellular automaton
+toward a creature layout: head and torso, legs, arms, horns, a dome with
+tentacles, a segmented insect seen from above, or a flyer whose wings grow
+from their own automaton. Each plan uses soft shapes that only change the
+initial fill probabilities. The automaton still decides the details, and the
+same seed keeps its name and palette. A detached head is reconnected, and
+specks far from the body are removed. `--anim wiggle` adds a jelly-like
+travelling wave, and `--anim auto` picks the motion that suits the body plan.
+
 ### Fidelity to the Godot version
 
 The port repeats the GDScript pipeline step for step and consumes the random

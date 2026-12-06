@@ -3,6 +3,7 @@
 
 #include <cstdint>
 
+#include "spritegen/anatomy.hpp"
 #include "spritegen/features.hpp"
 #include "spritegen/generator.hpp"
 #include "spritegen/model.hpp"
@@ -21,6 +22,7 @@ public:
 private:
     SpriteGenerator gen_;
     SpriteModel model_;
+    BodyPlanData plan_;
 };
 
 }  // namespace spritegen

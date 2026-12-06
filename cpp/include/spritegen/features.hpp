@@ -12,6 +12,7 @@ enum class Light : uint8_t { TopLeft, Top };
 enum class Markings : uint8_t { None, Auto, Belly, Spots, Stripes };
 enum class EyeMode : uint8_t { Classic, Auto, None };
 enum class BodyPlan : uint8_t { Classic, Blob, Jelly, Beast, Insect, Flyer, Random };
+enum class AnimStyle : uint8_t { None, Bob, Float, Idle, Wiggle, Sway, Walk, Flap, Auto };
 
 struct Features {
     Style style = Style::Classic;

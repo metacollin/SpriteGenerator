@@ -162,7 +162,7 @@ void apply_enhanced_style(SpriteModel& m, const Features& f) {
     std::vector<double> dist, hgt;
     for (int pi = 0; pi < static_cast<int>(m.parts.size()); ++pi) {
         Part& p = m.parts[pi];
-        if (p.cells.empty() || (p.kind != PartKind::Body && p.kind != PartKind::Hole)) continue;
+        if (p.cells.empty() || p.kind == PartKind::Chain) continue;
         const bool hole = p.kind == PartKind::Hole;
         // padded local grid around the part
         const int ox = p.box.x0 - 2, oy = p.box.y0 - 2;

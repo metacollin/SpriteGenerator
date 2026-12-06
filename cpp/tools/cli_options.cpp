@@ -35,13 +35,19 @@ Look:
       --ramp N          shades per body ramp, 3-16 (enhanced; default 7)
       --eyes E          classic | auto | none (default classic). auto turns eye-like
                         holes into real eyes (or carves eye sockets) that can blink
+Anatomy:
+      --body PLAN       classic | blob | jelly | beast | insect | flyer | random
+                        (default classic): steer the automaton toward a body layout
 Presets (explicit options override them):
       --preset P        classic: the original look
                         remaster: enhanced style, selective outline, eyes,
                         idle animation, MMPX 4x, GIF
 Animation:
-      --anim STYLE      none | bob | float | idle (default: none; bob if -f > 1)
+      --anim STYLE      none | bob | float | idle | wiggle | auto
+                        (default: none; bob if -f > 1)
                         idle: breathing, floating parts, blinking/glancing eyes
+                        wiggle: jelly-like travelling wave
+                        auto: what suits the body plan
       --no-blink, --no-glance   disable those parts of the idle animation
   -f, --frames N        frames per loop (default per style; -f N alone = classic bob)
       --fps F           frames per second for GIF/APNG/JSON timing (default 12)
@@ -205,6 +211,9 @@ CliOptions parse_cli(int argc, char** argv) {
         } else if (a == "--eyes") {
             const std::string s = val();
             if (!parse_eyes(s, sp.features.eyes)) die("unknown eye mode: " + s);
+        } else if (a == "--body") {
+            const std::string s = val();
+            if (!parse_body(s, sp.features.body)) die("unknown body plan: " + s);
         } else if (a == "--no-blink") {
             sp.anim.blink = false;
         } else if (a == "--no-glance") {
@@ -216,8 +225,8 @@ CliOptions parse_cli(int argc, char** argv) {
         } else if (a == "--anim") {
             const std::string s = val();
             if (!parse_anim(s, sp.anim.style)) die("unknown animation style: " + s);
-            if (sp.anim.style != AnimStyle::None && sp.anim.style != AnimStyle::Bob &&
-                sp.anim.style != AnimStyle::Float && sp.anim.style != AnimStyle::Idle)
+            if (sp.anim.style == AnimStyle::Sway || sp.anim.style == AnimStyle::Walk ||
+                sp.anim.style == AnimStyle::Flap)
                 die("animation style '" + s + "' is not available yet");
         } else if (a == "--fps") {
             sp.anim.fps = real(0.1, 1000);

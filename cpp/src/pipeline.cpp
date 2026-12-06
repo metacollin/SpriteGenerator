@@ -6,8 +6,17 @@
 namespace spritegen {
 
 const SpriteModel& SpritePipeline::build(uint64_t seed, const Params& params, const Features& f) {
-    gen_.generate(seed, params);
+    const bool planned = make_body_plan(f.body, seed, params.width, params.height, plan_);
+    if (planned) {
+        const GenHooks hooks = plan_.hooks();
+        gen_.generate(seed, params, &hooks);
+    } else {
+        gen_.generate(seed, params);
+    }
     gen_.export_model(model_);
+    model_.body = planned ? plan_.plan : BodyPlan::Classic;
+    model_.natural_anim = planned ? plan_.natural_anim : AnimStyle::Idle;
+    if (planned && plan_.wings) add_wings(model_, plan_);
     if (f.style == Style::Enhanced)
         apply_enhanced_style(model_, f);
     else if (f.selective_outline())

@@ -11,11 +11,11 @@
 #include <vector>
 
 #include "spritegen/eyes.hpp"
+#include "spritegen/features.hpp"
 #include "spritegen/model.hpp"
 
 namespace spritegen {
 
-enum class AnimStyle : uint8_t { None, Bob, Float, Idle, Wiggle, Sway, Walk, Flap, Auto };
 const char* anim_name(AnimStyle s);
 bool parse_anim(const std::string& s, AnimStyle& out);
 
@@ -45,14 +45,29 @@ struct Affine2 {
     static Affine2 scaled(double sx, double sy, double pu, double py, double dx = 0, double dy = 0);
 };
 
+// A smooth displacement field (organic motion), evaluated at source
+// positions: the renderer finds the source point that the field moves onto
+// each output cell. u is measured from the mirror axis.
+struct FieldDesc {
+    enum Kind : uint8_t { None, Wiggle } kind = None;
+    double amp = 0;     // cells
+    double wave = 0;    // turns per cell along y
+    double phase = 0;   // turns
+    double cy = 0, rx = 1, ry = 1;  // falloff ellipse (centred on the axis)
+    void displacement(double u, double y, double& du, double& dy) const;
+    double max_displacement() const { return amp * 1.2; }
+};
+
 struct PartPose {
     bool visible = true;
-    Affine2 inv;  // output -> source
+    Affine2 inv;     // output -> source
+    int field = -1;  // index into FramePose::fields, applied after `inv`
 };
 
 struct FramePose {
     std::vector<PartPose> parts;  // one per model part
     std::vector<EyeState> eyes;   // one per model eye (empty: all open, looking ahead)
+    std::vector<FieldDesc> fields;
 };
 
 // Model cell (0, 0) is drawn at canvas pixel (ox, oy).

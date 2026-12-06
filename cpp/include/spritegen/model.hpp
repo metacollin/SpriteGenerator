@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "spritegen/eyes.hpp"
+#include "spritegen/features.hpp"
 #include "spritegen/image.hpp"
 #include "spritegen/palette.hpp"
 
@@ -85,14 +86,17 @@ struct SpriteModel {
     std::vector<Part> parts;  // draw order
     int main_body = -1;       // largest body part
     ClassicInfo classic;
-    // Per cell (y * width + x): index of the body/hole/wing part owning it, or -1,
-    // and that cell's colour.
+    // Per cell (y * width + x): index of the body/hole part owning it, or -1,
+    // and that cell's colour. Wings and chains are not in the grid (they may
+    // overlap the body); the renderer uses their own cells.
     std::vector<int16_t> label;
     std::vector<uint32_t> cell_rgba;
     // Outline directions that face the light (bit k: 0 down, 1 right, 2 up,
     // 3 left of the cell); those use Part::outline_lit.
     uint8_t outline_lit_dirs = (1u << 2) | (1u << 3);
     Ramps ramps;  // enhanced style palettes (empty for classic models)
+    BodyPlan body = BodyPlan::Classic;          // resolved body plan
+    AnimStyle natural_anim = AnimStyle::Idle;   // what --anim auto uses
     std::vector<EyeDesc> eyes;
 
     // Recomputes `label` and `cell_rgba` from the parts' cells.
