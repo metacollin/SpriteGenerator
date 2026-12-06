@@ -4,14 +4,24 @@
 # CLI invocations byte for byte against the current build.
 #
 #   cpp/tests/verify/ab_cli.sh [baseline-rev] [current-build-dir]
+#   AB_SET=features cpp/tests/verify/ab_cli.sh [baseline-rev]
 #
-# baseline-rev defaults to fa7fe84 (the original port, i.e. the classic
-# output); current-build-dir defaults to ./build. The baseline build is cached
-# in $AB_CACHE (default: $TMPDIR/spritegen-ab-<rev>).
+# AB_SET=classic (default) checks the classic options against fa7fe84 (the
+# original port); AB_SET=features checks the feature options of milestones
+# M1-M4 (enhanced look, eyes, body plans, appendages, animations, filters,
+# HD, GIF/APNG/strip output) against 83f33af. current-build-dir defaults to
+# ./build. The baseline build is cached in $AB_CACHE (default:
+# $TMPDIR/spritegen-ab-<rev>).
 set -euo pipefail
 
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
-base=${1:-fa7fe84}
+set_name=${AB_SET:-classic}
+case $set_name in
+    classic) default_base=fa7fe84 ;;
+    features) default_base=83f33af ;;
+    *) echo "unknown AB_SET=$set_name" >&2; exit 2 ;;
+esac
+base=${1:-$default_base}
 newbin=$(realpath "${2:-$repo/build}")/spritegen
 tmp=${TMPDIR:-/tmp}
 rev=$(git -C "$repo" rev-parse --short "$base")
@@ -33,7 +43,7 @@ fi
 out=$(mktemp -d "$tmp/spritegen-ab-out.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 
-cases=(
+classic_cases=(
     "-s 1000 -n 64"
     "-s 7 -n 16 -W 10 -H 10"
     "-s 7 -n 8 -W 128 -H 128"
@@ -50,6 +60,29 @@ cases=(
     "--seeds 0,4294967295,1099511627776"
     "-s 2024 -n 40 -j 1"
 )
+
+feature_cases=(
+    "--preset remaster -s 11 -n 4"
+    "--preset creature -s 21 -n 6 --format png,strip,gif,apng"
+    "--preset hd -s 31 -n 2 -x 4"
+    "--style enhanced --eyes auto --anim idle --format strip -s 41 -n 6"
+    "--body random --appendages auto --anim auto --format gif -s 51 -n 8"
+    "--filter hd -x 4 --body insect --appendages auto --anim walk --format apng -s 61 -n 2"
+    "--style enhanced --markings stripes --dither --light top -s 71 -n 8 --sheet 4 -x 2"
+    "--filter mmpx -x 4 --anim float -f 12 --format gif -s 81 -n 4"
+    "--body flyer --appendages auto --anim flap --format strip,gif -s 91 -n 4"
+    "--body jelly --anim wiggle --eyes auto --format apng -s 101 -n 4"
+    "--filter epx -x 2 -s 111 -n 8"
+    "--filter scale3x -x 3 --style enhanced --outline-style black -s 121 -n 4"
+    "--outline-style selective --eyes none -s 131 -n 8"
+    "--body beast --appendages auto --anim walk --filter hd -x 3 --hd-color vote --format gif -s 141 -n 2"
+)
+
+if [[ $set_name == classic ]]; then
+    cases=("${classic_cases[@]}")
+else
+    cases=("${feature_cases[@]}")
+fi
 
 fail=0
 for i in "${!cases[@]}"; do
@@ -71,4 +104,4 @@ if ((fail)); then
     echo "A/B check FAILED: output differs from $rev" >&2
     exit 1
 fi
-echo "A/B check passed: output identical to $rev"
+echo "A/B check passed ($set_name): output identical to $rev"

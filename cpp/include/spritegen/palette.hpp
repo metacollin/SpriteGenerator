@@ -42,6 +42,7 @@ double delta_e(const OkLab& x, const OkLab& y);
 // Ramps (dark -> light) used by the enhanced style.
 struct Ramps {
     std::vector<uint32_t> body, belly, accent, hole;
+    std::vector<uint32_t> keratin;  // horn, beak, claws (skeleton creatures)
     uint32_t outline_shadow = 0xFF000000u;
     uint32_t outline_lit = 0xFF000000u;
     uint32_t sclera = 0xFFFFFFFFu, pupil = 0xFF000000u, glint = 0xFFFFFFFFu;

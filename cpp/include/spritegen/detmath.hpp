@@ -16,6 +16,12 @@ namespace spritegen::detmath {
 double sin_turns(double t);  // sin(2*pi*t)
 double cos_turns(double t);  // cos(2*pi*t)
 
+// sin and cos of t turns from one argument reduction of |t|, so they are
+// exactly odd / even: sincos_sym(-t) gives (-s, c) bit for bit (t != 0).
+// Quarter turns are exact (+0.0, never -0.0, for zeros). Rotations built from
+// these pairs mirror exactly: conjugate angles give conjugate products.
+void sincos_sym(double t, double& s, double& c);
+
 // sin / cos of the exact rational phase num/den turns (den > 0). Identities
 // hold bit-exactly: phase(num + den) == phase(num), phase(num + den/2) ==
 // -phase(num) for even den, and phase(m*num, m*den) == phase(num, den).

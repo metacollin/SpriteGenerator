@@ -8,12 +8,15 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace spritegen {
 
 struct SpriteModel;
 struct Features;
+struct ModelCell;
+struct Ramps;
 
 struct EyeState {
     float closure = 0;  // 0 open .. 1 closed
@@ -44,5 +47,13 @@ uint32_t eye_color_at(const EyeDesc& e, int width, double x, double y, const Eye
 
 // Colours of an eye's cells for a state, in the order of the part's cells.
 void eye_colors(const SpriteModel& m, const EyeDesc& e, const EyeState& s, std::vector<uint32_t>& out);
+// The same for any cells (e.g. an eye stamp that is not a model part); width
+// is the sprite width (the mirror axis is at (width - 1) / 2).
+void eye_colors(const EyeDesc& e, int width, std::span<const ModelCell> cells, const EyeState& s,
+                std::vector<uint32_t>& out);
+
+// Sets the colours of an eye (sclera, iris, pupil, glint, lid, lash) from
+// the palette ramps.
+void init_eye_colors(const Ramps& ramps, EyeDesc& e);
 
 }  // namespace spritegen

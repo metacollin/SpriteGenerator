@@ -200,6 +200,8 @@ void build_ramps(const SpriteModel& m, const Features& f, Ramps& out) {
     out.belly = make_ramp(nb, 0.26, 0.96, base.C * 0.55, base.h, 40.0 / 360.0, 30.0 / 360.0, 0.55);
     out.accent = make_ramp(5, 0.30, 0.90, accent.C, accent.h, 25.0 / 360.0, 20.0 / 360.0, 0.6);
     out.hole = make_ramp(4, 0.10, 0.42, accent.C * 0.6, accent.h, 20.0 / 360.0, 0.0, 0.7);
+    // horn, beak, claws: a pale, barely coloured ivory (no random draws)
+    out.keratin = make_ramp(5, 0.35, 0.92, 0.03, 75.0 / 360.0, 15.0 / 360.0, 10.0 / 360.0, 0.6);
 
     out.outline_shadow = lch_to_rgba(OkLch{0.11, base.C * 0.8, rotate_toward(base.h, kCool, 15.0 / 360.0)});
     out.outline_lit = out.body[1];

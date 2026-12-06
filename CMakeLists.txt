@@ -46,6 +46,7 @@ add_library(spritegen STATIC
   cpp/src/palette.cpp
   cpp/src/pipeline.cpp
   cpp/src/png.cpp
+  cpp/src/raster_util.cpp
   cpp/src/render.cpp
   cpp/src/shading.cpp
   cpp/src/sheet.cpp

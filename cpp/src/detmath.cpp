@@ -82,6 +82,19 @@ double sin_turns(double t) {
 
 double cos_turns(double t) { return sin_turns(t + 0.25); }
 
+void sincos_sym(double t, double& s, double& c) {
+    const double a = std::fabs(t);
+    const double f = a - std::floor(a);          // [0, 1), exact
+    const double q = std::floor(f * 4.0 + 0.5);  // nearest quarter
+    const double r = f - q * 0.25;               // exact (Sterbenz)
+    const int64_t qi = static_cast<int64_t>(q);
+    // cos(x) = sin(x + quarter): the same remainder one quadrant on; "+ 0.0"
+    // turns -0.0 into +0.0
+    const double sv = sin_quadrant(qi, r) + 0.0;
+    c = sin_quadrant(qi + 1, r) + 0.0;
+    s = t < 0 ? -sv : sv;
+}
+
 double sin_ratio(int64_t num, int64_t den) {
     num %= den;
     if (num < 0) num += den;

@@ -81,6 +81,36 @@ TEST_SUITE(detmath) {
     }
     CHECK(bad == 0, "phase identities violated %d times", bad);
     CHECK(detmath::sin_ratio(1, 4) == 1 && detmath::cos_ratio(1, 2) == -1, "ratio quarter/half turns");
+
+    // sincos_sym: exactly odd / even, accurate, exact quarter turns
+    {
+        std::mt19937_64 r2(7);
+        std::uniform_real_distribution<double> wide(-3.0, 3.0), small(-1e-3, 1e-3);
+        int asym = 0;
+        double worst = 0;
+        for (int i = 0; i < 1000000; ++i) {
+            const double t = i % 8 == 0 ? small(r2) : wide(r2);
+            if (t == 0) continue;
+            double s, c, sn, cn;
+            detmath::sincos_sym(t, s, c);
+            detmath::sincos_sym(-t, sn, cn);
+            const double ms = -s;
+            asym += std::memcmp(&sn, &ms, sizeof sn) != 0 || std::memcmp(&cn, &c, sizeof c) != 0;
+            worst = std::max(worst, ulps(s, sinl(kTauL * t), 1e-16));
+            worst = std::max(worst, ulps(c, cosl(kTauL * t), 1e-16));
+        }
+        CHECK(asym == 0, "sincos_sym not exactly odd/even in %d cases", asym);
+        CHECK(worst <= 2, "sincos_sym: %.0f ulp", worst);
+        int quarter_bad = 0;
+        for (int k = -8; k <= 8; ++k) {
+            double s, c;
+            detmath::sincos_sym(k * 0.25, s, c);
+            const double es = (k % 2 == 0) ? 0.0 : ((((k % 4) + 4) % 4) == 1 ? 1.0 : -1.0);
+            const double ec = (k % 2 != 0) ? 0.0 : (((k % 4) + 4) % 4 == 0 ? 1.0 : -1.0);
+            quarter_bad += s != es || c != ec || (c == 0 && std::signbit(c)) || (k >= 0 && s == 0 && std::signbit(s));
+        }
+        CHECK(quarter_bad == 0, "sincos_sym quarter turns: %d wrong", quarter_bad);
+    }
 }
 
 TEST_SUITE(feature_rng) {

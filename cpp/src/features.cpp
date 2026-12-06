@@ -24,9 +24,30 @@ const char* body_name(BodyPlan b) {
         case BodyPlan::Insect: return "insect";
         case BodyPlan::Flyer: return "flyer";
         case BodyPlan::Random: return "random";
+        case BodyPlan::Humanoid: return "humanoid";
+        case BodyPlan::Quadruped: return "quadruped";
+        case BodyPlan::Serpent: return "serpent";
+        case BodyPlan::Fish: return "fish";
+        case BodyPlan::Bird: return "bird";
+        case BodyPlan::Plant: return "plant";
+        case BodyPlan::Spider: return "spider";
+        case BodyPlan::Rig: return "rig";
+        case BodyPlan::Any: return "any";
     }
     return "?";
 }
+
+const char* view_name(View v) {
+    switch (v) {
+        case View::Auto: return "auto";
+        case View::Side: return "side";
+        case View::Front: return "front";
+        case View::Top: return "top";
+    }
+    return "?";
+}
+
+const char* texture_name(Texture t) { return t == Texture::Clean ? "clean" : "organic"; }
 
 bool parse_style(const std::string& s, Style& out) {
     if (s == "classic") out = Style::Classic;
@@ -68,13 +89,28 @@ bool parse_eyes(const std::string& s, EyeMode& out) {
 }
 
 bool parse_body(const std::string& s, BodyPlan& out) {
-    for (BodyPlan b : {BodyPlan::Classic, BodyPlan::Blob, BodyPlan::Jelly, BodyPlan::Beast, BodyPlan::Insect,
-                       BodyPlan::Flyer, BodyPlan::Random})
-        if (s == body_name(b)) {
-            out = b;
+    for (int i = 0; i <= static_cast<int>(BodyPlan::Any); ++i)
+        if (s == body_name(static_cast<BodyPlan>(i))) {
+            out = static_cast<BodyPlan>(i);
             return true;
         }
     return false;
+}
+
+bool parse_view(const std::string& s, View& out) {
+    for (View v : {View::Auto, View::Side, View::Front, View::Top})
+        if (s == view_name(v)) {
+            out = v;
+            return true;
+        }
+    return false;
+}
+
+bool parse_texture(const std::string& s, Texture& out) {
+    if (s == "organic") out = Texture::Organic;
+    else if (s == "clean") out = Texture::Clean;
+    else return false;
+    return true;
 }
 
 }  // namespace spritegen

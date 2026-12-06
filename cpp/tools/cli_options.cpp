@@ -246,6 +246,14 @@ CliOptions parse_cli(int argc, char** argv) {
         } else if (a == "--body") {
             const std::string s = val();
             if (!parse_body(s, sp.features.body)) die("unknown body plan: " + s);
+            if (is_rig_body(sp.features.body) || sp.features.body == BodyPlan::Any)
+                die("body plan '" + s + "' is not available yet");
+        } else if (a == "--view") {
+            const std::string s = val();
+            if (!parse_view(s, sp.features.view)) die("unknown view: " + s);
+        } else if (a == "--texture") {
+            const std::string s = val();
+            if (!parse_texture(s, sp.features.texture)) die("unknown texture: " + s);
         } else if (a == "--no-blink") {
             sp.anim.blink = false;
         } else if (a == "--no-glance") {

@@ -19,8 +19,9 @@ uint32_t ramp_at(const std::vector<uint32_t>& r, double t) {
     return r[i];
 }
 
-void fill_colours(const SpriteModel& m, EyeDesc& e) {
-    const Ramps& R = m.ramps;
+}  // namespace
+
+void init_eye_colors(const Ramps& R, EyeDesc& e) {
     const OkLch base = R.base;
     e.sclera = lch_to_rgba(OkLch{0.94, 0.015, base.h});
     e.sclera_shadow = lch_to_rgba(OkLch{0.80, 0.02, base.h});
@@ -31,6 +32,8 @@ void fill_colours(const SpriteModel& m, EyeDesc& e) {
     e.lid = ramp_at(R.body, 0.35);
     e.lash = ramp_at(R.body, 0.0);
 }
+
+namespace {
 
 void describe(SpriteModel& m, int part, const Features& f, EyeDesc& e) {
     const Part& p = m.parts[part];
@@ -51,7 +54,7 @@ void describe(SpriteModel& m, int part, const Features& f, EyeDesc& e) {
     e.detail = e.area <= 3 ? 0 : (e.area <= 8 ? 1 : 2);
     e.glint_dx = f.light == Light::Top ? 0.0f : -0.4f;
     e.glint_dy = -0.4f;
-    fill_colours(m, e);
+    init_eye_colors(m.ramps, e);
 }
 
 // Orders cells by distance to a point; ties are broken by distance to the
@@ -64,10 +67,14 @@ struct CellRank {
 }  // namespace
 
 void eye_colors(const SpriteModel& m, const EyeDesc& e, const EyeState& s, std::vector<uint32_t>& out) {
-    const Part& p = m.parts[e.part];
-    const std::size_t n = p.cells.size();
+    eye_colors(e, m.width, m.parts[e.part].cells, s, out);
+}
+
+void eye_colors(const EyeDesc& e, int width, std::span<const ModelCell> cells, const EyeState& s,
+                std::vector<uint32_t>& out) {
+    const std::size_t n = cells.size();
     out.assign(n, e.sclera);
-    const double xmid = (m.width - 1) * 0.5;
+    const double xmid = (width - 1) * 0.5;
     const double ri = 0.6 * e.r;
     const double reach = std::max(0.0, e.r - ri - 0.25);
     // x relative to the mirror axis keeps mirrored eyes exactly mirrored
@@ -77,8 +84,8 @@ void eye_colors(const SpriteModel& m, const EyeDesc& e, const EyeState& s, std::
         // the k cells nearest to the iris centre form the pupil
         std::vector<CellRank> rank(n);
         for (std::size_t i = 0; i < n; ++i) {
-            const double dx = (p.cells[i].x - xmid) - icx, dy = p.cells[i].y - icy;
-            rank[i] = CellRank{dx * dx + dy * dy, std::fabs(p.cells[i].x - xmid), p.cells[i].y, static_cast<int>(i)};
+            const double dx = (cells[i].x - xmid) - icx, dy = cells[i].y - icy;
+            rank[i] = CellRank{dx * dx + dy * dy, std::fabs(cells[i].x - xmid), cells[i].y, static_cast<int>(i)};
         }
         std::sort(rank.begin(), rank.end(), [](const CellRank& a, const CellRank& b) {
             if (a.d != b.d) return a.d < b.d;
@@ -95,7 +102,7 @@ void eye_colors(const SpriteModel& m, const EyeDesc& e, const EyeState& s, std::
                 int best = rank[0].idx;
                 double bd = 1e30;
                 for (std::size_t i = 0; i < k; ++i) {
-                    const ModelCell& c = p.cells[rank[i].idx];
+                    const ModelCell& c = cells[rank[i].idx];
                     const double d = e.glint_dx * ((c.x - xmid) - icx) + e.glint_dy * (c.y - icy);
                     if (-d < bd) {
                         bd = -d;
@@ -109,7 +116,7 @@ void eye_colors(const SpriteModel& m, const EyeDesc& e, const EyeState& s, std::
         const double rp = std::max(0.5, 0.3 * e.r);
         const double gx = icx + e.glint_dx * ri, gy = icy + e.glint_dy * ri;
         for (std::size_t i = 0; i < n; ++i) {
-            const ModelCell& c = p.cells[i];
+            const ModelCell& c = cells[i];
             const double dx = (c.x - xmid) - icx, dy = c.y - icy;
             const double d2 = dx * dx + dy * dy;
             uint32_t col = e.sclera;
@@ -120,7 +127,7 @@ void eye_colors(const SpriteModel& m, const EyeDesc& e, const EyeState& s, std::
             out[i] = col;
         }
         for (std::size_t i = 0; i < n; ++i)
-            if (p.cells[i].y == e.y_top && out[i] == e.sclera) out[i] = e.sclera_shadow;  // lid shadow
+            if (cells[i].y == e.y_top && out[i] == e.sclera) out[i] = e.sclera_shadow;  // lid shadow
     }
 
     // blinking: the lid closes from the top
@@ -128,11 +135,11 @@ void eye_colors(const SpriteModel& m, const EyeDesc& e, const EyeState& s, std::
         const int h = e.y_bot - e.y_top + 1;
         if (s.closure >= 0.85f) {
             const int lash_row = e.y_top + h / 2;
-            for (std::size_t i = 0; i < n; ++i) out[i] = p.cells[i].y == lash_row ? e.lash : e.lid;
+            for (std::size_t i = 0; i < n; ++i) out[i] = cells[i].y == lash_row ? e.lash : e.lid;
         } else {
             const double edge = e.y_top + s.closure * h;
             for (std::size_t i = 0; i < n; ++i) {
-                const int y = p.cells[i].y;
+                const int y = cells[i].y;
                 if (y + 1 <= edge)
                     out[i] = e.lid;
                 else if (y < edge + 1)

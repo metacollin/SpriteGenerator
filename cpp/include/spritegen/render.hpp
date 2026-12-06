@@ -30,12 +30,31 @@ private:
     };
     std::vector<uint32_t> stamp_;
     uint32_t generation_ = 0;
-    std::vector<Px> cur_;
+    std::vector<Px> cur_;  // cells of the part being drawn
+    uint32_t cur_stamp_ = 0;
+    int cur_w_ = 0, cur_h_ = 0;
     std::vector<uint32_t> eye_cols_, eye_grid_;
     std::vector<ChainCell> chain_cells_;
     std::vector<int> order_;
     FramePose identity_;
     uint32_t next_stamp(std::size_t canvas_size);
+
+    // Starts collecting the cells of a part on a canvas.
+    void begin_part(const Canvas& cv);
+    // Adds a cell at canvas pixel (x, y) unless it is outside the canvas or
+    // already taken by this part (the first colour wins).
+    void put(int x, int y, uint32_t rgba) {
+        if (x < 0 || y < 0 || x >= cur_w_ || y >= cur_h_) return;
+        const uint32_t k = static_cast<uint32_t>(y) * cur_w_ + x;
+        if (stamp_[k] == cur_stamp_) return;
+        stamp_[k] = cur_stamp_;
+        cur_.push_back(Px{k, rgba});
+    }
+    // Collects the posed cells of a cell part (body, hole, eye, wing).
+    void collect_cells(const SpriteModel& m, int part, const FramePose& pose, const PartPose& pp, const Canvas& cv);
+    // Draws the collected cells: the part's outline around them (lit and
+    // shadow colours), then the cells themselves.
+    void flush_part(const SpriteModel& m, const Part& part, uint8_t* px);
 };
 
 }  // namespace spritegen

@@ -7,6 +7,7 @@
 #include "spritegen/detmath.hpp"
 #include "spritegen/model.hpp"
 #include "spritegen/palette.hpp"
+#include "spritegen/raster_util.hpp"
 #include "spritegen/rng.hpp"
 
 namespace spritegen {
@@ -20,18 +21,6 @@ struct Pt {
 };
 
 Pt dir(double turns) { return Pt{detmath::cos_turns(turns), detmath::sin_turns(turns)}; }
-
-// source of truth for symmetric rounding (same as the renderer)
-int round_u(double u, int width) {
-    const double au = std::fabs(u);
-    if (width % 2) {
-        const int k = static_cast<int>(std::floor(au + 0.5));
-        const int c = (width - 1) / 2;
-        return u < 0 ? c - k : c + k;
-    }
-    const int k = static_cast<int>(std::floor(au));
-    return u < 0 ? width / 2 - 1 - k : width / 2 + k;
-}
 
 uint32_t ramp_pick(const std::vector<uint32_t>& r, double s) {
     if (r.empty()) return 0xFF404040u;
@@ -140,33 +129,16 @@ void rasterize_chain(const SpriteModel& m, const ChainDesc& c, const ChainPose& 
         return;
     }
     // thin: a pixel-perfect polyline
-    std::vector<std::pair<int, int>> pts;
-    for (int k = 0; k < c.n; ++k) {
-        const double vu = j[k + 1].u - j[k].u, vy = j[k + 1].y - j[k].y;
-        const int steps = std::max(1, static_cast<int>(std::ceil(std::max(std::fabs(vu), std::fabs(vy)) * 4)));
-        for (int s = 0; s <= steps; ++s) {
-            const double t = static_cast<double>(s) / steps;
-            const int x = round_u(j[k].u + t * vu, W);
-            const int y = static_cast<int>(std::floor(j[k].y + t * vy + 0.5));
-            if (pts.empty() || pts.back() != std::make_pair(x, y)) pts.emplace_back(x, y);
-        }
+    double pu[5], py[5];
+    for (int k = 0; k <= c.n; ++k) {
+        pu[k] = j[k].u;
+        py[k] = j[k].y;
     }
-    // drop "L" corners so the line is one pixel thick
-    std::vector<std::pair<int, int>> clean;
-    for (std::size_t i = 0; i < pts.size(); ++i) {
-        if (i > 0 && i + 1 < pts.size() && !clean.empty()) {
-            const auto& a = clean.back();
-            const auto& b = pts[i + 1];
-            const auto& p0 = pts[i];
-            const bool orth_a = std::abs(a.first - p0.first) + std::abs(a.second - p0.second) == 1;
-            const bool orth_b = std::abs(b.first - p0.first) + std::abs(b.second - p0.second) == 1;
-            if (orth_a && orth_b && a.first != b.first && a.second != b.second) continue;
-        }
-        clean.push_back(pts[i]);
-    }
-    for (std::size_t i = 0; i < clean.size(); ++i) {
-        const double along = clean.size() > 1 ? static_cast<double>(i) / (clean.size() - 1) : 0.0;
-        emit(clean[i].first, clean[i].second, shade(0, 0, 1, along));
+    std::vector<std::pair<int, int>> line;
+    thin_polyline(pu, py, c.n + 1, W, line);
+    for (std::size_t i = 0; i < line.size(); ++i) {
+        const double along = line.size() > 1 ? static_cast<double>(i) / (line.size() - 1) : 0.0;
+        emit(line[i].first, line[i].second, shade(0, 0, 1, along));
     }
 }
 

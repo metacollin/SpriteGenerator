@@ -145,7 +145,8 @@ double body_plan_shape(const BodyPlanData& d, int x, int y) {
 
 bool make_body_plan(BodyPlan plan, uint64_t seed, int W, int H, BodyPlanData& d, bool appendages) {
     d = BodyPlanData{};
-    if (plan == BodyPlan::Classic || W < 12 || H < 12) return false;
+    // skeleton creatures (and the Any pick) are resolved by the pipeline
+    if (plan == BodyPlan::Classic || is_rig_body(plan) || plan == BodyPlan::Any || W < 12 || H < 12) return false;
     FeatureRng rng(seed, salt("body"));
     if (plan == BodyPlan::Random) {
         const BodyPlan all[] = {BodyPlan::Blob, BodyPlan::Jelly, BodyPlan::Beast, BodyPlan::Insect, BodyPlan::Flyer};

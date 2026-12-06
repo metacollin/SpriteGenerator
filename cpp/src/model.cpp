@@ -100,8 +100,10 @@ void SpriteModel::palette(std::vector<uint32_t>& out) const {
         }
     }
     // every ramp shade (HD shading and appendages can use any of them)
-    for (const std::vector<uint32_t>* r : {&ramps.body, &ramps.belly, &ramps.accent, &ramps.hole})
+    for (const std::vector<uint32_t>* r : {&ramps.body, &ramps.belly, &ramps.accent, &ramps.hole, &ramps.keratin})
         out.insert(out.end(), r->begin(), r->end());
+    if (!ramps.body.empty())
+        for (uint32_t c : {ramps.sclera, ramps.pupil, ramps.glint}) out.push_back(c);
     for (const EyeDesc& e : eyes)
         for (uint32_t c : {e.sclera, e.sclera_shadow, e.iris, e.iris_dark, e.pupil, e.glint, e.lid, e.lash})
             out.push_back(c);
