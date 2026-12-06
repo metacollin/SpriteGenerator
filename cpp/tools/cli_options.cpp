@@ -47,10 +47,13 @@ Anatomy:
                         (default classic): steer the automaton toward a body layout;
                         humanoid | quadruped | serpent | fish | bird | plant |
                         spider: a skeleton creature, fleshed out and coloured like
-                        the original (sprites of at least 20x20 cells); rig: one of
-                        them at random; any: a random body plan or skeleton creature
+                        the original (sprites of at least 20x20 cells); freeform:
+                        a creature grown by a cellular automaton and rigged from
+                        its shape (any number of legs and tendrils, IK walking);
+                        rig: one of them at random; any: a random body plan or
+                        skeleton creature
       --view V          skeleton creatures: auto | side | front | top (default auto:
-                        the creature's natural view)
+                        the creature's natural view; freeform: one per seed)
       --texture T       skeleton creatures: organic | clean (default organic: a
                         lumpy, uneven outline that moves with the bones)
       --appendages A    none | auto (default none): rigged legs, antennae, horns

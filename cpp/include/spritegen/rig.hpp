@@ -22,7 +22,7 @@ namespace spritegen {
 
 struct SpriteModel;
 
-enum class Archetype : uint8_t { Humanoid, Quadruped, Serpent, Fish, Bird, Plant, Spider };
+enum class Archetype : uint8_t { Humanoid, Quadruped, Serpent, Fish, Bird, Plant, Spider, Freeform };
 const char* archetype_name(Archetype a);
 // The body plan of an archetype and back (rig body plans only).
 BodyPlan archetype_body(Archetype a);
@@ -173,8 +173,10 @@ bool build_rig(SpriteModel& m, const Features& f, Archetype type);
 // skeleton (Rig); Rig picks an archetype (seeded). Others are returned as is.
 BodyPlan resolve_body(BodyPlan b, uint64_t seed);
 
-// The natural view of an archetype and whether it supports a view.
+// The natural view of an archetype and whether it supports a view. Freeform
+// creatures have none: their view is drawn per seed (freeform_view).
 View default_view(Archetype a);
+View freeform_view(uint64_t seed);
 bool supports_view(Archetype a, View v);
 
 }  // namespace spritegen

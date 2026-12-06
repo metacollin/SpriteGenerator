@@ -16,7 +16,7 @@ enum class EyeMode : uint8_t { Classic, Auto, None };
 // them); Any picks from both groups.
 enum class BodyPlan : uint8_t {
     Classic, Blob, Jelly, Beast, Insect, Flyer, Random,
-    Humanoid, Quadruped, Serpent, Fish, Bird, Plant, Spider, Rig, Any
+    Humanoid, Quadruped, Serpent, Fish, Bird, Plant, Spider, Freeform, Rig, Any
 };
 enum class AnimStyle : uint8_t { None, Bob, Float, Idle, Wiggle, Sway, Walk, Flap, Auto, Hop };
 // Camera of the skeleton creatures (Auto: the archetype's natural view).

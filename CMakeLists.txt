@@ -56,6 +56,7 @@ add_library(spritegen STATIC
   cpp/src/rig_bird.cpp
   cpp/src/rig_spider.cpp
   cpp/src/rig_plant.cpp
+  cpp/src/rig_freeform.cpp
   cpp/src/shading.cpp
   cpp/src/skin.cpp
   cpp/src/sheet.cpp

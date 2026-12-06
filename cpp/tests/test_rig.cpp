@@ -32,10 +32,12 @@ RigCase rig_case(int k) {
                                          {BodyPlan::Fish, View::Top},       {BodyPlan::Bird, View::Side},
                                          {BodyPlan::Bird, View::Front},     {BodyPlan::Bird, View::Top},
                                          {BodyPlan::Spider, View::Top},     {BodyPlan::Spider, View::Side},
-                                         {BodyPlan::Spider, View::Front},   {BodyPlan::Plant, View::Front}};
-    return kCases[k % 16];
+                                         {BodyPlan::Spider, View::Front},   {BodyPlan::Plant, View::Front},
+                                         {BodyPlan::Freeform, View::Front}, {BodyPlan::Freeform, View::Top},
+                                         {BodyPlan::Freeform, View::Side}};
+    return kCases[k % 19];
 }
-constexpr int kRigCases = 16;
+constexpr int kRigCases = 19;
 
 // creatures standing on the ground (not top views, not fish)
 bool grounded(const RigCase& rc) { return rc.view != View::Top && rc.body != BodyPlan::Fish; }
@@ -79,8 +81,8 @@ TEST_SUITE(rig_fk) {
     // 1. mirror twins: equal (left-hand) angles give exactly mirrored bones
     int fk_bad = 0, twins = 0;
     for (int s = 0; s < 60; ++s) {
-        static constexpr int kSymmetric[10] = {1, 3, 4, 6, 8, 10, 11, 12, 14, 15};  // front and top views
-        const RigCase rc = rig_case(kSymmetric[s % 10]);
+        static constexpr int kSymmetric[12] = {1, 3, 4, 6, 8, 10, 11, 12, 14, 15, 16, 17};  // front and top views
+        const RigCase rc = rig_case(kSymmetric[s % 12]);
         const SpriteModel& m = pipe.build(s, Params{}, rig_features(rc.view, s, rc.body));
         const Rig& r = m.rig;
         CHECK(r.symmetric, "front / top views are symmetric");
@@ -289,7 +291,11 @@ TEST_SUITE(rig_anim) {
                 // walking: a foot is always on the ground row (its outline below
                 // it); a side-view serpent lies on it in every loop frame
                 const bool snake = rc.body == BodyPlan::Serpent;
-                const bool hops = rc.body == BodyPlan::Bird || rc.body == BodyPlan::Plant;  // they hop
+                // they hop (freeform creatures without a pair of legs too)
+                int legs = 0;
+                for (const RigLimb& l : m.rig.limbs) legs += l.kind == RigLimb::Leg;
+                const bool hops = rc.body == BodyPlan::Bird || rc.body == BodyPlan::Plant ||
+                                  (rc.body == BodyPlan::Freeform && legs < 2);
                 // the whole creature is one piece: thin limbs stay attached
                 {
                     std::vector<uint8_t> seen(a.rgba.size() / 4, 0);
@@ -613,7 +619,7 @@ TEST_SUITE(rig_variety) {
     Raster1x raster;
     Image img;
     const BodyPlan kTypes[] = {BodyPlan::Humanoid, BodyPlan::Quadruped, BodyPlan::Serpent, BodyPlan::Fish,
-                               BodyPlan::Bird,     BodyPlan::Plant,     BodyPlan::Spider};
+                               BodyPlan::Bird,     BodyPlan::Plant,     BodyPlan::Spider, BodyPlan::Freeform};
     int few = 0, nan = 0, outside = 0, fallback = 0, builds = 0;
     std::mt19937_64 rng(11);
     for (BodyPlan type : kTypes) {
@@ -651,12 +657,12 @@ TEST_SUITE(rig_variety) {
     CHECK(few == 0, "%d archetypes have fewer than 3 variants in 100 seeds", few);
     CHECK(nan == 0 && fallback == 0, "fuzz: %d NaN / bad pixels, %d fallbacks in %d builds", nan, fallback, builds);
     CHECK(outside == 0, "fuzz: %d stills have the wrong canvas", outside);
-    // the rig pick follows its weights (humanoid .2, quadruped .2, serpent .1,
-    // fish .1, bird .15, plant .1, spider .15)
+    // the rig pick follows its weights (humanoid .17, quadruped .17, serpent
+    // .08, fish .08, bird .12, plant .08, spider .12, freeform .18)
     std::map<BodyPlan, int> picks;
     for (uint64_t s = 0; s < 4000; ++s) ++picks[resolve_body(BodyPlan::Rig, s)];
-    CHECK(picks.size() == 7 && picks[BodyPlan::Humanoid] > 700 && picks[BodyPlan::Serpent] < 500 &&
-              picks[BodyPlan::Bird] > 500,
+    CHECK(picks.size() == 8 && picks[BodyPlan::Humanoid] > 580 && picks[BodyPlan::Serpent] < 420 &&
+              picks[BodyPlan::Bird] > 380 && picks[BodyPlan::Freeform] > 620,
           "rig picks off: %zu kinds", picks.size());
     int any_ca = 0;
     for (uint64_t s = 0; s < 1000; ++s) any_ca += resolve_body(BodyPlan::Any, s) == BodyPlan::Random;

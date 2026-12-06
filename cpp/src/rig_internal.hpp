@@ -88,6 +88,10 @@ void drive_spider(const SpriteModel& m, const RigDrive& in, RigPose& out);
 void bird_contacts(const Rig& r, std::vector<double>& phases);
 void spider_contacts(const Rig& r, std::vector<double>& phases);
 void build_plant(RigBuilder& b, uint64_t seed, View view, const Features& f);
+// Freeform: a shape grown by a cellular automaton, rigged from its ridges.
+void build_freeform(RigBuilder& b, uint64_t seed, View view, const Features& f);
+void drive_freeform(const SpriteModel& m, const RigDrive& in, RigPose& out);
+void freeform_contacts(const Rig& r, std::vector<double>& phases);
 void drive_plant(const SpriteModel& m, const RigDrive& in, RigPose& out);
 void plant_contacts(const Rig& r, std::vector<double>& phases);
 void drive_humanoid(const SpriteModel& m, const RigDrive& in, RigPose& out);

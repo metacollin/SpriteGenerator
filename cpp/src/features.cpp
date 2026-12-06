@@ -31,6 +31,7 @@ const char* body_name(BodyPlan b) {
         case BodyPlan::Bird: return "bird";
         case BodyPlan::Plant: return "plant";
         case BodyPlan::Spider: return "spider";
+        case BodyPlan::Freeform: return "freeform";
         case BodyPlan::Rig: return "rig";
         case BodyPlan::Any: return "any";
     }

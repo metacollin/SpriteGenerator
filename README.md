@@ -183,14 +183,16 @@ magnifying its pixels:
 ```sh
 ./build/spritegen -n 16 --sheet 8 -x 3 --body humanoid
 ./build/spritegen -s 5 --body humanoid --view front --clips all --format png,strip,gif -x 3
-./build/spritegen -n 64 --sheet 8 -x 2 --body rig            # a mix of all seven kinds
+./build/spritegen -n 64 --sheet 8 -x 2 --body rig            # a mix of all eight kinds
 ./build/spritegen -n 8 --preset game                          # all game clips, sheet + JSON + GIFs
+./build/spritegen -n 32 --sheet 8 -x 3 --body freeform        # grown by the automaton, then rigged
 ```
 
 `--body humanoid|quadruped|serpent|fish|bird|plant|spider` builds a creature
-from a random skeleton instead of the cellular automaton. `--body rig` picks
-one of the seven per seed, and `--body any` also mixes in the automaton's body
-plans. The seed still gives the name and both palettes of the original sprite.
+from a random skeleton instead of the cellular automaton; `--body freeform`
+grows one with the automaton and rigs it (below). `--body rig` picks one of the
+eight per seed, and `--body any` also mixes in the automaton's body plans. The
+seed still gives the name and both palettes of the original sprite.
 
 * **Colouring.** The skin is coloured exactly the way the original colours
   its cells:
@@ -254,6 +256,31 @@ plans. The seed still gives the name and both palettes of the original sprite.
   move with the creature.
 * **Size.** Creatures need at least 20x20 cells; smaller sprites fall back to
   a cellular-automaton creature.
+
+#### Freeform creatures
+
+`--body freeform` has no archetype. The creature is grown the way the original
+sprites are, then given a skeleton read off its own shape:
+
+* **Growth.** Soft blobs shape a random fill (a body, sometimes a second lobe,
+  shoulders or a head on a neck), and random walks draw the limbs; some walks
+  fork. Three steps of the original's automaton rule (a cell lives on with 4
+  neighbours and is born with 6) smooth it all into one organic piece. Front and top views are mirrored, like the original; side views grow
+  a body with a head in front, legs below and a tail behind.
+* **Skeleton.** The thick core becomes a spine on the mirror axis with side
+  lobes (front and top views) or a tree of discs (side view). Every limb
+  becomes a chain of up to four bones along its ridge, with the flesh radius
+  taken from the distance to the shape's edge, and forks branch off their
+  limb. A fixed socket bone joins each limb to the body, so the flesh holds
+  together however the limb turns.
+* **Motion.** Limbs long enough to reach the ground (seen from above: that
+  spread sideways) are legs: they walk with inverse kinematics, keep their
+  feet planted on the ground line, and alternate (a mirrored pair, or front to
+  back). Toes keep their angle and flex on the ground. Creatures with one leg
+  or none hop. The other limbs sway as tendrils, and the longest of them
+  strikes in the attack. The body only sinks as far as the room under it
+  allows, and a pose that would push anything into the ground is corrected.
+* **Views.** `--view front|top|side`; by default each seed picks one.
 
 #### Game clips
 

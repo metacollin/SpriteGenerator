@@ -27,6 +27,7 @@ const char* archetype_name(Archetype a) {
         case Archetype::Bird: return "bird";
         case Archetype::Plant: return "plant";
         case Archetype::Spider: return "spider";
+        case Archetype::Freeform: return "freeform";
     }
     return "?";
 }
@@ -36,7 +37,7 @@ BodyPlan archetype_body(Archetype a) {
 }
 
 bool body_archetype(BodyPlan b, Archetype& out) {
-    if (b < BodyPlan::Humanoid || b > BodyPlan::Spider) return false;
+    if (b < BodyPlan::Humanoid || b > BodyPlan::Freeform) return false;
     out = static_cast<Archetype>(static_cast<int>(b) - static_cast<int>(BodyPlan::Humanoid));
     return true;
 }
@@ -47,15 +48,16 @@ BodyPlan resolve_body(BodyPlan b, uint64_t seed) {
         b = rng.chance(0.4) ? BodyPlan::Random : BodyPlan::Rig;
     }
     if (b == BodyPlan::Rig) {
-        // humanoid .2, quadruped .2, serpent .1, fish .1, bird .15, plant .1, spider .15
-        static constexpr double kCum[] = {0.20, 0.40, 0.50, 0.60, 0.75, 0.85, 1.0};
+        // humanoid .17, quadruped .17, serpent .08, fish .08, bird .12, plant .08,
+        // spider .12, freeform .18
+        static constexpr double kCum[] = {0.17, 0.34, 0.42, 0.50, 0.62, 0.70, 0.82, 1.0};
         static constexpr Archetype kType[] = {Archetype::Humanoid, Archetype::Quadruped, Archetype::Serpent,
                                               Archetype::Fish,     Archetype::Bird,      Archetype::Plant,
-                                              Archetype::Spider};
+                                              Archetype::Spider,   Archetype::Freeform};
         FeatureRng rng(seed, salt("rig_pick"));
         const double u = rng.uniform();
         int k = 0;
-        while (k < 6 && u >= kCum[k]) ++k;
+        while (k < 7 && u >= kCum[k]) ++k;
         b = archetype_body(kType[k]);
     }
     return b;
@@ -65,8 +67,15 @@ View default_view(Archetype a) {
     switch (a) {
         case Archetype::Plant: return View::Front;
         case Archetype::Spider: return View::Top;
+        case Archetype::Freeform: return View::Front;
         default: return View::Side;
     }
+}
+
+View freeform_view(uint64_t seed) {
+    FeatureRng rng(seed, salt("freeform_view"));
+    const double u = rng.uniform();
+    return u < 0.4 ? View::Front : (u < 0.7 ? View::Top : View::Side);
 }
 
 bool supports_view(Archetype a, View v) {
@@ -453,6 +462,7 @@ void drive_rig(const SpriteModel& m, const RigDrive& in, RigPose& out) {
         case Archetype::Bird: drive_bird(m, in, out); break;
         case Archetype::Spider: drive_spider(m, in, out); break;
         case Archetype::Plant: drive_plant(m, in, out); break;
+        case Archetype::Freeform: drive_freeform(m, in, out); break;
         default:
             out.angle.assign(m.rig.bones.size(), 0.0);
             break;
@@ -468,6 +478,7 @@ void rig_contact_phases(const Rig& r, std::vector<double>& phases) {
         case Archetype::Bird: bird_contacts(r, phases); break;
         case Archetype::Spider: spider_contacts(r, phases); break;
         case Archetype::Plant: plant_contacts(r, phases); break;
+        case Archetype::Freeform: freeform_contacts(r, phases); break;
         default: phases.clear(); break;
     }
 }
@@ -633,7 +644,7 @@ bool build_rig(SpriteModel& m, const Features& f, Archetype type) {
     Rig& r = m.rig;
     r.clear();
     r.type = type;
-    View v = f.view == View::Auto ? default_view(type) : f.view;
+    View v = f.view != View::Auto ? f.view : (type == Archetype::Freeform ? freeform_view(m.seed) : default_view(type));
     if (!supports_view(type, v)) v = default_view(type);
     r.view = v;
     r.symmetric = v != View::Side;
@@ -647,6 +658,7 @@ bool build_rig(SpriteModel& m, const Features& f, Archetype type) {
         case Archetype::Bird: build_bird(b, m.seed, v, f); break;
         case Archetype::Spider: build_spider(b, m.seed, v, f); break;
         case Archetype::Plant: build_plant(b, m.seed, v, f); break;
+        case Archetype::Freeform: build_freeform(b, m.seed, v, f); break;
         default: return false;
     }
     if (r.empty()) return false;
