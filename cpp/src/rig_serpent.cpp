@@ -181,7 +181,8 @@ void build_fish(RigBuilder& b, uint64_t seed, View view, const Features& f) {
         for (int side = -1; side <= 1; side += 2) {
             const int pec = b.bone(body, 0.36, fin * 0.75, kPectoral, 0, len * 0.02, width * 0.25 * side);
             const int pg = b.group(side, false, 0.3 * fin * 0.2, 0.3 * width * 0.3);
-            b.ellipse(pec, pg, 0.55, fin * 0.42, width * 0.16, 0, 0, Material::Accent);
+            // a swept-back wedge (a round fin would read as an eye)
+            b.cone(pec, pg, 0.05, 1.0, std::min(width * 0.16, fin * 0.2), fin * 0.05, 0, Material::Accent);
             b.limb(RigLimb::Arm, side, {pec}, side > 0 ? 0.0 : 0.5, 1.0);
         }
     } else {
