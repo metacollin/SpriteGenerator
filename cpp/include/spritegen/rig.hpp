@@ -136,6 +136,7 @@ struct Rig {
         int bone = -1;
         double t = 0.5, off = 0, ra = 0, rb = 0;
     } belly;
+    double reserve_w = 0, reserve_h = 0;  // room kept free by the fit for motion (genome units)
     double ground_y = 0;     // y of the ground line (soles)
     double height = 0;       // fitted height (cells)
     double unit = 1;         // cells per genome unit (the fit scale)

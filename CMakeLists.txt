@@ -53,6 +53,8 @@ add_library(spritegen STATIC
   cpp/src/rig_humanoid.cpp
   cpp/src/rig_quadruped.cpp
   cpp/src/rig_serpent.cpp
+  cpp/src/rig_bird.cpp
+  cpp/src/rig_spider.cpp
   cpp/src/shading.cpp
   cpp/src/skin.cpp
   cpp/src/sheet.cpp

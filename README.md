@@ -179,8 +179,8 @@ magnifying its pixels:
 ./build/spritegen -s 5 --body humanoid --view front --clips all --format png,strip,gif -x 3
 ```
 
-`--body humanoid|quadruped|serpent|fish` builds a creature from a random
-skeleton instead of the cellular automaton. The seed still gives the name, palette and
+`--body humanoid|quadruped|serpent|fish|bird|spider` builds a creature from
+a random skeleton instead of the cellular automaton. The seed still gives the name, palette and
 hues of the original sprite.
 
 * **Body.** Bones carry smooth flesh: round cones and ellipses blended into
@@ -194,13 +194,18 @@ hues of the original sprite.
   * serpents: viper, cobra (with a hood), python, sea serpent (with fins),
     with a jaw and a flicking tongue;
   * fish: tuna, puffer, angler (with a lure), piranha (with teeth), with
-    tail, dorsal and pectoral fins.
+    tail, dorsal and pectoral fins;
+  * birds: songbird, crow, raptor, heron, owl, with a keratin beak, thin legs
+    and toes, three-bone wings and a tail fan;
+  * spiders: wolf, tarantula, long-legged, with eight three-segment legs
+    (pixel lines unless thick), fangs and hourglass markings.
 * **Views.**
   * `--view side` (the default) draws the far limbs darker, behind the body.
   * `--view front` mirrors the creature exactly. A quadruped seen from the
     front has its hind legs behind it.
-  * `--view top` shows quadrupeds with sprawled legs and a waving body, and
-    serpents and fish from above.
+  * `--view top` shows quadrupeds with sprawled legs and a waving body,
+    serpents and fish from above, birds in flight, and spiders (their
+    default view).
   * Serpents lie on the ground with the head raised in an S. Fish float in
     the middle of the frame.
 * **Motion.** The clips are real skeletal animation:
@@ -209,10 +214,13 @@ hues of the original sprite.
   * Humanoids walk and run with swinging arms. Quadrupeds use a lateral walk
     or a trot, and gallop with a flexing spine. Serpents slither with a
     travelling wave and keep their body on the ground. Fish swim with tail
-    and fin strokes.
+    and fin strokes. Birds hop, or stride with a bobbing head (herons), and
+    their run is flight in place with lagging wing joints. Spiders walk in a
+    tetrapod gait (four legs at a time).
   * Attacks: a humanoid punches (side) or slams with both arms (front). A
     quadruped bites, rears up, or pounces (top view). A serpent coils and
-    strikes. A fish bites, and a puffer inflates.
+    strikes. A fish bites, and a puffer inflates. A bird pecks or spreads its
+    wings. A spider raises its front legs and strikes with its fangs.
 * **Texture.** `--texture organic` (the default) gives a lumpy silhouette
   and an automaton pattern in the flesh. Both are anchored to the bones, so
   they move with the body instead of swimming. `--texture clean` gives

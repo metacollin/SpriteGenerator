@@ -394,15 +394,29 @@ void drive_quadruped(const SpriteModel& m, const RigDrive& in, RigPose& out) {
                 if (!top) plant(l, u, y, 0.0);
             }
             if (tail)
-                for (int k = 0; k < tail->n; ++k)
-                    out.angle[tail->bone[k]] = (top ? 5.0 : 7.0) * kDeg * clk.sin(in.frame, -0.2 * k);
+                for (int k = 0; k < tail->n; ++k) {
+                    const double w = clk.sin(in.frame, -0.2 * k);
+                    out.angle[tail->bone[k]] = (top ? 5.0 * w : 7.0 * (0.5 + 0.5 * w)) * kDeg;
+                }
             return;
         }
         const bool run = in.clip == ClipKind::Run;
         const double beta = run ? 0.38 : 0.68, lift = (run ? 0.28 : 0.15) * L * g;
         const double stride = (run ? 0.85 : 0.5) * (top ? 0.55 : 1.0) * L * g;
         if (!top) {
-            const double bob = (run ? 0.04 : 0.02) * U * g;
+            // the body bobs down, but never onto the ground: low bellies
+            // (lizards, dragons) keep at least a cell of air
+            double clear = 1e9;
+            for (const Flesh& f : r.flesh) {
+                if (!r.groups[f.group].core || f.interior) continue;
+                const BoneXf& b = rest_ref.world[f.bone];
+                const double t0 = f.t0 * b.len, t1 = f.t1 * b.len;
+                const double y_a = b.y + t0 * b.s, y_b = b.y + t1 * b.s;
+                const double low = f.kind == Flesh::Cone ? std::max(y_a + f.r0, y_b + f.r1)
+                                                         : y_a + std::max(f.r0, f.r1);
+                clear = std::min(clear, r.ground_y - low);
+            }
+            const double bob = std::min((run ? 0.04 : 0.02) * U * g, std::max(0.0, std::floor(clear - 1.0)));
             out.root_dy = std::floor(0.5 + bob * (0.5 + 0.5 * clk.cos(in.frame, 0.0, 2)));
         }
         if (run && !top && !front)
@@ -432,8 +446,11 @@ void drive_quadruped(const SpriteModel& m, const RigDrive& in, RigPose& out) {
             plant(l, au + du, ay + dy, toe);
         }
         if (tail)
-            for (int k = 0; k < tail->n; ++k)
-                out.angle[tail->bone[k]] = (run ? 12.0 : 8.0) * kDeg * g * clk.sin(in.frame, -0.18 * k, top ? 1 : 2);
+            for (int k = 0; k < tail->n; ++k) {
+                // side views: the tail only swings up (it may rest on the ground)
+                const double w = clk.sin(in.frame, -0.18 * k, top ? 1 : 2);
+                out.angle[tail->bone[k]] = (run ? 12.0 : 8.0) * kDeg * g * (top ? w : 0.5 + 0.5 * w);
+            }
         return;
     }
 

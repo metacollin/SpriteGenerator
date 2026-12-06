@@ -29,10 +29,13 @@ RigCase rig_case(int k) {
                                          {BodyPlan::Quadruped, View::Side}, {BodyPlan::Quadruped, View::Front},
                                          {BodyPlan::Quadruped, View::Top},  {BodyPlan::Serpent, View::Side},
                                          {BodyPlan::Serpent, View::Top},    {BodyPlan::Fish, View::Side},
-                                         {BodyPlan::Fish, View::Top}};
-    return kCases[k % 9];
+                                         {BodyPlan::Fish, View::Top},       {BodyPlan::Bird, View::Side},
+                                         {BodyPlan::Bird, View::Front},     {BodyPlan::Bird, View::Top},
+                                         {BodyPlan::Spider, View::Top},     {BodyPlan::Spider, View::Side},
+                                         {BodyPlan::Spider, View::Front}};
+    return kCases[k % 15];
 }
-constexpr int kRigCases = 9;
+constexpr int kRigCases = 15;
 
 // creatures standing on the ground (not top views, not fish)
 bool grounded(const RigCase& rc) { return rc.view != View::Top && rc.body != BodyPlan::Fish; }
@@ -75,8 +78,8 @@ TEST_SUITE(rig_fk) {
     // 1. mirror twins: equal (left-hand) angles give exactly mirrored bones
     int fk_bad = 0, twins = 0;
     for (int s = 0; s < 60; ++s) {
-        static constexpr int kSymmetric[5] = {1, 3, 4, 6, 8};  // front and top views
-        const RigCase rc = rig_case(kSymmetric[s % 5]);
+        static constexpr int kSymmetric[9] = {1, 3, 4, 6, 8, 10, 11, 12, 14};  // front and top views
+        const RigCase rc = rig_case(kSymmetric[s % 9]);
         const SpriteModel& m = pipe.build(s, Params{}, rig_features(rc.view, s, rc.body));
         const Rig& r = m.rig;
         CHECK(r.symmetric, "front / top views are symmetric");
@@ -104,7 +107,7 @@ TEST_SUITE(rig_fk) {
     //    mirror exact for symmetric poses
     int cull_bad = 0, mirror_bad = 0, samples = 0;
     SkinField field;
-    for (int s = 0; s < 36; ++s) {
+    for (int s = 0; s < 45; ++s) {
         const RigCase rc = rig_case(s);
         const View v = rc.view;
         Features f = rig_features(v, s, rc.body);
@@ -137,7 +140,7 @@ TEST_SUITE(rig_build) {
     Image img;
     int name_bad = 0, fit_bad = 0, ground_bad = 0, sym_bad = 0, eye_bad = 0, orphan = 0, split = 0;
     std::map<int, int> variants;
-    for (int s = 0; s < 180; ++s) {
+    for (int s = 0; s < 240; ++s) {
         const RigCase rc = rig_case(s);
         const View v = rc.view;
         const Params params = s % 5 == 4 ? Params{32, 32, 12, true} : (s % 7 == 6 ? Params{24, 40, 12, true} : Params{});
@@ -207,7 +210,7 @@ TEST_SUITE(rig_build) {
     CHECK(eye_bad == 0, "%d eye cells outside the flesh at rest", eye_bad);
     CHECK(orphan == 0, "%d orphan skin cells", orphan);
     CHECK(split == 0, "%d body layers are not one piece", split);
-    CHECK(variants.size() >= 16, "only %zu archetype variants in 180 seeds", variants.size());
+    CHECK(variants.size() >= 24, "only %zu archetype variants in 240 seeds", variants.size());
 
     // the model is reused: a rig, then a CA sprite, then the rig again
     // (organic: its texture is built from the rest pose)
@@ -245,7 +248,8 @@ TEST_SUITE(rig_anim) {
     parse_clips("all", all);
     AnimSpec base;
     int touching = 0, gait_bad = 0, sym_bad = 0, feet_bad = 0, shift_bad = 0, frames = 0, foreign = 0;
-    for (int s = 0; s < 72; ++s) {
+    int split = 0;
+    for (int s = 0; s < 90; ++s) {
         const RigCase rc = rig_case(s);
         const View v = rc.view;
         Features f = rig_features(v, s, rc.body);
@@ -269,19 +273,57 @@ TEST_SUITE(rig_anim) {
                         const uint32_t col = a.get(x, y);
                         if (col >> 24) foreign += !std::binary_search(pal.begin(), pal.end(), col);
                     }
-                // front views: one-shots are symmetric, gaits mirror after half a cycle
+                // front views: one-shots are symmetric; gaits either alternate
+                // (frame t+F/2 is the mirror of frame t) or move both sides
+                // together (wing beats: every frame is symmetric)
                 if (m.rig.symmetric && !in.loop) sym_bad += asym_alpha(a);
                 if (m.rig.symmetric && in.loop && c.kind != ClipKind::Idle && F % 2 == 0 && in.cycles % 2 == 1 &&
                     fr < F / 2) {
                     anim.pose(fr + F / 2, pose2);
                     raster.render(m, pose2, cv, b);
+                    int mirror = 0;
                     for (int y = 0; y < a.height; ++y)
-                        for (int x = 0; x < a.width; ++x) gait_bad += a.get(x, y) != b.get(a.width - 1 - x, y);
+                        for (int x = 0; x < a.width; ++x) mirror += a.get(x, y) != b.get(a.width - 1 - x, y);
+                    gait_bad += std::min(mirror, asym_rgba(a) + asym_rgba(b));
                 }
                 // walking: a foot is always on the ground row (its outline below
                 // it); a side-view serpent lies on it in every loop frame
                 const bool snake = rc.body == BodyPlan::Serpent;
-                if (grounded(rc) && (c.kind == ClipKind::Walk || (snake && in.loop))) {
+                const bool hops = rc.body == BodyPlan::Bird;  // birds hop or fly
+                // the whole creature is one piece: thin limbs stay attached
+                {
+                    std::vector<uint8_t> seen(a.rgba.size() / 4, 0);
+                    int first = -1, total = 0;
+                    for (int i = 0; i < static_cast<int>(seen.size()); ++i)
+                        if (a.rgba[i * 4 + 3]) {
+                            ++total;
+                            if (first < 0) first = i;
+                        }
+                    std::vector<int> st;
+                    if (first >= 0) {
+                        st.push_back(first);
+                        seen[first] = 1;
+                    }
+                    int reached = 0;
+                    while (!st.empty()) {
+                        const int i = st.back();
+                        st.pop_back();
+                        ++reached;
+                        const int x = i % a.width, y = i / a.width;
+                        for (int dy = -1; dy <= 1; ++dy)
+                            for (int dx = -1; dx <= 1; ++dx) {
+                                const int xx = x + dx, yy = y + dy;
+                                if (xx < 0 || yy < 0 || xx >= a.width || yy >= a.height) continue;
+                                const int j = yy * a.width + xx;
+                                if (!seen[j] && a.rgba[j * 4 + 3]) {
+                                    seen[j] = 1;
+                                    st.push_back(j);
+                                }
+                            }
+                    }
+                    split += reached != total;
+                }
+                if (grounded(rc) && !hops && (c.kind == ClipKind::Walk || (snake && in.loop))) {
                     int lowest = -1;
                     for (int y = 0; y < a.height; ++y)
                         for (int x = 0; x < a.width; ++x)
@@ -306,6 +348,7 @@ TEST_SUITE(rig_anim) {
     CHECK(gait_bad == 0, "front-view gaits: frame t+F/2 is not the mirror of frame t (%d pixels)", gait_bad);
     CHECK(feet_bad == 0, "%d walk frames without a foot on the ground row", feet_bad);
     CHECK(shift_bad == 0, "an integer root move is not an exact shift (%d pixels)", shift_bad);
+    CHECK(split == 0, "%d rig frames fall apart into several pieces", split);
     std::fprintf(stderr, "  %d rig frames checked\n", frames);
 }
 

@@ -71,6 +71,7 @@ void Rig::clear() {
     limbs.clear();
     tex = SkinTexture{};
     rest.clear();
+    reserve_w = reserve_h = 0;
     belly = Belly{};
     ground_y = height = 0;
     unit = 1;
@@ -398,12 +399,12 @@ void raise_radii(Rig& r) {
 void fit(Rig& r, int W, int H, double target) {
     double u0, y0, u1, y1;
     if (!rest_bounds(r, u0, y0, u1, y1)) return;
-    double s = std::min(target / (y1 - y0), (W - 2) / (u1 - u0));
+    double s = std::min(target / (y1 - y0 + r.reserve_h), (W - 2) / (u1 - u0 + r.reserve_w));
     scale_rig(r, s);
     raise_radii(r);
     // the raised radii may have grown the creature: shrink to fit again
     if (rest_bounds(r, u0, y0, u1, y1)) {
-        const double s2 = std::min({1.0, target / (y1 - y0), (W - 2) / (u1 - u0)});
+        const double s2 = std::min({1.0, target / (y1 - y0 + r.reserve_h * s), (W - 2) / (u1 - u0 + r.reserve_w * s)});
         if (s2 < 1.0) {
             scale_rig(r, s2);
             raise_radii(r);
@@ -467,6 +468,8 @@ void drive_rig(const SpriteModel& m, const RigDrive& in, RigPose& out) {
         case Archetype::Quadruped: drive_quadruped(m, in, out); break;
         case Archetype::Serpent: drive_serpent(m, in, out); break;
         case Archetype::Fish: drive_fish(m, in, out); break;
+        case Archetype::Bird: drive_bird(m, in, out); break;
+        case Archetype::Spider: drive_spider(m, in, out); break;
         default:
             out.angle.assign(m.rig.bones.size(), 0.0);
             break;
@@ -479,6 +482,8 @@ void rig_contact_phases(const Rig& r, std::vector<double>& phases) {
         case Archetype::Quadruped: quadruped_contacts(r, phases); break;
         case Archetype::Serpent:
         case Archetype::Fish: serpent_contacts(r, phases); break;
+        case Archetype::Bird: bird_contacts(r, phases); break;
+        case Archetype::Spider: spider_contacts(r, phases); break;
         default: phases.clear(); break;
     }
 }
@@ -578,7 +583,7 @@ void build_texture(SpriteModel& m, const Features& f) {
 bool build_rig(SpriteModel& m, const Features& f, Archetype type) {
     const int W = m.width, H = m.height;
     if (W < 20 || H < 20) return false;
-    if (type == Archetype::Bird || type == Archetype::Plant || type == Archetype::Spider) return false;  // later
+    if (type == Archetype::Plant) return false;  // later
     Rig& r = m.rig;
     r.clear();
     r.type = type;
@@ -593,6 +598,8 @@ bool build_rig(SpriteModel& m, const Features& f, Archetype type) {
         case Archetype::Quadruped: build_quadruped(b, m.seed, v, f); break;
         case Archetype::Serpent: build_serpent(b, m.seed, v, f); break;
         case Archetype::Fish: build_fish(b, m.seed, v, f); break;
+        case Archetype::Bird: build_bird(b, m.seed, v, f); break;
+        case Archetype::Spider: build_spider(b, m.seed, v, f); break;
         default: return false;
     }
     if (r.empty()) return false;

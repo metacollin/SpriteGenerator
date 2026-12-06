@@ -82,6 +82,12 @@ void build_fish(RigBuilder& b, uint64_t seed, View view, const Features& f);
 void drive_serpent(const SpriteModel& m, const RigDrive& in, RigPose& out);
 void drive_fish(const SpriteModel& m, const RigDrive& in, RigPose& out);
 void serpent_contacts(const Rig& r, std::vector<double>& phases);
+void build_bird(RigBuilder& b, uint64_t seed, View view, const Features& f);
+void build_spider(RigBuilder& b, uint64_t seed, View view, const Features& f);
+void drive_bird(const SpriteModel& m, const RigDrive& in, RigPose& out);
+void drive_spider(const SpriteModel& m, const RigDrive& in, RigPose& out);
+void bird_contacts(const Rig& r, std::vector<double>& phases);
+void spider_contacts(const Rig& r, std::vector<double>& phases);
 void drive_humanoid(const SpriteModel& m, const RigDrive& in, RigPose& out);
 // Loop events: gait phases (turns) at which a foot touches down.
 void humanoid_contacts(const Rig& r, std::vector<double>& phases);
