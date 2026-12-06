@@ -51,6 +51,7 @@ add_library(spritegen STATIC
   cpp/src/render.cpp
   cpp/src/rig.cpp
   cpp/src/rig_humanoid.cpp
+  cpp/src/rig_quadruped.cpp
   cpp/src/shading.cpp
   cpp/src/skin.cpp
   cpp/src/sheet.cpp
@@ -113,7 +114,7 @@ if(SPRITEGEN_BUILD_TESTS)
                 bodyplan anim_wiggle golden_anatomy appendages
                 hd golden_hd
                 clips clip_export golden_clips
-                rig_fk rig_build rig_anim golden_rig)
+                rig_fk rig_build rig_anim golden_rig rig_hd rig_texture golden_rig_hd)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
 

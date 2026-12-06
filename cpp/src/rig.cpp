@@ -69,6 +69,9 @@ void Rig::clear() {
     groups.clear();
     eyes.clear();
     limbs.clear();
+    tex = SkinTexture{};
+    rest.clear();
+    belly = Belly{};
     ground_y = height = 0;
     unit = 1;
     part[0] = part[1] = part[2] = -1;
@@ -99,7 +102,8 @@ void rig_fk(const Rig& r, RigPose& p) {
             continue;
         }
         const BoneXf& q = p.world[b.parent];
-        const double ox = b.ox < 0 ? q.len : b.ox * (q.len / r.bones[b.parent].len);
+        const double plen = r.bones[b.parent].len;
+        const double ox = b.ox == kBoneEnd ? q.len : (plen > 0 ? b.ox * (q.len / plen) : b.ox);
         w.u = q.u + ox * q.c - oy * q.s;
         w.y = q.y + ox * q.s + oy * q.c;
         w.c = q.c * rc - q.s * rs;
@@ -145,6 +149,11 @@ double wrap_half(double t) { return t - std::floor(t + 0.5); }  // (-1/2, 1/2]
 }  // namespace
 
 void limb_ik(const Rig& r, const RigLimb& limb, RigPose& p, double tu, double ty, bool keep_end, double end_angle) {
+    limb_ik4(r, limb, p, tu, ty, keep_end, end_angle, false, 0.0);
+}
+
+void limb_ik4(const Rig& r, const RigLimb& limb, RigPose& p, double tu, double ty, bool keep_end, double end_angle,
+              bool prescribe, double mid_angle) {
     const int b0 = limb.bone[0], b1 = limb.bone[1];
     if (b0 < 0 || b1 < 0) return;
     rig_fk(r, p);  // the parent's pose may have changed
@@ -155,13 +164,26 @@ void limb_ik(const Rig& r, const RigLimb& limb, RigPose& p, double tu, double ty
     const double m = mirrored ? -1.0 : 1.0;
     const double parent_angle =
         par < 0 ? 0.0 : detmath::atan2_turns(p.world[par].s, m * p.world[par].c);
+    double lu = m * tu, ly = ty;
+    const int b2 = limb.n > 2 ? limb.bone[2] : -1;
+    const bool four = prescribe && limb.n > 3 && b2 >= 0;
+    if (four) {
+        // a prescribed third segment (metatarsus): the first two reach its top
+        lu -= p.world[b2].len * detmath::cos_turns(mid_angle);
+        ly -= p.world[b2].len * detmath::sin_turns(mid_angle);
+    }
     double a0, a1;
-    solve_two_bone(m * hip.u, hip.y, m * tu, ty, p.world[b0].len, p.world[b1].len, limb.bend, a0, a1);
+    solve_two_bone(m * hip.u, hip.y, lu, ly, p.world[b0].len, p.world[b1].len, limb.bend, a0, a1);
     if (p.angle.size() < r.bones.size()) p.angle.resize(r.bones.size(), 0.0);
     p.angle[b0] = wrap_half(a0 - parent_angle - r.bones[b0].rest);
     p.angle[b1] = wrap_half(a1 - a0 - r.bones[b1].rest);
-    if (keep_end && limb.n > 2 && limb.bone[2] >= 0)
-        p.angle[limb.bone[2]] = wrap_half(end_angle - a1 - r.bones[limb.bone[2]].rest);
+    if (four) {
+        p.angle[b2] = wrap_half(mid_angle - a1 - r.bones[b2].rest);
+        if (keep_end && limb.bone[3] >= 0)
+            p.angle[limb.bone[3]] = wrap_half(end_angle - mid_angle - r.bones[limb.bone[3]].rest);
+    } else if (keep_end && b2 >= 0) {
+        p.angle[b2] = wrap_half(end_angle - a1 - r.bones[b2].rest);
+    }
 }
 
 // --- builder ---------------------------------------------------------------------------
@@ -173,7 +195,7 @@ int RigBuilder::bone(int parent, double rest, double len, uint8_t tag, int side,
     b.tag = tag;
     b.rest = rest;
     b.len = len;
-    b.ox = parent < 0 ? ox : (ox < 0 ? -1.0 : ox);
+    b.ox = ox;
     b.oy = oy;
     r_.bones.push_back(b);
     return static_cast<int>(r_.bones.size()) - 1;
@@ -331,7 +353,7 @@ bool rest_bounds(const Rig& r, double& u0, double& y0, double& u1, double& y1) {
 void scale_rig(Rig& r, double s) {
     for (Bone& b : r.bones) {
         b.len *= s;
-        if (b.parent < 0 || b.ox >= 0) b.ox *= s;
+        if (b.ox != kBoneEnd) b.ox *= s;
         b.oy *= s;
     }
     for (Flesh& f : r.flesh) {
@@ -348,6 +370,9 @@ void scale_rig(Rig& r, double s) {
         e.lv *= s;
         e.radius *= s;
     }
+    r.belly.off *= s;
+    r.belly.ra *= s;
+    r.belly.rb *= s;
 }
 
 // Cones thinner than 0.75 cells become 1-cell lines; other radii are at
@@ -355,7 +380,10 @@ void scale_rig(Rig& r, double s) {
 void raise_radii(Rig& r) {
     for (Flesh& f : r.flesh) {
         if (f.interior || f.thin) continue;
-        if (f.kind == Flesh::Cone && std::max(f.r0, f.r1) < 0.75) {
+        // (a 1-cell line on the mirror axis cannot be symmetric when the axis
+        // lies between two columns: centre flesh of symmetric views stays solid)
+        const bool on_axis = r.symmetric && r.bones[f.bone].side == 0;
+        if (f.kind == Flesh::Cone && std::max(f.r0, f.r1) < 0.75 && !on_axis) {
             f.thin = true;
             continue;
         }
@@ -390,9 +418,10 @@ void fit(Rig& r, int W, int H, double target) {
     r.unit = s;
     r.height = y1 - y0;
     r.ground_y = H - 0.5;
-    // stand on the ground line; centred (front) or on the feet (side)
+    // stand on the ground line (top views: centred); centred (front) or on
+    // the feet (side)
     Bone& root = r.bones[0];
-    root.oy = r.ground_y - y1;
+    root.oy = r.view == View::Top ? 0.5 * (H - 1) - 0.5 * (y0 + y1) : r.ground_y - y1;
     double mid = 0;
     if (!r.symmetric) {
         RigPose p;
@@ -434,6 +463,7 @@ void eye_stamp(int W, double cu, double cy, double rad, std::vector<ModelCell>& 
 void drive_rig(const SpriteModel& m, const RigDrive& in, RigPose& out) {
     switch (m.rig.type) {
         case Archetype::Humanoid: drive_humanoid(m, in, out); break;
+        case Archetype::Quadruped: drive_quadruped(m, in, out); break;
         default:
             out.angle.assign(m.rig.bones.size(), 0.0);
             break;
@@ -443,7 +473,98 @@ void drive_rig(const SpriteModel& m, const RigDrive& in, RigPose& out) {
 void rig_contact_phases(const Rig& r, std::vector<double>& phases) {
     switch (r.type) {
         case Archetype::Humanoid: humanoid_contacts(r, phases); break;
+        case Archetype::Quadruped: quadruped_contacts(r, phases); break;
         default: phases.clear(); break;
+    }
+}
+
+// --- texture ---------------------------------------------------------------------------
+
+namespace {
+
+// One sample per `step` cells of the classic automaton (3 steps, zero
+// padded), box filtered.
+void automaton_grid(FeatureRng& rng, int w, int h, std::vector<float>& out) {
+    std::vector<uint8_t> a(static_cast<std::size_t>(w + 2) * (h + 2), 0), b;
+    for (int y = 1; y <= h; ++y)
+        for (int x = 1; x <= w; ++x) a[static_cast<std::size_t>(y) * (w + 2) + x] = rng.chance(0.48) ? 1 : 0;
+    for (int step = 0; step < 3; ++step) {
+        b.assign(a.size(), 0);
+        for (int y = 1; y <= h; ++y)
+            for (int x = 1; x <= w; ++x) {
+                int n = 0;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx)
+                        if (dx || dy) n += a[static_cast<std::size_t>(y + dy) * (w + 2) + (x + dx)];
+                const uint8_t alive = a[static_cast<std::size_t>(y) * (w + 2) + x];
+                b[static_cast<std::size_t>(y) * (w + 2) + x] = alive ? n >= 4 : n > 5;
+            }
+        a.swap(b);
+    }
+    out.assign(static_cast<std::size_t>(w) * h, 0.0f);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            int sum = 0, cnt = 0;
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const int xx = x + dx, yy = y + dy;
+                    if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+                    sum += a[static_cast<std::size_t>(yy + 1) * (w + 2) + (xx + 1)];
+                    ++cnt;
+                }
+            out[static_cast<std::size_t>(y) * w + x] = static_cast<float>(sum) / static_cast<float>(cnt);
+        }
+}
+
+}  // namespace
+
+void build_texture(SpriteModel& m, const Features& f) {
+    Rig& r = m.rig;
+    SkinTexture& T = r.tex;
+    T = SkinTexture{};
+    RigPose rest;
+    rig_fk(r, rest);
+    r.rest = rest.world;
+    T.organic = r.organic;
+    T.symmetric = r.symmetric;
+    T.ground_y = r.ground_y;
+    T.dither = f.dither && f.style == Style::Enhanced;
+    const FeatureRng root(m.seed, salt("skin"));
+    FeatureRng rn = root.fork(1), rc = root.fork(2), rm = root.fork(3);
+    T.seed = rn.next();
+    if (T.organic || f.markings != Markings::None) T.build_lattice();
+    // pattern grids over the rest bounds (u >= 0 only in symmetric views)
+    double u0, y0, u1, y1;
+    if (rest_bounds(r, u0, y0, u1, y1)) {
+        T.gu0 = r.symmetric ? 0 : static_cast<int>(std::floor(u0)) - 1;
+        const int ue = static_cast<int>(std::ceil(r.symmetric ? std::max(-u0, u1) : u1)) + 1;
+        T.gy0 = static_cast<int>(std::floor(y0)) - 1;
+        T.gw = std::max(2, ue - T.gu0 + 1);
+        T.gh = std::max(2, static_cast<int>(std::ceil(y1)) + 1 - T.gy0 + 1);
+        if (T.organic) {
+            automaton_grid(rc, T.gw, T.gh, T.fine);
+        }
+        FeatureRng rs = root.fork(4);
+        automaton_grid(rs, T.gw / 2 + 1, T.gh / 2 + 1, T.coarse);
+    }
+    // markings (the enhanced style only; no belly seen from above)
+    Markings mk = f.style == Style::Enhanced ? f.markings : Markings::None;
+    const double pick = rm.uniform();
+    if (mk == Markings::Auto)
+        mk = pick < 0.40 ? Markings::None : pick < 0.65 ? Markings::Belly : pick < 0.85 ? Markings::Spots : Markings::Stripes;
+    if (mk == Markings::Belly && (r.view == View::Top || r.belly.bone < 0)) mk = Markings::None;
+    T.markings = mk;
+    T.stripe_len = rm.range(4.0, 6.0);
+    if (r.belly.bone >= 0) {
+        const BoneXf& b = r.rest[r.belly.bone];
+        const double off = r.bones[r.belly.bone].side > 0 ? -r.belly.off : r.belly.off;
+        const double t = r.belly.t * b.len;
+        T.belly_u = b.u + t * b.c - off * b.s;
+        T.belly_y = b.y + t * b.s + off * b.c;
+        // axis aligned: the bone is vertical (humanoids) or horizontal (quadrupeds)
+        const bool vertical = std::fabs(b.s) > std::fabs(b.c);
+        T.belly_a = std::max(1.0, vertical ? r.belly.rb : r.belly.ra);
+        T.belly_b = std::max(1.0, vertical ? r.belly.ra : r.belly.rb);
     }
 }
 
@@ -452,7 +573,7 @@ void rig_contact_phases(const Rig& r, std::vector<double>& phases) {
 bool build_rig(SpriteModel& m, const Features& f, Archetype type) {
     const int W = m.width, H = m.height;
     if (W < 20 || H < 20) return false;
-    if (type != Archetype::Humanoid) return false;  // the other archetypes follow
+    if (type != Archetype::Humanoid && type != Archetype::Quadruped) return false;  // the others follow
     Rig& r = m.rig;
     r.clear();
     r.type = type;
@@ -464,11 +585,14 @@ bool build_rig(SpriteModel& m, const Features& f, Archetype type) {
     RigBuilder b(r);
     switch (type) {
         case Archetype::Humanoid: build_humanoid(b, m.seed, v, f); break;
+        case Archetype::Quadruped: build_quadruped(b, m.seed, v, f); break;
         default: return false;
     }
     if (r.empty()) return false;
     FeatureRng rng(m.seed, salt("rig_fit"));
-    fit(r, W, H, rng.range(0.86, 0.94) * H);
+    // top views have no ground: a little smaller, room to move on every side
+    const double target = rng.range(0.86, 0.94) * (v == View::Top ? 0.88 : 1.0);
+    fit(r, W, H, target * H);
 
     // skin parts: one per layer with flesh
     m.parts.clear();
@@ -529,6 +653,7 @@ bool build_rig(SpriteModel& m, const Features& f, Archetype type) {
     } else {
         r.eyes.clear();
     }
+    build_texture(m, f);
     m.body = archetype_body(type);
     m.natural_anim = AnimStyle::Walk;
     m.rebuild_labels();

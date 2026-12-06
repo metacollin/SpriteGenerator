@@ -8,7 +8,9 @@
 #include "spritegen/detmath.hpp"
 #include "spritegen/eyes.hpp"
 #include "spritegen/palette.hpp"
+#include "spritegen/raster_util.hpp"
 #include "spritegen/shading.hpp"
+#include "spritegen/skin.hpp"
 
 namespace spritegen {
 
@@ -225,6 +227,119 @@ uint32_t RasterHD::sample_col(const PartRaster& r, double x, double y) const {
     return r.col[static_cast<std::size_t>(iy) * r.w + ix];
 }
 
+template <class Fill, class Outline>
+void RasterHD::render_skin(const SpriteModel& m, const FramePose& pose, const Canvas& cv, const Part& part, Image& out,
+                           Fill& put_fill, Outline& put_outline, double ow_max) const {
+    const Rig& r = m.rig;
+    const int S = std::max(1, spec_.scale);
+    const double xc = (m.width - 1) * 0.5;
+    const double ow = spec_.outline;
+    const int layer = part.z;
+    RigPose rest;
+    const RigPose* rp = &pose.rig;
+    if (rp->world.size() != r.bones.size()) {
+        rig_fk(r, rest);
+        rp = &rest;
+    }
+    SkinField field;
+    field.pose(r, *rp, layer);
+    if (field.empty()) return;
+    double u0, y0, u1, y1;
+    if (!field.bounds(u0, y0, u1, y1)) return;
+    const double grow = ow_max + field.max_k() * 0.25 + 1.0;
+    double ou0 = 1e30, oy0 = 1e30, ou1 = -1e30, oy1 = -1e30;
+    for (int k = 0; k < 4; ++k) {
+        double ou, oy;
+        rig_to_output(r, *rp, k & 1 ? u1 + grow : u0 - grow, k & 2 ? y1 + grow : y0 - grow, ou, oy);
+        ou0 = std::min(ou0, ou);
+        oy0 = std::min(oy0, oy);
+        ou1 = std::max(ou1, ou);
+        oy1 = std::max(oy1, oy);
+    }
+    const int X0 = std::max(0, static_cast<int>(std::floor((ou0 + xc + cv.ox + 0.5) * S)));
+    const int X1 = std::min(out.width - 1, static_cast<int>(std::ceil((ou1 + xc + cv.ox + 0.5) * S)));
+    const int Y0 = std::max(0, static_cast<int>(std::floor((oy0 + cv.oy + 0.5) * S)));
+    const int Y1 = std::min(out.height - 1, static_cast<int>(std::ceil((oy1 + cv.oy + 0.5) * S)));
+    // light direction for the outline colours
+    const double lx = m.light == Light::Top ? 0.0 : -0.7071, ly = m.light == Light::Top ? -1.0 : -0.7071;
+    // eyes move with the head (continuously: HD shows sub-cell motion)
+    struct EyeAt {
+        const EyeDesc* d;
+        EyeState st;
+        double dx, dy;
+        double cu, cy, rad;
+    };
+    std::vector<EyeAt> eyes;
+    for (const RigEye& e : r.eyes) {
+        if (e.layer != layer || e.eye < 0 || e.eye >= static_cast<int>(m.eyes.size())) continue;
+        const BoneXf& b = rp->world[e.bone];
+        const double lv = r.bones[e.bone].side > 0 ? -e.lv : e.lv;
+        double ou, oy;
+        rig_to_output(r, *rp, b.u + e.lu * b.c - lv * b.s, b.y + e.lu * b.s + lv * b.c, ou, oy);
+        EyeAt a;
+        a.d = &m.eyes[e.eye];
+        a.st = e.eye < static_cast<int>(pose.eyes.size()) ? pose.eyes[e.eye] : EyeState{};
+        a.dx = ou - e.rest_u;
+        a.dy = oy - e.rest_y;
+        a.cu = e.rest_u;
+        a.cy = e.rest_y;
+        a.rad = e.radius;
+        eyes.push_back(a);
+    }
+    const auto& lines = field.lines();
+    SkinSample smp;
+    for (int Y = Y0; Y <= Y1; ++Y)
+        for (int X = X0; X <= X1; ++X) {
+            const double pu = (X + 0.5) / S - 0.5 - cv.ox - xc, py = (Y + 0.5) / S - 0.5 - cv.oy;
+            double su, sy;
+            rig_to_source(r, *rp, pu, py, su, sy);
+            double d = field.distance(su, sy);
+            // thin limbs: cones of radius 1/2
+            int line = -1;
+            for (std::size_t li = 0; li < lines.size(); ++li) {
+                const SkinField::Line& l = lines[li];
+                const double vu = l.u[1] - l.u[0], vy = l.y[1] - l.y[0];
+                const double len2 = vu * vu + vy * vy;
+                double tt = len2 > 0 ? ((su - l.u[0]) * vu + (sy - l.y[0]) * vy) / len2 : 0.0;
+                tt = std::clamp(tt, 0.0, 1.0);
+                const double du = su - (l.u[0] + tt * vu), dv = sy - (l.y[0] + tt * vy);
+                const double dl = std::sqrt(du * du + dv * dv) - 0.5;
+                if (dl < d) {
+                    d = dl;
+                    line = static_cast<int>(li);
+                }
+            }
+            if (d >= ow_max) continue;
+            if (d < 0) {
+                uint32_t col;
+                if (line >= 0) {
+                    SkinSample ls;
+                    ls.mat = lines[line].mat;
+                    ls.nx = ls.ny = 0;
+                    ls.nz = 0.55;
+                    col = skin_color(m, ls, layer);
+                } else {
+                    field.sample(su, sy, smp);
+                    col = skin_color(m, smp, layer);
+                }
+                for (const EyeAt& e : eyes) {
+                    const double ru = pu - e.dx, ry = py - e.dy;  // rest position
+                    if ((ru - e.cu) * (ru - e.cu) + (ry - e.cy) * (ry - e.cy) > e.rad * e.rad) continue;
+                    const uint32_t ec = eye_color_at(*e.d, m.width, ru + xc, ry, e.st);
+                    if (ec) col = ec;
+                }
+                put_fill(X, Y, col);
+            } else {
+                if (!part.outline) continue;
+                field.sample(su, sy, smp);
+                const double n2 = std::sqrt(smp.nx * smp.nx + smp.ny * smp.ny);
+                const bool lit = line < 0 && n2 > 0 && (smp.nx * lx + smp.ny * ly) / n2 > 0.3;
+                put_outline(X, Y, lit ? part.outline_lit : part.outline_shadow, d);
+            }
+        }
+    (void)ow;
+}
+
 void RasterHD::render(const SpriteModel& m, const FramePose& pose, const Canvas& cv, Image& out) const {
     const int S = std::max(1, spec_.scale);
     out.resize(cv.w * S, cv.h * S);
@@ -278,6 +393,12 @@ void RasterHD::render(const SpriteModel& m, const FramePose& pose, const Canvas&
         const FieldDesc* field =
             pp.field >= 0 && pp.field < static_cast<int>(pose.fields.size()) ? &pose.fields[pp.field] : nullptr;
         const Affine2& t = pp.inv;
+
+        // --- skeleton creatures: the flesh field per HD pixel
+        if (part.kind == PartKind::Skin) {
+            if (!m.rig.empty()) render_skin(m, pose, cv, part, out, put_fill, put_outline, ow_max);
+            continue;
+        }
 
         // --- appendages: evaluated analytically
         if (part.kind == PartKind::Chain) {

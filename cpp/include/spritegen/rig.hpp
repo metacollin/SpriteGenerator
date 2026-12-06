@@ -30,6 +30,15 @@ bool body_archetype(BodyPlan b, Archetype& out);
 
 enum class Material : uint8_t { Body, Belly, Accent, Keratin, Hole };
 
+// World transform of a posed bone: origin, direction (c, s) of its x axis,
+// and its (stretched) length.
+struct BoneXf {
+    double u = 0, y = 0, c = 1, s = 0, len = 0;
+};
+
+// Bone::ox of a bone that starts at the end of its parent.
+constexpr double kBoneEnd = -1e300;
+
 struct Bone {
     int16_t parent = -1;  // bones are stored parents first
     int16_t twin = -1;    // mirror twin (symmetric views)
@@ -37,7 +46,8 @@ struct Bone {
     uint8_t tag = 0;      // archetype role (rig_*.cpp)
     double rest = 0;      // rest angle relative to the parent (the root's is absolute)
     double len = 0;       // cells
-    double ox = 0, oy = 0;  // origin in the parent's frame (along, across); the root's is (u, y)
+    double ox = 0, oy = 0;  // origin in the parent's frame (along, across; kBoneEnd: the parent's end);
+                            // the root's is (u, y)
 };
 
 struct Flesh {
@@ -82,6 +92,31 @@ struct RigLimb {
     double foot_u = 0;  // legs: rest foot position (left-hand geometry, cells)
 };
 
+// Surface texture of a skeleton creature, in rest space (it moves with the
+// bones). Symmetric views look everything up at |u|, so it is mirrored.
+struct SkinTexture {
+    bool organic = false;   // lumpy silhouette and the automaton pattern
+    bool symmetric = false;
+    uint64_t seed = 0;
+    double freq = 1.0 / 3.5;  // value noise frequency (per cell)
+    // automaton patterns: one sample per cell (detail) and per 2 cells (spots)
+    int gu0 = 0, gy0 = 0, gw = 0, gh = 0;
+    std::vector<float> fine, coarse;
+    Markings markings = Markings::None;
+    double belly_u = 0, belly_y = 0, belly_a = 1, belly_b = 1;  // belly ellipse (axis aligned)
+    double stripe_len = 5;
+    bool dither = false;
+    double ground_y = 0;  // the displacement fades out toward the soles
+    // pattern bits (0 / 1) at a rest position
+    bool detail_bit(double u, double y) const;
+    bool spot_bit(double u, double y) const;
+    // value noise in [-1, 1] at a rest position (2 octaves)
+    double noise(double u, double y) const;
+    // the noise lattices (64 x 64, periodic) of the two octaves
+    std::vector<float> lattice[2];
+    void build_lattice();
+};
+
 struct Rig {
     Archetype type = Archetype::Humanoid;
     View view = View::Side;
@@ -94,6 +129,13 @@ struct Rig {
     std::vector<FleshGroup> groups;
     std::vector<RigEye> eyes;
     std::vector<RigLimb> limbs;
+    SkinTexture tex;
+    std::vector<BoneXf> rest;  // fitted rest pose (texture space)
+    // where a belly marking goes: an ellipse on a bone (along t, across off)
+    struct Belly {
+        int bone = -1;
+        double t = 0.5, off = 0, ra = 0, rb = 0;
+    } belly;
     double ground_y = 0;     // y of the ground line (soles)
     double height = 0;       // fitted height (cells)
     double unit = 1;         // cells per genome unit (the fit scale)
@@ -101,12 +143,6 @@ struct Rig {
 
     bool empty() const { return bones.empty(); }
     void clear();
-};
-
-// World transform of a posed bone: origin, direction (c, s) of its x axis,
-// and its (stretched) length.
-struct BoneXf {
-    double u = 0, y = 0, c = 1, s = 0, len = 0;
 };
 
 // A frame's skeleton pose.

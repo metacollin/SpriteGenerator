@@ -179,24 +179,39 @@ magnifying its pixels:
 ./build/spritegen -s 5 --body humanoid --view front --clips all --format png,strip,gif -x 3
 ```
 
-`--body humanoid` builds a creature from a random skeleton instead of the
-cellular automaton. The seed still gives the name, palette and hues of the
-original sprite.
+`--body humanoid|quadruped` builds a creature from a random skeleton
+instead of the cellular automaton. The seed still gives the name, palette and
+hues of the original sprite.
 
 * **Body.** Bones carry smooth flesh: round cones and ellipses blended into
   one surface. Limbs blend only into the torso, never into each other, so
   arms and legs stay separate.
-* **Variety.** Head size, torso, limb lengths and thickness vary, with
-  variants (brute, imp, lanky, chibi, knight) and features (tails, pointed
-  ears, horns, spikes).
-* **Views.** `--view side` (the default) draws the far arm and leg darker,
-  behind the body. `--view front` mirrors the creature exactly.
-* **Motion.** The clips are real skeletal animation: feet stay planted with
-  inverse kinematics while the body bobs, and the walk and run are gaits with
-  swinging arms. The attack is a punch from the side or a two-armed slam from
-  the front. Hurt and jump work as for the other creatures.
-* **Shading.** It is analytic: each primitive has a 3D normal, lit like the
-  enhanced style and quantized to the sprite's palette ramps.
+* **Variety.** Proportions vary within each archetype's variants:
+  * humanoids: brute, imp, lanky, chibi, knight, with tails, pointed ears,
+    horns and spikes;
+  * quadrupeds: hound, bear, cat, bull, lizard, dragon, with snouts and
+    jaws, ears, horns, spikes and tails.
+* **Views.**
+  * `--view side` (the default) draws the far limbs darker, behind the body.
+  * `--view front` mirrors the creature exactly. A quadruped seen from the
+    front has its hind legs behind it.
+  * `--view top` (quadrupeds) shows sprawled legs and a body that waves.
+* **Motion.** The clips are real skeletal animation:
+  * Feet stay planted with inverse kinematics while the body bobs. The hind
+    legs of quadrupeds keep their hocks bent.
+  * Humanoids walk and run with swinging arms. Quadrupeds use a lateral walk
+    or a trot, and gallop with a flexing spine.
+  * Attacks: a humanoid punches (side) or slams with both arms (front). A
+    quadruped bites, rears up, or pounces (top view).
+* **Texture.** `--texture organic` (the default) gives a lumpy silhouette
+  and an automaton pattern in the flesh. Both are anchored to the bones, so
+  they move with the body instead of swimming. `--texture clean` gives
+  smooth shapes.
+* **Markings and shading.** With the enhanced style, the markings (belly,
+  spots, stripes, `--dither`) are drawn in the same body-fixed space.
+  Shading is analytic: each primitive has a 3D normal.
+* **HD.** `--filter hd` evaluates the same flesh per output pixel: round,
+  textured silhouettes, sub-pixel motion and anti-aliasing (`--aa`).
 * **Size.** Creatures need at least 20x20 cells; smaller sprites fall back to
   a cellular-automaton creature.
 

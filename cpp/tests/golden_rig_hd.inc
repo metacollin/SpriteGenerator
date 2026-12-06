@@ -1,0 +1,6 @@
+    {"v0/s5", 0x4bde30137637fffeULL},
+    {"v1/s5", 0x635ef800abc10634ULL},
+    {"v2/s5", 0x81aed9c90a917817ULL},
+    {"v0/s9", 0x6ada60d4cd7b571fULL},
+    {"v1/s9", 0x3bffd5ba679b7d36ULL},
+    {"v2/s9", 0x4adef56b0ce43526ULL},

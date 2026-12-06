@@ -43,6 +43,9 @@ private:
     HdSpec spec_;
     std::vector<PartRaster> parts_;
     double sample_sd(const PartRaster& r, double x, double y) const;
+    template <class Fill, class Outline>
+    void render_skin(const SpriteModel& m, const FramePose& pose, const Canvas& cv, const Part& part, Image& out,
+                     Fill& put_fill, Outline& put_outline, double ow_max) const;
     uint32_t sample_col(const PartRaster& r, double x, double y) const;
 };
 

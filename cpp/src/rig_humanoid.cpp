@@ -106,6 +106,12 @@ void build_humanoid(RigBuilder& b, uint64_t seed, View view, const Features& f) 
     const int neck = b.bone(chest, 0, g.neck + g.head_r * 0.25, kNeck);
     const int head = b.bone(neck, 0, g.head_r * 0.75, kHead);
 
+    // belly marking: the front of the torso (side view), its middle (front view)
+    r.belly.bone = spine;
+    r.belly.t = 0.9;
+    r.belly.off = front ? 0.0 : 0.55 * g.chest_r * 0.95;
+    r.belly.ra = g.torso * 0.42;
+    r.belly.rb = front ? 0.62 * g.chest_r * 1.22 : 0.42 * g.chest_r;
     const double kc = 0.5 * std::min(g.waist_r, g.head_r);
     const int core = b.group(0, true, kc);
     const double width = front ? 1.22 : 0.95;  // the torso is wider than deep
@@ -168,7 +174,7 @@ void build_humanoid(RigBuilder& b, uint64_t seed, View view, const Features& f) 
         double ox = pelvis_len * 0.3, oy = -0.85 * g.pelvis_r, rest = -0.375;
         const int first = static_cast<int>(r.bones.size());
         for (int k = 0; k < g.tail_n; ++k) {
-            const int t = b.bone(parent, rest, g.tail_len / g.tail_n, kTail, 0, k == 0 ? ox : -1.0, k == 0 ? oy : 0.0);
+            const int t = b.bone(parent, rest, g.tail_len / g.tail_n, kTail, 0, k == 0 ? ox : kBoneEnd, k == 0 ? oy : 0.0);
             const double r0 = g.tail_r * (1.0 - 0.3 * k / g.tail_n), r1 = g.tail_r * (1.0 - 0.3 * (k + 1.0) / g.tail_n);
             b.cone(t, grp, 0.0, 1.0, r0, r1);
             parent = t;
@@ -245,7 +251,8 @@ void drive_humanoid(const SpriteModel& m, const RigDrive& in, RigPose& out) {
     out.sx = out.sy = 1;
 
     RigPose rest;
-    rest_pose(r, rest);
+    rest.world = r.rest;
+    if (rest.world.size() != r.bones.size()) rest_pose(r, rest);
     const RigLimb* legs[2] = {nullptr, nullptr};
     const RigLimb* arms[2] = {nullptr, nullptr};
     const RigLimb* tail = nullptr;

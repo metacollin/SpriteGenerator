@@ -16,8 +16,8 @@ namespace spritegen {
 class RigBuilder {
 public:
     explicit RigBuilder(Rig& r) : r_(r) {}
-    // A bone. ox < 0: at the end of the parent. The root's (ox, oy) is (u, y).
-    int bone(int parent, double rest, double len, uint8_t tag, int side = 0, double ox = -1, double oy = 0);
+    // A bone; by default it starts at the end of its parent. The root's (ox, oy) is (u, y).
+    int bone(int parent, double rest, double len, uint8_t tag, int side = 0, double ox = kBoneEnd, double oy = 0);
     int group(int layer, bool core, double k, double k_blend = 1.0);
     void cone(int bone, int group, double t0, double t1, double r0, double r1, double off = 0,
               Material mat = Material::Body);
@@ -57,9 +57,16 @@ void output_to_source(const Rig& r, const RigPose& p, double ou, double oy, doub
 // actual geometry). Bone 2 (foot / hand), if any, gets the absolute angle
 // `end_angle` (left-hand geometry) when `keep_end` is set.
 void limb_ik(const Rig& r, const RigLimb& limb, RigPose& p, double tu, double ty, bool keep_end, double end_angle);
+// The same with a prescribed absolute angle (left-hand geometry) for bone 2
+// of a 4-bone limb (hind legs: the metatarsus); bone 3 gets `end_angle`.
+void limb_ik4(const Rig& r, const RigLimb& limb, RigPose& p, double tu, double ty, bool keep_end, double end_angle,
+              bool prescribe, double mid_angle);
 
 // Rest world transforms (cached per rig by the caller).
 void rest_pose(const Rig& r, RigPose& p);
+
+// Texture of a fitted rig (rest pose, automaton patterns, markings).
+void build_texture(SpriteModel& m, const Features& f);
 
 // The driver of the rig's archetype.
 void drive_rig(const SpriteModel& m, const RigDrive& in, RigPose& out);
@@ -67,6 +74,9 @@ void rig_contact_phases(const Rig& r, std::vector<double>& phases);
 
 // Archetypes.
 void build_humanoid(RigBuilder& b, uint64_t seed, View view, const Features& f);
+void build_quadruped(RigBuilder& b, uint64_t seed, View view, const Features& f);
+void drive_quadruped(const SpriteModel& m, const RigDrive& in, RigPose& out);
+void quadruped_contacts(const Rig& r, std::vector<double>& phases);
 void drive_humanoid(const SpriteModel& m, const RigDrive& in, RigPose& out);
 // Loop events: gait phases (turns) at which a foot touches down.
 void humanoid_contacts(const Rig& r, std::vector<double>& phases);

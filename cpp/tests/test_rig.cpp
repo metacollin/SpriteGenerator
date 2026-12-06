@@ -9,6 +9,7 @@
 #include "check.hpp"
 #include "spritegen/clips.hpp"
 #include "spritegen/export.hpp"
+#include "spritegen/hd.hpp"
 #include "spritegen/pipeline.hpp"
 #include "spritegen/render.hpp"
 #include "spritegen/skin.hpp"
@@ -17,9 +18,22 @@ using namespace spritegen;
 
 namespace {
 
-Features rig_features(View v, int k = 0) {
+// archetype and view of case k: humanoids (side / front) and quadrupeds
+// (side / front / top) in turn
+struct RigCase {
+    BodyPlan body;
+    View view;
+};
+RigCase rig_case(int k) {
+    static constexpr RigCase kCases[] = {{BodyPlan::Humanoid, View::Side},  {BodyPlan::Humanoid, View::Front},
+                                         {BodyPlan::Quadruped, View::Side}, {BodyPlan::Quadruped, View::Front},
+                                         {BodyPlan::Quadruped, View::Top}};
+    return kCases[k % 5];
+}
+
+Features rig_features(View v, int k = 0, BodyPlan body = BodyPlan::Humanoid) {
     Features f;
-    f.body = BodyPlan::Humanoid;
+    f.body = body;
     f.view = v;
     f.texture = Texture::Clean;
     f.style = k % 3 == 2 ? Style::Classic : Style::Enhanced;
@@ -54,10 +68,12 @@ TEST_SUITE(rig_fk) {
     std::uniform_real_distribution<double> ang(-0.15, 0.15), pos(-30, 30);
     // 1. mirror twins: equal (left-hand) angles give exactly mirrored bones
     int fk_bad = 0, twins = 0;
-    for (int s = 0; s < 40; ++s) {
-        const SpriteModel& m = pipe.build(s, Params{}, rig_features(View::Front, s));
+    for (int s = 0; s < 60; ++s) {
+        static constexpr int kSymmetric[3] = {1, 3, 4};  // humanoid front, quadruped front / top
+        const RigCase rc = rig_case(kSymmetric[s % 3]);
+        const SpriteModel& m = pipe.build(s, Params{}, rig_features(rc.view, s, rc.body));
         const Rig& r = m.rig;
-        CHECK(r.symmetric, "front view is symmetric");
+        CHECK(r.symmetric, "front / top views are symmetric");
         RigPose p;
         p.angle.assign(r.bones.size(), 0.0);
         for (std::size_t i = 0; i < r.bones.size(); ++i)
@@ -82,9 +98,12 @@ TEST_SUITE(rig_fk) {
     //    mirror exact for symmetric poses
     int cull_bad = 0, mirror_bad = 0, samples = 0;
     SkinField field;
-    for (int s = 0; s < 24; ++s) {
-        const View v = s % 2 ? View::Front : View::Side;
-        const SpriteModel& m = pipe.build(100 + s, Params{}, rig_features(v, s));
+    for (int s = 0; s < 30; ++s) {
+        const RigCase rc = rig_case(s);
+        const View v = rc.view;
+        Features f = rig_features(v, s, rc.body);
+        f.texture = s % 3 ? Texture::Organic : Texture::Clean;
+        const SpriteModel& m = pipe.build(100 + s, Params{}, f);
         RigPose p;
         p.angle.assign(m.rig.bones.size(), 0.0);
         if (!m.rig.symmetric)
@@ -112,14 +131,16 @@ TEST_SUITE(rig_build) {
     Image img;
     int name_bad = 0, fit_bad = 0, ground_bad = 0, sym_bad = 0, eye_bad = 0, orphan = 0, split = 0;
     std::map<int, int> variants;
-    for (int s = 0; s < 120; ++s) {
-        const View v = s % 2 ? View::Front : View::Side;
+    for (int s = 0; s < 150; ++s) {
+        const RigCase rc = rig_case(s);
+        const View v = rc.view;
         const Params params = s % 5 == 4 ? Params{32, 32, 12, true} : (s % 7 == 6 ? Params{24, 40, 12, true} : Params{});
-        const Features f = rig_features(v, s);
+        Features f = rig_features(v, s, rc.body);
+        f.texture = s % 3 ? Texture::Organic : Texture::Clean;
         const SpriteModel& m = pipe.build(s, params, f);
         gen.generate(s, params);
         name_bad += m.name != gen.name() || m.rig.empty() || m.rig.view != v;
-        ++variants[m.rig.variant];
+        ++variants[static_cast<int>(m.rig.type) * 16 + m.rig.variant];
         raster.render_still(m, img);
         // the rest pose fits the sprite box (the outline may use the 1-cell frame)
         int lowest = -1;
@@ -129,8 +150,9 @@ TEST_SUITE(rig_build) {
                 fit_bad += x < 0 || y < 0 || x > params.width + 1 || y > params.height + 1;
                 lowest = std::max(lowest, y);
             }
-        // soles on the bottom row: its outline is the canvas' last row
-        ground_bad += lowest != params.height + 1;
+        // soles on the bottom row: its outline is the canvas' last row (top
+        // views have no ground: they only fit the box)
+        ground_bad += v != View::Top && lowest != params.height + 1;
         if (m.rig.symmetric) sym_bad += asym_alpha(img) + (f.light == Light::Top ? asym_rgba(img) : 0);
         // eye stamps lie inside the flesh at rest
         SkinRaster sr;
@@ -179,10 +201,20 @@ TEST_SUITE(rig_build) {
     CHECK(eye_bad == 0, "%d eye cells outside the flesh at rest", eye_bad);
     CHECK(orphan == 0, "%d orphan skin cells", orphan);
     CHECK(split == 0, "%d body layers are not one piece", split);
-    CHECK(variants.size() >= 5, "only %zu humanoid variants in 120 seeds", variants.size());
+    CHECK(variants.size() >= 10, "only %zu archetype variants in 150 seeds", variants.size());
 
     // the model is reused: a rig, then a CA sprite, then the rig again
+    // (organic: its texture is built from the rest pose)
     Image a, b;
+    Features org = rig_features(View::Side);
+    org.texture = Texture::Organic;
+    pipe.build(7, Params{}, org);
+    pipe.build(7, Params{}, org);
+    raster.render_still(pipe.model(), a);
+    pipe.build(8, Params{}, rig_features(View::Front));
+    pipe.build(7, Params{}, org);
+    raster.render_still(pipe.model(), b);
+    CHECK(a.rgba == b.rgba, "organic rig build depends on the previous model");
     pipe.build(7, Params{}, rig_features(View::Side));
     raster.render_still(pipe.model(), a);
     Features ca;
@@ -207,10 +239,12 @@ TEST_SUITE(rig_anim) {
     parse_clips("all", all);
     AnimSpec base;
     int touching = 0, gait_bad = 0, sym_bad = 0, feet_bad = 0, shift_bad = 0, frames = 0, foreign = 0;
-    for (int s = 0; s < 40; ++s) {
-        const View v = s % 2 ? View::Front : View::Side;
-        Features f = rig_features(v, s);
+    for (int s = 0; s < 50; ++s) {
+        const RigCase rc = rig_case(s);
+        const View v = rc.view;
+        Features f = rig_features(v, s, rc.body);
         f.light = Light::Top;
+        f.texture = s % 3 ? Texture::Organic : Texture::Clean;
         const SpriteModel& m = pipe.build(200 + s, Params{}, f);
         const Canvas cv = canvas_for_clips(all, base, m.width, m.height);
         std::vector<uint32_t> pal;
@@ -239,7 +273,7 @@ TEST_SUITE(rig_anim) {
                         for (int x = 0; x < a.width; ++x) gait_bad += a.get(x, y) != b.get(a.width - 1 - x, y);
                 }
                 // walking: a foot is always on the ground row (its outline below it)
-                if (c.kind == ClipKind::Walk) {
+                if (c.kind == ClipKind::Walk && v != View::Top) {
                     int lowest = -1;
                     for (int y = 0; y < a.height; ++y)
                         for (int x = 0; x < a.width; ++x)
@@ -286,11 +320,14 @@ TEST_SUITE(golden_rig) {
     ExportOutput out;
     std::vector<std::pair<std::string, uint64_t>> got;
     for (uint64_t s : {1ULL, 42ULL, 777ULL})
-        for (int v = 0; v < 4; ++v) {
+        for (int v = 0; v < 6; ++v) {
             ExportSpec spec;
             parse_clips("all", spec.clips);
-            spec.features = rig_features(v % 2 ? View::Front : View::Side, v);
+            const RigCase rc = rig_case(v);
+            spec.features = rig_features(rc.view, v, rc.body);
+            spec.features.texture = v % 2 == 0 ? Texture::Organic : Texture::Clean;
             if (v == 3) spec.params = Params{32, 40, 12, true};
+            if (v == 5) spec.features.dither = true;
             ex.run(s, spec, out, false);
             got.push_back({"v" + std::to_string(v) + "/s" + std::to_string(s), out.digest});
         }
@@ -304,5 +341,215 @@ TEST_SUITE(golden_rig) {
     for (const auto& [id, h] : got) {
         const auto it = t.find(id);
         CHECK(it != t.end() && it->second == h, "rig output changed: %s", id.c_str());
+    }
+}
+
+TEST_SUITE(rig_hd) {
+    SpritePipeline pipe;
+    Raster1x r1;
+    RasterHD hd;
+    Animator anim;
+    FramePose pose;
+    Image lo, hi, hi2;
+    // 1. odd scales: the HD pixel at a cell centre samples exactly the 1x
+    //    cell centre, so fills agree (outlines off, no eyes, no dither)
+    long cells = 0, cover_bad = 0, colour_bad = 0;
+    for (int s = 0; s < 16; ++s)
+        for (int S : {3, 5}) {
+            Features f = rig_features(s % 2 ? View::Front : View::Side, s);
+            f.eyes = EyeMode::None;
+            f.texture = s % 4 < 2 ? Texture::Organic : Texture::Clean;
+            SpriteModel m = pipe.build(300 + s, Params{}, f);
+            for (Part& p : m.parts) p.outline = false;
+            r1.render_still(m, lo);
+            HdSpec spec;
+            spec.scale = S;
+            hd.prepare(m, spec);
+            Canvas cv;
+            cv.w = m.width + 2;
+            cv.h = m.height + 2;
+            FramePose rest;
+            rest.parts.assign(m.parts.size(), PartPose{});
+            hd.render(m, rest, cv, hi);
+            for (int y = 0; y < lo.height; ++y)
+                for (int x = 0; x < lo.width; ++x) {
+                    const uint32_t a = lo.get(x, y), b = hi.get(x * S + S / 2, y * S + S / 2);
+                    if (!(a >> 24) && !(b >> 24)) continue;
+                    ++cells;
+                    cover_bad += !(a >> 24) != !(b >> 24);
+                    colour_bad += (a >> 24) && (b >> 24) && a != b;
+                }
+        }
+    // the 1x cleanup (single specks, pinholes) may differ in a few cells
+    CHECK(cover_bad * 500 < cells && colour_bad == 0,
+          "HD cell centres differ from 1x: coverage %ld, colour %ld of %ld cells", cover_bad, colour_bad, cells);
+
+    // 2. a root move of k/S cells shifts the HD frame by exactly k pixels
+    int shift_bad = 0;
+    for (int S : {4, 8}) {
+        Features f = rig_features(View::Side, 0);
+        f.texture = Texture::Organic;
+        const SpriteModel& m = pipe.build(17, Params{}, f);
+        HdSpec spec;
+        spec.scale = S;
+        hd.prepare(m, spec);
+        AnimSpec as;
+        as.style = AnimStyle::Idle;
+        anim.setup(m, as);
+        anim.pose(2, pose);
+        hd.render(m, pose, anim.canvas(), hi);
+        for (int k = 1; k <= 3; ++k) {
+            FramePose moved = pose;
+            moved.rig.root_du += static_cast<double>(k) / S;
+            moved.rig.root_dy -= static_cast<double>(k) / S;
+            hd.render(m, moved, anim.canvas(), hi2);
+            for (int y = k; y < hi.height; ++y)
+                for (int x = 0; x + k < hi.width; ++x) shift_bad += hi.get(x, y) != hi2.get(x + k, y - k);
+        }
+    }
+    CHECK(shift_bad == 0, "HD skin: a k/S move is not an exact k-pixel shift (%d pixels)", shift_bad);
+
+    // 3. symmetry (front views), periodicity and palette in HD
+    long asym = 0, opaque = 0;
+    int period_bad = 0, foreign = 0;
+    std::vector<ClipSpec> clips;
+    parse_clips("idle,walk,jump", clips);
+    for (int s = 0; s < 6; ++s) {
+        Features f = rig_features(s % 2 ? View::Front : View::Side, s);
+        f.light = Light::Top;
+        f.texture = Texture::Organic;
+        const SpriteModel& m = pipe.build(400 + s, Params{}, f);
+        HdSpec spec;
+        spec.scale = 4;
+        spec.aa = s % 3 == 0;
+        hd.prepare(m, spec);
+        std::vector<uint32_t> pal;
+        m.palette(pal);
+        const Canvas cv = canvas_for_clips(clips, AnimSpec{}, m.width, m.height);
+        for (const ClipSpec& c : clips) {
+            anim.setup_clip(m, c, AnimSpec{}, cv);
+            for (int fr = 0; fr < anim.frames(); fr += 3) {
+                anim.pose(fr, pose);
+                hd.render(m, pose, cv, hi);
+                if (c.kind != ClipKind::Jump) {
+                    anim.pose(fr + anim.frames(), pose);
+                    hd.render(m, pose, cv, hi2);
+                    period_bad += hi.rgba != hi2.rgba;
+                }
+                for (int y = 0; y < hi.height; ++y)
+                    for (int x = 0; x < hi.width; ++x) {
+                        const uint32_t col = hi.get(x, y);
+                        if (!(col >> 24)) continue;
+                        ++opaque;
+                        foreign += !std::binary_search(pal.begin(), pal.end(), col | 0xFF000000u);
+                        if (m.rig.symmetric && c.kind == ClipKind::Jump)
+                            asym += hi.pixel(hi.width - 1 - x, y)[3] != hi.pixel(x, y)[3];
+                    }
+            }
+        }
+    }
+    CHECK(period_bad == 0, "HD skin frames not periodic (%d)", period_bad);
+    CHECK(asym == 0, "HD front views not mirror symmetric (%ld of %ld pixels)", asym, opaque);
+    CHECK(foreign == 0, "HD skins used %d pixels outside the model palette", foreign);
+}
+
+TEST_SUITE(rig_texture) {
+    SpritePipeline pipe;
+    Raster1x raster;
+    Image a, b;
+    // 1. the organic silhouette keeps the clean area (within 10%)
+    int area_bad = 0, asym = 0;
+    std::map<int, int> markings;
+    for (int s = 0; s < 60; ++s) {
+        Features f = rig_features(s % 2 ? View::Front : View::Side, s);
+        f.texture = Texture::Clean;
+        raster.render_still(pipe.build(500 + s, Params{}, f), a);
+        f.texture = Texture::Organic;
+        const SpriteModel& m = pipe.build(500 + s, Params{}, f);
+        ++markings[static_cast<int>(m.rig.tex.markings)];
+        raster.render_still(m, b);
+        long na = 0, nb = 0;
+        for (std::size_t i = 3; i < a.rgba.size(); i += 4) {
+            na += a.rgba[i] != 0;
+            nb += b.rgba[i] != 0;
+        }
+        area_bad += std::labs(na - nb) * 10 > na;
+        if (m.rig.symmetric) asym += asym_alpha(b) + (f.light == Light::Top ? asym_rgba(b) : 0);
+    }
+    CHECK(area_bad == 0, "%d organic silhouettes differ from clean by more than 10%%", area_bad);
+    CHECK(asym == 0, "organic front views not symmetric (%d pixels)", asym);
+    CHECK(markings.size() >= 3, "only %zu kinds of markings in 60 seeds", markings.size());
+
+    // 2. the texture moves with the bones: a rest point carried by its bone
+    //    keeps its texture coordinates
+    int moved_bad = 0, checked = 0;
+    std::mt19937_64 rng(3);
+    std::uniform_real_distribution<double> ang(-0.08, 0.08);
+    SkinField field;
+    for (int s = 0; s < 20; ++s) {
+        Features f = rig_features(View::Side, s);
+        f.texture = Texture::Organic;
+        const SpriteModel& m = pipe.build(600 + s, Params{}, f);
+        const Rig& r = m.rig;
+        RigPose p;
+        p.angle.assign(r.bones.size(), 0.0);
+        for (double& x : p.angle) x = ang(rng);
+        rig_fk(r, p);
+        for (const Flesh& fl : r.flesh) {
+            if (fl.thin || fl.interior || fl.kind != Flesh::Ellipse) continue;
+            // the ellipse centre: rest and posed positions
+            const BoneXf &R = r.rest[fl.bone], &P = p.world[fl.bone];
+            const double t = fl.t0 * R.len, tp = fl.t0 * P.len;
+            const double ru = R.u + t * R.c - fl.off * R.s, ry = R.y + t * R.s + fl.off * R.c;
+            const double pu = P.u + tp * P.c - fl.off * P.s, py = P.y + tp * P.s + fl.off * P.c;
+            field.pose(r, p, r.groups[fl.group].layer);
+            SkinSample smp;
+            field.sample(pu, py, smp);
+            if (smp.d > -0.5 * std::min(fl.r0, fl.r1)) continue;  // another primitive may dominate
+            ++checked;
+            moved_bad += std::fabs(smp.ru - ru) > 1e-6 || std::fabs(smp.ry - ry) > 1e-6;
+        }
+    }
+    // (where another bone's flesh dominates, its coordinates are used)
+    CHECK(checked > 20 && moved_bad * 20 < checked, "texture coordinates do not follow the bones (%d of %d)",
+          moved_bad, checked);
+}
+
+namespace {
+
+const GoldenEntry kRigHdGolden[] = {
+#include "golden_rig_hd.inc"
+    {nullptr, 0}};
+
+}  // namespace
+
+// Regenerate deliberately with: spritegen_tests golden_rig_hd --print
+TEST_SUITE(golden_rig_hd) {
+    Exporter ex;
+    ExportOutput out;
+    std::vector<std::pair<std::string, uint64_t>> got;
+    for (uint64_t s : {5ULL, 9ULL})
+        for (int v = 0; v < 3; ++v) {
+            ExportSpec spec;
+            parse_clips("idle,attack", spec.clips);
+            const RigCase rc = rig_case(v == 0 ? 0 : (v == 1 ? 3 : 4));
+            spec.features = rig_features(rc.view, v, rc.body);
+            spec.features.texture = Texture::Organic;
+            spec.filter = Filter::Hd;
+            spec.scale = 3;
+            spec.hd.aa = v == 2;
+            ex.run(s, spec, out, false);
+            got.push_back({"v" + std::to_string(v) + "/s" + std::to_string(s), out.digest});
+        }
+    if (sgtest::print_mode()) {
+        for (const auto& [id, h] : got) std::printf("    {\"%s\", 0x%016" PRIx64 "ULL},\n", id.c_str(), h);
+        return;
+    }
+    std::map<std::string, uint64_t> t;
+    for (const GoldenEntry* e = kRigHdGolden; e->id; ++e) t[e->id] = e->hash;
+    CHECK(t.size() == got.size(), "golden_rig_hd has %zu entries, computed %zu", t.size(), got.size());
+    for (const auto& [id, h] : got) {
+        const auto it = t.find(id);
+        CHECK(it != t.end() && it->second == h, "HD rig output changed: %s", id.c_str());
     }
 }
