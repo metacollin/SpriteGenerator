@@ -31,6 +31,10 @@ struct ExportSpec {
     uint32_t formats = kFmtPng;
     HdSpec hd;             // with filter == Hd (hd.scale is set from `scale`)
     int frame_threads = 1;  // > 1: render frames in parallel (useful for few, large sprites)
+    // Game clips: when not empty, the output is a clip sheet (one row per
+    // clip; `anim` only supplies amplitude / blink / glance), its JSON with
+    // one frame tag per clip, and <seed>_<clip>.gif / .apng previews.
+    std::vector<ClipSpec> clips;
 
     // Effective animation (resolves "frames > 1 without a style" to bob).
     AnimSpec effective_anim() const;
@@ -58,6 +62,9 @@ public:
     bool run(uint64_t seed, const ExportSpec& spec, ExportOutput& out, bool want_files);
 
 private:
+    bool run_clips(uint64_t seed, const ExportSpec& spec, ExportOutput& out, bool want_files);
+    // the current animation's frames with the HD renderer (frames in parallel)
+    void render_hd_frames(const SpriteModel& m, int threads, const Canvas& cv, std::vector<Image>& frames);
     SpriteGenerator gen_;
     SpritePipeline pipeline_;
     Animator anim_;
@@ -66,6 +73,7 @@ private:
     FramePose pose_;
     Image frame_;
     std::vector<Image> frames_;
+    std::vector<std::vector<Image>> clip_frames_;
 };
 
 }  // namespace spritegen

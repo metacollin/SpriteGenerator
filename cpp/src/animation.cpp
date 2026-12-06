@@ -13,7 +13,8 @@ namespace {
 
 constexpr AnimStyle kStyles[] = {AnimStyle::None,   AnimStyle::Bob,  AnimStyle::Float,
                                  AnimStyle::Idle,   AnimStyle::Wiggle, AnimStyle::Sway,
-                                 AnimStyle::Walk,   AnimStyle::Flap, AnimStyle::Auto};
+                                 AnimStyle::Walk,   AnimStyle::Flap, AnimStyle::Auto,
+                                 AnimStyle::Hop};
 
 }  // namespace
 
@@ -28,6 +29,7 @@ const char* anim_name(AnimStyle s) {
         case AnimStyle::Walk: return "walk";
         case AnimStyle::Flap: return "flap";
         case AnimStyle::Auto: return "auto";
+        case AnimStyle::Hop: return "hop";
     }
     return "?";
 }
@@ -114,6 +116,7 @@ int Animator::default_frames(AnimStyle s) {
         case AnimStyle::Bob: return 12;
         case AnimStyle::Walk: return 12;
         case AnimStyle::Flap: return 12;
+        case AnimStyle::Hop: return 12;
         default: return 24;
     }
 }
@@ -126,6 +129,7 @@ double Animator::natural_hz(AnimStyle s) {
         case AnimStyle::Sway: return 0.5;
         case AnimStyle::Walk: return 1.0;
         case AnimStyle::Flap: return 2.0;
+        case AnimStyle::Hop: return 1.2;
         default: return 0.5;
     }
 }
@@ -169,12 +173,24 @@ void Animator::setup(const SpriteModel& model, const AnimSpec& spec_in) {
     }
     clock_ = Clock(frames_, cycles);
     canvas_ = canvas_for(spec, model.width, model.height);
+    clip_mode_ = false;
+    clip_ = ClipInfo{};
+    gain_ = 1.0;
+    // the ground line: under the lowest cell or foot of the rest sprite
+    int low = -1;
+    for (const Part& p : model.parts)
+        if (!p.cells.empty()) low = std::max(low, static_cast<int>(p.box.y1));
+    double ground = low;
+    for (const ChainDesc& c : model.chains)
+        if (c.kind == AppendageKind::Leg) ground = std::max(ground, c.ground_y);
+    ground_ = ground + 0.5;
 
     // idle: blinks and glances, from their own random stream
     blinks_.clear();
     glances_.clear();
     const bool lively = spec.style == AnimStyle::Idle || spec.style == AnimStyle::Wiggle ||
-                        spec.style == AnimStyle::Walk || spec.style == AnimStyle::Flap;
+                        spec.style == AnimStyle::Walk || spec.style == AnimStyle::Flap ||
+                        spec.style == AnimStyle::Hop;
     if (lively && !model.eyes.empty()) {
         const double fps = spec.fps > 0 ? spec.fps : 12.0;
         const double seconds = frames_ / fps;
@@ -242,6 +258,12 @@ void Animator::pose(int frame, FramePose& out) const {
     out.parts.assign(m.parts.size(), PartPose{});
     out.eyes.assign(m.eyes.size(), EyeState{});
     out.fields.clear();
+    out.flash = 0;
+    if (clip_mode_ && !clip_.loop) {
+        pose_oneshot(frame, out);
+        pose_chains(frame, out);
+        return;
+    }
     switch (spec_.style) {
         case AnimStyle::Idle: {
             // breathing: the main body squashes and stretches about its feet
@@ -274,8 +296,8 @@ void Animator::pose(int frame, FramePose& out) const {
             double lift = 1.0;
             for (const ChainDesc& c : m.chains)
                 if (c.kind == AppendageKind::Leg) lift = std::max(lift, 0.18 * (c.len[0] + c.len[1]));
-            const double dy = -0.35 * lift * (0.5 - 0.5 * clock_.cos(frame, 0, 2));
-            const double dx = 0.3 * clock_.sin(frame);
+            const double dy = -0.35 * lift * (0.5 - 0.5 * clock_.cos(frame, 0, 2)) * gain_;
+            const double dx = 0.3 * clock_.sin(frame) * gain_;
             for (std::size_t i = 0; i < m.parts.size(); ++i)
                 if (m.parts[i].kind != PartKind::Chain) out.parts[i].inv = Affine2::moved(dx, dy);
             const EyeState st = eye_state(frame);
@@ -286,7 +308,7 @@ void Animator::pose(int frame, FramePose& out) const {
             const double span = std::max(1.0, m.wing_span), shoulder = m.wing_shoulder;
             FieldDesc fd;
             fd.kind = FieldDesc::Flap;
-            fd.amp = 0.3 * span;  // tip displacement
+            fd.amp = 0.3 * span * gain_;  // tip displacement
             fd.span = span;
             fd.shoulder = shoulder;
             int64_t n, d;
@@ -307,7 +329,7 @@ void Animator::pose(int frame, FramePose& out) const {
             // jelly: a travelling wave whose strength grows toward the rim
             FieldDesc fd;
             fd.kind = FieldDesc::Wiggle;
-            fd.amp = 0.625 * spec_.amplitude;
+            fd.amp = 0.625 * spec_.amplitude * gain_;
             fd.phase = clock_.turns(frame);
             if (m.main_body >= 0) {
                 const Part& mb = m.parts[m.main_body];
@@ -328,6 +350,19 @@ void Animator::pose(int frame, FramePose& out) const {
             }
             out.fields.assign(1, fd);
             for (PartPose& pp : out.parts) pp.field = 0;
+            const EyeState st = eye_state(frame);
+            for (EyeState& e : out.eyes) e = st;
+            break;
+        }
+        case AnimStyle::Hop: {
+            // a hop in place: up in the first half of the cycle, a landing
+            // squash about the feet in the second
+            const double s = clock_.sin(frame);
+            const double lift = 1.5 * spec_.amplitude * gain_ * std::max(0.0, s);
+            const double squash = 0.10 * gain_ * std::max(0.0, -s);
+            const Affine2 inv = Affine2::scaled(1 + squash, 1 - squash, 0.0, ground_, 0.0, -lift);
+            for (std::size_t i = 0; i < m.parts.size(); ++i)
+                if (m.parts[i].kind != PartKind::Chain) out.parts[i].inv = inv;
             const EyeState st = eye_state(frame);
             for (EyeState& e : out.eyes) e = st;
             break;
@@ -390,11 +425,15 @@ void Animator::pose_chains(int frame, FramePose& out) const {
         }
         const double hip_u = c.root_u + (c.side > 0 ? -cp.root_du : cp.root_du);  // left-hand geometry
         const double hip_y = c.root_y + cp.root_dy;
+        if (clip_mode_ && !clip_.loop) {
+            pose_chain_oneshot(m, c, frame, hip_u, hip_y, cp);
+            continue;
+        }
         const AnimStyle st = spec_.style;
         if (c.kind == AppendageKind::Leg && st == AnimStyle::Walk && m.body != BodyPlan::Insect) {
             // planted feet with two-bone IK; the swinging foot lifts
             const double s = clock_.sin(frame, c.phase);
-            const double lift = 0.18 * (c.len[0] + c.len[1]);
+            const double lift = 0.18 * (c.len[0] + c.len[1]) * gain_;
             const double fu = c.root_u - 0.08 * (c.len[0] + c.len[1]);
             const double fy = c.ground_y - lift * std::max(0.0, s);
             solve_two_bone(hip_u, hip_y, fu, fy, c.len[0], c.len[1], -1.0, cp.angle[0], cp.angle[1]);
@@ -402,20 +441,20 @@ void Animator::pose_chains(int frame, FramePose& out) const {
             // insect tripod: hips swing, knees flex, swinging legs lift (shorter)
             const double deg = 1.0 / 360.0;
             const double s = clock_.sin(frame, c.phase), co = clock_.cos(frame, c.phase);
-            cp.angle[0] = c.rest[0] + 18 * deg * s;
+            cp.angle[0] = c.rest[0] + 18 * deg * s * gain_;
             cp.angle[1] = cp.angle[0] + (c.rest[1] - c.rest[0]) + 8 * deg * co;
             if (co > 0) cp.len_scale[1] = 0.9;
         } else if (c.kind == AppendageKind::Tentacle && st != AnimStyle::None && st != AnimStyle::Bob) {
             for (int k = 0; k < c.n; ++k)
-                cp.angle[k] = c.rest[k] + 14.0 / 360.0 * ((k + 1.0) / c.n) * clock_.sin(frame, c.phase - 0.12 * k);
+                cp.angle[k] = c.rest[k] + 14.0 / 360.0 * ((k + 1.0) / c.n) * clock_.sin(frame, c.phase - 0.12 * k) * gain_;
         } else if (st != AnimStyle::None && st != AnimStyle::Bob && c.kind != AppendageKind::Leg) {
             // antennae and horns sway gently, whip-like: mirror symmetric,
             // except while walking, when they alternate like the legs
             const double amp = (c.kind == AppendageKind::Horn ? 3.0 : 10.0) / 360.0;
             const double ph = c.phase + (st == AnimStyle::Walk && c.side > 0 ? 0.5 : 0.0);
-            for (int k = 0; k < c.n; ++k) cp.angle[k] = c.rest[k] + amp * clock_.sin(frame, ph - 0.15 * k);
+            for (int k = 0; k < c.n; ++k) cp.angle[k] = c.rest[k] + amp * clock_.sin(frame, ph - 0.15 * k) * gain_;
         } else if (st == AnimStyle::Flap && c.kind == AppendageKind::Leg) {
-            for (int k = 0; k < c.n; ++k) cp.angle[k] = c.rest[k] + 6.0 / 360.0 * clock_.sin(frame, 0.25);
+            for (int k = 0; k < c.n; ++k) cp.angle[k] = c.rest[k] + 6.0 / 360.0 * clock_.sin(frame, 0.25) * gain_;
         }
     }
 }

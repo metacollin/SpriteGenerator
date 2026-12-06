@@ -139,6 +139,9 @@ struct SpriteModel {
     void compute_relations();
     // Sorted list of every colour the model can draw (cells and outlines).
     void palette(std::vector<uint32_t>& out) const;  // includes eye blink colours
+    // Colour of a fill pixel under a hurt flash (FramePose::flash): 1 white
+    // (the glint colour), 2 the accent ramp shade of the same brightness.
+    uint32_t flash_color(uint32_t rgba, int flash) const;
     uint32_t rgba_at(int x, int y) const { return cell_rgba[static_cast<std::size_t>(y) * width + x]; }
     int label_at(int x, int y) const {
         return (x < 0 || y < 0 || x >= width || y >= height) ? -1 : label[static_cast<std::size_t>(y) * width + x];

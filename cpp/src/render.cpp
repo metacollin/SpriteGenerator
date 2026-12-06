@@ -59,7 +59,7 @@ void Raster1x::render(const SpriteModel& m, const FramePose& pose, const Canvas&
         } else {
             collect_cells(m, i, pose, pp, cv);
         }
-        flush_part(m, part, px);
+        flush_part(m, part, px, pose.flash);
     }
 }
 
@@ -142,7 +142,7 @@ void Raster1x::collect_cells(const SpriteModel& m, int i, const FramePose& pose,
     }
 }
 
-void Raster1x::flush_part(const SpriteModel& m, const Part& part, uint8_t* px) {
+void Raster1x::flush_part(const SpriteModel& m, const Part& part, uint8_t* px, int flash) {
     const int w = cur_w_, h = cur_h_;
     const uint32_t stamp = cur_stamp_;
     if (part.outline) {
@@ -166,6 +166,8 @@ void Raster1x::flush_part(const SpriteModel& m, const Part& part, uint8_t* px) {
             }
         }
     }
+    if (flash)
+        for (Px& p : cur_) p.rgba = m.flash_color(p.rgba, flash);
     for (const Px& p : cur_) std::memcpy(px + static_cast<std::size_t>(p.idx) * 4, &p.rgba, 4);
 }
 

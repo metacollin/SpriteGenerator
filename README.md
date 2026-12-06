@@ -142,6 +142,8 @@ capsules, or pixel-perfect lines when thin.
   kinematics while the body bobs and shifts its weight. Insects walk in an
   alternating tripod gait.
 * **`--anim flap`:** wings beat.
+* **`--anim hop`:** the creature hops in place and squashes on landing (any
+  body; the walk clip uses it for creatures without legs or wings).
 * **Other styles:** tentacles wave and antennae sway.
 
 #### HD re-render
@@ -169,6 +171,43 @@ magnifying its pixels:
   they fit in 256 colours.
 * **Speed:** with fewer sprites than threads, the frames of each sprite render
   in parallel.
+
+#### Game clips
+
+```sh
+./build/spritegen -n 8 --preset creature --clips all --format png,strip,gif
+./build/spritegen -s 77 --style enhanced --eyes auto --clips idle:12@6,attack,hurt --format strip,apng
+```
+
+`--clips` renders a set of game animation clips instead of one animation:
+
+| clip | default | plays | moves |
+| --- | --- | --- | --- |
+| idle | 16 frames at 8 fps | loops | breathing, blinks, glances (the `--anim idle` motion) |
+| walk | 8 at 10 | loops | walking legs, flapping wings, a jelly wave, or a hop |
+| run | 6 at 12 | loops | the walk, faster and larger |
+| attack | 6 at 12 | once | wind-up, a fast lunge, recovery |
+| hurt | 4 at 10 | once | knocked back with a white then tinted flash, eyes shut |
+| jump | 8 at 12 | once | crouch, launch, apex, landing squash |
+
+`all` is all six. Each clip can set its own length and speed as
+`name:FRAMES@FPS`; `-f` and `--fps` set the clips that do not.
+
+**Output.** Every clip shares one canvas, sized from the options and the
+sprite size only, so tiles line up for every seed and body.
+
+* `png`: one sheet with a row per clip.
+* `strip`: the sheet plus Aseprite JSON with one frame tag per clip.
+  One-shot clips are tagged with `"repeat": "1"`. The JSON also has an origin
+  pivot at the feet, and per-clip events such as `contact`, `hit`, `launch`,
+  `apex` and `land`.
+* `gif` / `apng`: a looping preview per clip, named `<seed>_<clip>.gif`.
+
+**Timing.** One-shot clips sample their timelines at
+`(f + 1) / (F + 1)`, so they never repeat the rest pose. Frame `2f + 1` of a
+`2F + 1`-frame version is exactly frame `f`. Clips play in place and never
+move the root; the game moves the sprite. If a clip would touch the canvas
+border, its motion is scaled down until it fits.
 
 ### Fidelity to the Godot version
 

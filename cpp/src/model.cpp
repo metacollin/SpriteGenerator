@@ -111,4 +111,15 @@ void SpriteModel::palette(std::vector<uint32_t>& out) const {
     out.erase(std::unique(out.begin(), out.end()), out.end());
 }
 
+uint32_t SpriteModel::flash_color(uint32_t rgba, int flash) const {
+    if (flash == 1) return ramps.body.empty() ? 0xFFFFFFFFu : ramps.glint;
+    if (flash == 2 && !ramps.accent.empty()) {
+        const uint32_t r = rgba & 0xFF, g = (rgba >> 8) & 0xFF, b = (rgba >> 16) & 0xFF;
+        const uint32_t luma = (r * 77 + g * 150 + b * 29) >> 8;
+        const std::size_t n = ramps.accent.size();
+        return ramps.accent[std::min<std::size_t>(n - 1, (luma * (n - 1) + 127) / 255)];
+    }
+    return rgba;
+}
+
 }  // namespace spritegen

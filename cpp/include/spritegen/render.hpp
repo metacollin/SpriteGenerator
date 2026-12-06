@@ -53,8 +53,8 @@ private:
     // Collects the posed cells of a cell part (body, hole, eye, wing).
     void collect_cells(const SpriteModel& m, int part, const FramePose& pose, const PartPose& pp, const Canvas& cv);
     // Draws the collected cells: the part's outline around them (lit and
-    // shadow colours), then the cells themselves.
-    void flush_part(const SpriteModel& m, const Part& part, uint8_t* px);
+    // shadow colours), then the cells themselves (recoloured by a flash).
+    void flush_part(const SpriteModel& m, const Part& part, uint8_t* px, int flash = 0);
 };
 
 }  // namespace spritegen

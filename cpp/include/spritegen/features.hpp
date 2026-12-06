@@ -18,7 +18,7 @@ enum class BodyPlan : uint8_t {
     Classic, Blob, Jelly, Beast, Insect, Flyer, Random,
     Humanoid, Quadruped, Serpent, Fish, Bird, Plant, Spider, Rig, Any
 };
-enum class AnimStyle : uint8_t { None, Bob, Float, Idle, Wiggle, Sway, Walk, Flap, Auto };
+enum class AnimStyle : uint8_t { None, Bob, Float, Idle, Wiggle, Sway, Walk, Flap, Auto, Hop };
 // Camera of the skeleton creatures (Auto: the archetype's natural view).
 enum class View : uint8_t { Auto, Side, Front, Top };
 // Skin of the skeleton creatures: organic (lumpy outline, CA pattern) or clean.

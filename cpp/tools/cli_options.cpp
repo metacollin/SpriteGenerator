@@ -1,5 +1,6 @@
 #include "cli_options.hpp"
 
+#include "spritegen/clips.hpp"
 #include "spritegen/hd.hpp"
 
 #include <algorithm>
@@ -50,14 +51,21 @@ Presets (explicit options override them):
                         the matching animation (walk, flap, wiggle)
                         hd: remaster rendered with --filter hd at 8x, APNG
 Animation:
-      --anim STYLE      none | bob | float | idle | wiggle | walk | flap | auto
+      --anim STYLE      none | bob | float | idle | wiggle | walk | flap | hop | auto
                         (default: none; bob if -f > 1)
                         idle: breathing, floating parts, blinking/glancing eyes
                         wiggle: jelly-like travelling wave
                         walk: legs step (front view) or a tripod gait (insects)
                         flap: wings beat (flyers)
+                        hop: hops in place
                         auto: what suits the body plan
       --no-blink, --no-glance   disable those parts of the idle animation
+      --clips LIST      game clips: all, or a comma list of idle, walk, run,
+                        attack, hurt, jump, each optionally name:FRAMES@FPS
+                        (defaults idle:16@8 walk:8@10 run:6@12 attack:6@12
+                        hurt:4@10 jump:8@12; -f / --fps set the rest). Output:
+                        one sheet (a row per clip), strip: Aseprite JSON with
+                        a frame tag per clip, gif/apng: <seed>_<clip>.gif/.apng
   -f, --frames N        frames per loop (default per style; -f N alone = classic bob)
       --fps F           frames per second for GIF/APNG/JSON timing (default 12)
       --cycles N        motion cycles per loop (default: from the style's speed)
@@ -83,7 +91,8 @@ Performance:
   -q, --quiet           do not print names
   -h, --help
 
-Files: DIR/<seed>.png|.json|.gif|.apng (or DIR/sheet.png) plus DIR/manifest.tsv.
+Files: DIR/<seed>.png|.json|.gif|.apng (clips: DIR/<seed>_<clip>.gif|.apng; or
+DIR/sheet.png) plus DIR/manifest.tsv.
 )");
 }
 
@@ -162,6 +171,7 @@ CliOptions parse_cli(int argc, char** argv) {
     uint64_t seed = 0;
     bool seed_given = false;
     long long count = 1;
+    bool anim_given = false, frames_given = false, fps_given = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         auto val = [&]() -> const char* {
@@ -216,6 +226,7 @@ CliOptions parse_cli(int argc, char** argv) {
             sp.scale = static_cast<int>(num(1, 64));
         } else if (a == "-f" || a == "--frames") {
             sp.anim.frames = static_cast<int>(num(1, 1024));
+            frames_given = true;
         } else if (a == "-a" || a == "--amplitude") {
             sp.anim.amplitude = static_cast<float>(real(0, 1000));
         } else if (a == "--preset") {
@@ -265,10 +276,15 @@ CliOptions parse_cli(int argc, char** argv) {
         } else if (a == "--anim") {
             const std::string s = val();
             if (!parse_anim(s, sp.anim.style)) die("unknown animation style: " + s);
+            anim_given = true;
             if (sp.anim.style == AnimStyle::Sway)
                 die("animation style '" + s + "' is not available yet");
         } else if (a == "--fps") {
             sp.anim.fps = real(0.1, 1000);
+            fps_given = true;
+        } else if (a == "--clips") {
+            const std::string s = val();
+            if (!parse_clips(s, sp.clips)) die("invalid --clips list: " + s);
         } else if (a == "--cycles") {
             sp.anim.cycles = static_cast<int>(num(1, 1000));
         } else if (a == "--format") {
@@ -307,6 +323,13 @@ CliOptions parse_cli(int argc, char** argv) {
         }
         o.seeds.resize(static_cast<std::size_t>(count));
         for (long long i = 0; i < count; ++i) o.seeds[i] = seed + static_cast<uint64_t>(i);
+    }
+    if (!sp.clips.empty()) {
+        if (anim_given) die("--clips and --anim cannot be combined");
+        for (ClipSpec& c : sp.clips) {
+            if (c.frames == 0 && frames_given) c.frames = sp.anim.frames;
+            if (c.fps == 0 && fps_given) c.fps = sp.anim.fps;
+        }
     }
     if (o.sheet_cols > 0 && (sp.formats & ~static_cast<uint32_t>(kFmtPng)))
         die("--sheet writes a single PNG; it cannot be combined with --format " +

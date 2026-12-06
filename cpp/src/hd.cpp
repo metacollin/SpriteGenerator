@@ -245,7 +245,7 @@ void RasterHD::render(const SpriteModel& m, const FramePose& pose, const Canvas&
     }
     // a fill pixel, and an outline pixel at signed distance sdv
     const auto put_fill = [&](int X, int Y, uint32_t col) {
-        out.set(X, Y, col);
+        out.set(X, Y, pose.flash ? m.flash_color(col, pose.flash) : col);
         if (aa) cov[static_cast<std::size_t>(Y) * out.width + X] = 1.0f;
     };
     const auto put_outline = [&](int X, int Y, uint32_t col, double sdv) {
