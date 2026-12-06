@@ -33,7 +33,6 @@ void build_spider(RigBuilder& b, uint64_t seed, View view, const Features& f) {
     const double femur = 0.16 * legk, tibia = 0.17 * legk, tars = 0.10 * legk;
     const double leg_r = variant == kTarantula ? gp.range(0.026, 0.032) : gp.range(0.010, 0.016);
     const bool hourglass = gv.chance(0.45);
-    const double eye = gp.range(0.22, 0.30);
     const Material fang = Material::Keratin;
     // the leg pairs, front to back: tetrapod gait (L1 R2 L3 R4 / R1 L2 R3 L4)
     static constexpr double kHip[4] = {35, 70, 110, 145};
@@ -50,7 +49,6 @@ void build_spider(RigBuilder& b, uint64_t seed, View view, const Features& f) {
         const int fg = b.bone(ceph, 0.22, rc * 0.7, kFang, 0, rc * 1.25, rc * 0.25);
         const int fgg = b.group(0, false, 0.2 * rc, 0.2 * rc);
         b.cone(fg, fgg, 0.0, 1.0, rc * 0.22, rc * 0.06, 0, fang);
-        b.eye(ceph, rc * 1.2, -rc * 0.35, eye * rc, 0);
         for (int pair = 0; pair < 4; ++pair)
             for (int side = -1; side <= 1; side += 2) {
                 // knees high, feet fanned: front feet forward, rear feet back
@@ -86,8 +84,6 @@ void build_spider(RigBuilder& b, uint64_t seed, View view, const Features& f) {
         const int fg = b.bone(ceph, -0.02, rc * 0.6, kFang, -1, rc * 1.3, -rc * 0.25);
         const int fgg = b.group(0, false, 0.2 * rc, 0.2 * rc);
         b.cone(fg, fgg, 0.0, 1.0, rc * 0.20, rc * 0.06, 0, fang);
-        b.eye(ceph, rc * 1.2, -rc * 0.3, eye * rc * 0.8, 0);
-        b.eye(ceph, rc * 1.2, rc * 0.3, eye * rc * 0.8, 0);
         for (int pair = 0; pair < 4; ++pair) {
             const double hip = kHip[pair] * kDeg;  // from the front, toward the left
             const double fwd = pair < 2 ? 1.0 : -1.0;
@@ -117,10 +113,6 @@ void build_spider(RigBuilder& b, uint64_t seed, View view, const Features& f) {
     const int fg = b.bone(ceph, 0.5 + 0.03, rc * 0.7, kFang, -1, rc * 0.3, -rc * 0.32);
     const int fgg = b.group(1, false, 0.2 * rc, 0.2 * rc);
     b.cone(fg, fgg, 0.0, 1.0, rc * 0.22, rc * 0.06, 0, fang);
-    b.eye(ceph, rc * 0.75, -rc * 0.38, eye * rc * 1.1, 0);  // two big eyes
-    b.eye(ceph, rc * 0.75, rc * 0.38, eye * rc * 1.1, 0);
-    b.eye(ceph, rc * 1.05, -rc * 0.62, eye * rc * 0.45, 0);  // and beads
-    b.eye(ceph, rc * 1.05, rc * 0.62, eye * rc * 0.45, 0);
     for (int pair = 0; pair < 4; ++pair) {
         // knees up and out, feet down at the sides
         const int fm = b.bone(ceph, -0.33 + 0.035 * pair, femur * (1.0 - 0.06 * pair), kFemur, -1,

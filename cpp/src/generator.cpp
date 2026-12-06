@@ -546,6 +546,7 @@ void SpriteGenerator::export_model(SpriteModel& m) const {
     m.chains.clear();
     m.rig.clear();
     m.ramps = Ramps{};
+    m.smooth_shading = false;
     m.body = BodyPlan::Classic;
     m.natural_anim = AnimStyle::Idle;
     m.light = Light::TopLeft;

@@ -116,6 +116,7 @@ void apply_selective_outline(SpriteModel& m, const Features& f) {
 
 void apply_enhanced_style(SpriteModel& m, const Features& f) {
     build_ramps(m, f, m.ramps);
+    m.smooth_shading = true;
     const Ramps& R = m.ramps;
     const LightDir L = make_light(f);
     const int W = m.width;

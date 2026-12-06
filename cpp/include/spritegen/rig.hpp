@@ -69,16 +69,13 @@ struct FleshGroup {
     int8_t layer = 0;  // -1 far, 0 body, +1 near
     bool core = false;
     double k = 1, k_blend = 1;
-};
-
-struct RigEye {
-    int16_t bone = -1;
-    double lu = 0, lv = 0;  // position in the bone's frame (along, across)
-    double radius = 1;      // cells (genome units until the rig is fitted)
-    int8_t layer = 0;
-    int16_t eye = -1;               // index into SpriteModel::eyes
-    std::vector<ModelCell> stamp;   // the eye's cells at rest (model cells)
-    double rest_u = 0, rest_y = 0;  // rest position (cells, u from the axis)
+    // colour variation of the group (set with the texture): a shift of the
+    // palette position and whether it takes the second (accent) palette
+    float tone = 0;
+    bool accent = false;
+    // the body part it belongs to (seams are drawn between parts): its own
+    // index; a mirror twin shares its left twin's
+    int16_t part = -1;
 };
 
 // A limb the drivers move (legs and arms: 2-bone IK plus an end bone).
@@ -92,23 +89,28 @@ struct RigLimb {
     double foot_u = 0;  // legs: rest foot position (left-hand geometry, cells)
 };
 
-// Surface texture of a skeleton creature, in rest space (it moves with the
-// bones). Symmetric views look everything up at |u|, so it is mirrored.
+// Surface of a skeleton creature, in rest space (it moves with the bones).
+// The colours follow the original generator: a noise field picks colours
+// from the seed's palettes and the silhouette's edges are lit (top, sides)
+// or shaded (bottom). Symmetric views look everything up at |u|.
 struct SkinTexture {
-    bool organic = false;   // lumpy silhouette and the automaton pattern
+    bool organic = false;  // lumpy silhouette
     bool symmetric = false;
     uint64_t seed = 0;
-    double freq = 1.0 / 3.5;  // value noise frequency (per cell)
-    // automaton patterns: one sample per cell (detail) and per 2 cells (spots)
+    double freq = 1.0 / 3.5;  // displacement noise frequency (per cell)
+    // per rest cell: the palette position from the noise field and whether
+    // the palette changes a lot there (a highlight), and a coarse automaton
+    // pattern for spots
     int gu0 = 0, gy0 = 0, gw = 0, gh = 0;
-    std::vector<float> fine, coarse;
+    std::vector<float> tone, coarse;
+    std::vector<uint8_t> contrast;
+    std::vector<uint32_t> palette, accent;  // the body and second palettes (packed RGBA)
     Markings markings = Markings::None;
     double belly_u = 0, belly_y = 0, belly_a = 1, belly_b = 1;  // belly ellipse (axis aligned)
     double stripe_len = 5;
-    bool dither = false;
     double ground_y = 0;  // the displacement fades out toward the soles
-    // pattern bits (0 / 1) at a rest position
-    bool detail_bit(double u, double y) const;
+    // the tone and highlight flag of the rest cell nearest to (u, y)
+    void cell(double u, double y, float& tone_out, bool& contrast_out) const;
     bool spot_bit(double u, double y) const;
     // value noise in [-1, 1] at a rest position (2 octaves)
     double noise(double u, double y) const;
@@ -127,7 +129,6 @@ struct Rig {
     std::vector<Bone> bones;
     std::vector<Flesh> flesh;
     std::vector<FleshGroup> groups;
-    std::vector<RigEye> eyes;
     std::vector<RigLimb> limbs;
     SkinTexture tex;
     std::vector<BoneXf> rest;  // fitted rest pose (texture space)
@@ -163,10 +164,14 @@ struct RigPose {
 void rig_fk(const Rig& rig, RigPose& pose);
 
 // Builds a skeleton creature of the archetype into a model exported by the
-// classic generator (name, palettes and hues are kept): genome, view, fit
-// into width x height, skin parts and eyes. Returns false if the sprite is
+// classic generator (name, palettes and noise are kept): genome, view, fit
+// into width x height, skin parts and colours. Returns false if the sprite is
 // too small (under 20 x 20) and leaves the model unchanged.
 bool build_rig(SpriteModel& m, const Features& f, Archetype type);
+
+// Resolves the random body plans: Any picks a CA plan (Random) or a
+// skeleton (Rig); Rig picks an archetype (seeded). Others are returned as is.
+BodyPlan resolve_body(BodyPlan b, uint64_t seed);
 
 // The natural view of an archetype and whether it supports a view.
 View default_view(Archetype a);

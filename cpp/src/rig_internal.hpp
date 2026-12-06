@@ -24,10 +24,9 @@ public:
     void ellipse(int bone, int group, double t, double ra, double rc, double off = 0, double angle = 0,
                  Material mat = Material::Body);
     void interior(int bone, int group, double t0, double t1, double r0, double r1, double off = 0);
-    int eye(int bone, double lu, double lv, double radius, int layer);
     int limb(RigLimb::Kind kind, int side, std::initializer_list<int> bones, double phase, double bend);
     // Symmetric views: adds the mirror twin of every left (side -1) bone with
-    // its flesh, groups, eyes and limbs. Returns false if the core breaks the
+    // its flesh, groups and limbs. Returns false if the core breaks the
     // symmetry rules (core flesh only on centre bones, on the axis).
     bool mirror_pairs();
     Rig& rig() { return r_; }
@@ -88,6 +87,9 @@ void drive_bird(const SpriteModel& m, const RigDrive& in, RigPose& out);
 void drive_spider(const SpriteModel& m, const RigDrive& in, RigPose& out);
 void bird_contacts(const Rig& r, std::vector<double>& phases);
 void spider_contacts(const Rig& r, std::vector<double>& phases);
+void build_plant(RigBuilder& b, uint64_t seed, View view, const Features& f);
+void drive_plant(const SpriteModel& m, const RigDrive& in, RigPose& out);
+void plant_contacts(const Rig& r, std::vector<double>& phases);
 void drive_humanoid(const SpriteModel& m, const RigDrive& in, RigPose& out);
 // Loop events: gait phases (turns) at which a foot touches down.
 void humanoid_contacts(const Rig& r, std::vector<double>& phases);

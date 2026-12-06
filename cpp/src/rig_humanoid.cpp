@@ -25,7 +25,6 @@ struct Genome {
     double foot_len, foot_h;
     double chest_r, waist_r, pelvis_r, thigh_r, knee_r, ankle_r;
     double upper_arm, forearm, hand, arm_r, wrist_r, hand_r;
-    double eye_side, eye_front;  // eye radius / head radius
     bool tail, ears, horns, spikes;
     int tail_n;
     double tail_len, tail_r, ear_len, horn_len, horn_tilt;
@@ -69,8 +68,12 @@ Genome make_genome(uint64_t seed) {
     g.hand = 0.045 * arm;
     g.wrist_r = g.arm_r * 0.62;
     g.hand_r = g.arm_r * 0.95;
-    g.eye_side = gp.range(0.26, 0.34);
-    g.eye_front = gp.range(0.20, 0.25);
+    // build: slim to stocky (body and limbs; the head keeps its size)
+    FeatureRng gb = root.fork(4);
+    const double bulk = gb.range(0.85, 1.35);
+    for (double* v : {&g.chest_r, &g.waist_r, &g.pelvis_r, &g.thigh_r, &g.knee_r, &g.ankle_r, &g.arm_r, &g.wrist_r,
+                      &g.hand_r})
+        *v *= bulk;
     const double pt = gf.uniform(), pe = gf.uniform(), ph = gf.uniform(), ps = gf.uniform();
     g.tail = pt < (g.variant == kImp ? 0.7 : 0.12);
     g.ears = pe < (g.variant == kImp ? 0.6 : (g.variant == kLanky ? 0.3 : (g.variant == kNormal ? 0.2 : 0.1)));
@@ -114,21 +117,13 @@ void build_humanoid(RigBuilder& b, uint64_t seed, View view, const Features& f) 
     r.belly.rb = front ? 0.62 * g.chest_r * 1.22 : 0.42 * g.chest_r;
     const double kc = 0.5 * std::min(g.waist_r, g.head_r);
     const int core = b.group(0, true, kc);
-    const double width = front ? 1.22 : 0.95;  // the torso is wider than deep
+    const double width = front ? 1.22 : 1.12;  // the torso is wider than deep
     b.ellipse(pelvis, core, 0.4, 0.075, g.pelvis_r * width, 0, 0, armour == Material::Accent ? Material::Body : Material::Body);
     b.cone(spine, core, 0.0, 1.0, g.waist_r * width, g.chest_r * width * 0.95, 0, armour);
     b.ellipse(chest, core, 0.55, g.torso * 0.32, g.chest_r * width, 0, 0, armour);
     b.cone(neck, core, 0.0, 0.8, g.head_r * 0.32, g.head_r * 0.30);
     b.ellipse(head, core, 1.0, g.head_r * 1.05, g.head_r, 0, 0, armour);
     if (!front) b.ellipse(head, core, 0.9, g.head_r * 0.55, g.head_r * 0.62, g.head_r * 0.42);  // the face
-
-    // eyes
-    if (front) {
-        b.eye(head, b.rig().bones[head].len + 0.06 * g.head_r, -0.36 * g.head_r, g.eye_front * g.head_r, 0);
-        b.eye(head, b.rig().bones[head].len + 0.06 * g.head_r, 0.36 * g.head_r, g.eye_front * g.head_r, 0);
-    } else {
-        b.eye(head, b.rig().bones[head].len + 0.08 * g.head_r, 0.42 * g.head_r, g.eye_side * g.head_r, 0);
-    }
 
     // legs
     const double thigh = g.leg * g.thigh_frac, shin = g.leg - thigh;

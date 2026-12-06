@@ -5,6 +5,7 @@
 
 #include "spritegen/anatomy.hpp"
 #include "spritegen/detmath.hpp"
+#include "spritegen/image.hpp"
 #include "spritegen/model.hpp"
 #include "spritegen/palette.hpp"
 #include "spritegen/raster_util.hpp"
@@ -26,6 +27,65 @@ uint32_t ramp_pick(const std::vector<uint32_t>& r, double s) {
     if (r.empty()) return 0xFF404040u;
     const int i = std::clamp(static_cast<int>(std::floor(s * (r.size() - 1) + 0.5)), 0, static_cast<int>(r.size()) - 1);
     return r[i];
+}
+
+// The original generator's colouring (SpriteGenerator::shade) for the cells
+// of one appendage: the noise tone of the cell, the chain's own silhouette
+// edges lit and shaded, a highlight where the palette changes a lot. The
+// side edges come last (the same step), so mirrored chains match.
+void classic_chain_colors(const SpriteModel& m, bool tip_accent, const std::vector<float>& along,
+                          std::vector<ChainCell>& cells) {
+    const ClassicInfo& ci = m.classic;
+    if (ci.scheme.empty() || ci.field1.empty() || ci.col_x.empty() || cells.empty()) return;
+    const int W = m.width, H = m.height;
+    int x0 = cells[0].x, x1 = x0, y0 = cells[0].y, y1 = y0;
+    for (const ChainCell& c : cells) {
+        x0 = std::min<int>(x0, c.x);
+        x1 = std::max<int>(x1, c.x);
+        y0 = std::min<int>(y0, c.y);
+        y1 = std::max<int>(y1, c.y);
+    }
+    const int gw = x1 - x0 + 1, gh = y1 - y0 + 1;
+    std::vector<uint8_t> occ(static_cast<std::size_t>(gw) * gh, 0);
+    for (const ChainCell& c : cells) occ[static_cast<std::size_t>(c.y - y0) * gw + (c.x - x0)] = 1;
+    const auto has = [&](int x, int y) {
+        return x >= x0 && y >= y0 && x <= x1 && y <= y1 && occ[static_cast<std::size_t>(y - y0) * gw + (x - x0)];
+    };
+    const int N = static_cast<int>(ci.scheme.size());
+    // the noise at a mirrored column (field1 has a one-sample border)
+    const auto f1 = [&](int cx, int y) {
+        return static_cast<double>(ci.field1_at(std::clamp(cx, -1, ci.max_col + 1), std::clamp(y, -1, H)));
+    };
+    // GDScript arrays accept negative indices (counted from the end)
+    const auto pick = [&](double v) -> const Color& {
+        int i = static_cast<int>(std::floor(v * (N - 1)));
+        if (i < 0) i += N;
+        return ci.scheme[std::clamp(i, 0, N - 1)];
+    };
+    const auto dist = [](const Color& p, const Color& q) {
+        return (std::fabs(static_cast<double>(p.r) - q.r) + std::fabs(static_cast<double>(p.g) - q.g)) +
+               std::fabs(static_cast<double>(p.b) - q.b);
+    };
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+        ChainCell& c = cells[i];
+        const int cx = ci.col_x[std::clamp<int>(c.x, 0, W - 1)], cy = std::clamp<int>(c.y, 0, H - 1);
+        const double v0 = f1(cx, cy);
+        const Color& p0 = pick(v0);
+        const bool contrast = dist(p0, pick(f1(cx, cy - 1))) + dist(p0, pick(f1(cx, cy + 1))) +
+                                  dist(p0, pick(f1(cx - 1, cy))) + dist(p0, pick(f1(cx + 1, cy))) >
+                              2.0;
+        double n = detmath::pow(std::fabs(v0), 1.5) * 3.0;
+        n = has(c.x, c.y + 1) ? n : (n - 0.45) * 0.8;
+        n = has(c.x, c.y - 1) ? n : (n + 0.45) * 1.2;
+        n = has(c.x + 1, c.y) ? n : (n + 0.2) * 1.1;
+        n = has(c.x - 1, c.y) ? n : (n + 0.2) * 1.1;
+        n = contrast ? (n + 0.3) * 1.5 : n;
+        const bool tip = tip_accent && along[i] > 0.8 && !ci.eye_scheme.empty();
+        if (!tip) n *= 0.85;  // a little darker: it is behind the body
+        const std::vector<Color>& pal = tip ? ci.eye_scheme : ci.scheme;
+        const int M = static_cast<int>(pal.size());
+        c.rgba = pack_rgba8(pal[std::clamp(static_cast<int>(std::floor(std::clamp(n, 0.0, 1.0) * (M - 1))), 0, M - 1)]);
+    }
 }
 
 }  // namespace
@@ -79,9 +139,14 @@ void rasterize_chain(const SpriteModel& m, const ChainDesc& c, const ChainPose& 
         return ramp_pick(R.body, s * 0.85);  // a little darker: it is behind the body
     };
 
-    const auto emit = [&](int x, int y, uint32_t rgba) {
+    // classic-coloured creatures: coloured from the cells afterwards
+    const bool classic = !m.smooth_shading;
+    thread_local std::vector<float> along_of;
+    along_of.clear();
+    const auto emit = [&](int x, int y, uint32_t rgba, double along) {
         const int xx = c.side > 0 ? W - 1 - x : x;
         out.push_back(ChainCell{static_cast<int16_t>(xx), static_cast<int16_t>(y), rgba});
+        if (classic) along_of.push_back(static_cast<float>(along));
     };
 
     double rmax = 0;
@@ -124,8 +189,9 @@ void rasterize_chain(const SpriteModel& m, const ChainDesc& c, const ChainPose& 
                 const double nd = std::min(1.0, bd / std::max(br, 1e-6));
                 const double nz = std::sqrt(std::max(0.0, 1 - nd * nd));
                 const double along = (bk + bt) / c.n;
-                emit(x, y, shade(bperp.u * nd, bperp.y * nd, nz, along));
+                emit(x, y, classic ? 0u : shade(bperp.u * nd, bperp.y * nd, nz, along), along);
             }
+        if (classic) classic_chain_colors(m, tip_accent, along_of, out);
         return;
     }
     // thin: a pixel-perfect polyline
@@ -138,8 +204,9 @@ void rasterize_chain(const SpriteModel& m, const ChainDesc& c, const ChainPose& 
     thin_polyline(pu, py, c.n + 1, W, line);
     for (std::size_t i = 0; i < line.size(); ++i) {
         const double along = line.size() > 1 ? static_cast<double>(i) / (line.size() - 1) : 0.0;
-        emit(line[i].first, line[i].second, shade(0, 0, 1, along));
+        emit(line[i].first, line[i].second, classic ? 0u : shade(0, 0, 1, along), along);
     }
+    if (classic) classic_chain_colors(m, tip_accent, along_of, out);
 }
 
 // --- placement -----------------------------------------------------------------

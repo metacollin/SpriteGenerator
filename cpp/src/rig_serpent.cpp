@@ -44,7 +44,6 @@ void build_serpent(RigBuilder& b, uint64_t seed, View view, const Features& f) {
     const double head_r = rmax * gp.range(1.05, 1.3);
     const double humps = gp.range(1.0, 1.8);
     const double hump_a = gp.range(0.025, 0.05);
-    const double eye = gp.range(0.28, 0.36);
     const bool top = view == View::Top;
     const int ng = n - 3;  // segments on the ground (side view)
     const double seg = length / n;
@@ -80,10 +79,6 @@ void build_serpent(RigBuilder& b, uint64_t seed, View view, const Features& f) {
         const int jg = b.group(0, false, 0.3 * head_r, 0.4 * head_r);
         b.cone(jaw, jg, 0.1, 1.0, head_r * 0.42, head_r * 0.32);
         b.interior(head, core, 0.35, 1.05, head_r * 0.35, head_r * 0.28, head_r * 0.30);
-        b.eye(head, head_len * 0.62, -0.38 * head_r, eye * head_r, 0);
-    } else {
-        b.eye(head, head_len * 0.62, -0.45 * head_r, 0.85 * eye * head_r, 0);
-        b.eye(head, head_len * 0.62, 0.45 * head_r, 0.85 * eye * head_r, 0);
     }
     const int tongue = b.bone(head, 0.0, head_r * 1.1, kTongue, 0, head_len * 0.95, top ? 0.0 : head_r * 0.15);
     const int tg = b.group(0, false, 0.2 * head_r, 0.1 * head_r);
@@ -141,7 +136,6 @@ void build_fish(RigBuilder& b, uint64_t seed, View view, const Features& f) {
     const double width = depth * (top ? 0.55 : 1.0);  // seen from above, fish are narrow
     const double head = variant == kAngler ? gp.range(0.20, 0.24) : gp.range(0.12, 0.16);
     const double fin = gp.range(0.16, 0.22);
-    const double eye = gp.range(0.18, 0.26);
     // root: the body centre, pointing forward (+u; top view: up)
     const double dir = top ? -0.25 : 0.0;
     const int body = b.bone(-1, dir, len * 0.25, kSpine, 0, 0.0, 0.0);
@@ -176,10 +170,6 @@ void build_fish(RigBuilder& b, uint64_t seed, View view, const Features& f) {
                 const int toothg = b.group(0, false, 0.2 * width * 0.1, 0.1 * width * 0.1);
                 b.cone(t, toothg, 0.0, 1.0, width * 0.07, width * 0.02, 0, Material::Keratin);
             }
-        b.eye(skull, head * 0.55, -0.42 * width, eye * width, 0);
-    } else {
-        b.eye(skull, head * 0.55, -0.48 * width, 0.7 * eye * width, 0);
-        b.eye(skull, head * 0.55, 0.48 * width, 0.7 * eye * width, 0);
     }
     // fins: dorsal (side view), pectorals (near / far; top view: both sides)
     if (!top) {

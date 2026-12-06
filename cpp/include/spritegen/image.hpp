@@ -31,6 +31,9 @@ struct Image {
     void set(int x, int y, uint32_t rgba32);
 };
 
+// A colour as 8-bit RGBA, rounded as Godot stores it (round(clamp(v) * 255)).
+uint32_t pack_rgba8(const Color& c);
+
 // Returns `src` scaled up by an integer factor (nearest neighbour).
 Image upscale(const Image& src, int factor);
 

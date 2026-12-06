@@ -163,7 +163,10 @@ void Animator::setup(const SpriteModel& model, const AnimSpec& spec) {
         c.frames = st == AnimStyle::None ? 1 : (spec.frames > 0 ? spec.frames : default_frames(st));
         c.fps = spec.fps;
         c.cycles = spec.cycles;
-        setup_clip(model, c, spec, canvas_for_clips({c}, spec, model.width, model.height));
+        // the style's canvas, as for every other creature (sheets mix them)
+        AnimSpec cs = spec;
+        cs.style = st;
+        setup_clip(model, c, spec, canvas_for(cs, model.width, model.height));
         return;
     }
     setup_style(model, spec);

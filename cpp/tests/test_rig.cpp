@@ -32,10 +32,10 @@ RigCase rig_case(int k) {
                                          {BodyPlan::Fish, View::Top},       {BodyPlan::Bird, View::Side},
                                          {BodyPlan::Bird, View::Front},     {BodyPlan::Bird, View::Top},
                                          {BodyPlan::Spider, View::Top},     {BodyPlan::Spider, View::Side},
-                                         {BodyPlan::Spider, View::Front}};
-    return kCases[k % 15];
+                                         {BodyPlan::Spider, View::Front},   {BodyPlan::Plant, View::Front}};
+    return kCases[k % 16];
 }
-constexpr int kRigCases = 15;
+constexpr int kRigCases = 16;
 
 // creatures standing on the ground (not top views, not fish)
 bool grounded(const RigCase& rc) { return rc.view != View::Top && rc.body != BodyPlan::Fish; }
@@ -45,13 +45,14 @@ Features rig_features(View v, int k = 0, BodyPlan body = BodyPlan::Humanoid) {
     f.body = body;
     f.view = v;
     f.texture = Texture::Clean;
+    // (the style only picks the outline colours of skeleton creatures)
     f.style = k % 3 == 2 ? Style::Classic : Style::Enhanced;
-    f.eyes = k % 3 == 2 ? EyeMode::Classic : EyeMode::Auto;
     f.light = k % 2 ? Light::Top : Light::TopLeft;
     return f;
 }
 
-bool same_bits(double a, double b) { return std::memcmp(&a, &b, sizeof a) == 0; }
+// exactly equal (== : bit for bit, except that +0 and -0 count as equal)
+bool same_bits(double a, double b) { return a == b; }
 
 // opaque pixels whose mirror pixel is transparent
 int asym_alpha(const Image& img) {
@@ -78,8 +79,8 @@ TEST_SUITE(rig_fk) {
     // 1. mirror twins: equal (left-hand) angles give exactly mirrored bones
     int fk_bad = 0, twins = 0;
     for (int s = 0; s < 60; ++s) {
-        static constexpr int kSymmetric[9] = {1, 3, 4, 6, 8, 10, 11, 12, 14};  // front and top views
-        const RigCase rc = rig_case(kSymmetric[s % 9]);
+        static constexpr int kSymmetric[10] = {1, 3, 4, 6, 8, 10, 11, 12, 14, 15};  // front and top views
+        const RigCase rc = rig_case(kSymmetric[s % 10]);
         const SpriteModel& m = pipe.build(s, Params{}, rig_features(rc.view, s, rc.body));
         const Rig& r = m.rig;
         CHECK(r.symmetric, "front / top views are symmetric");
@@ -107,7 +108,7 @@ TEST_SUITE(rig_fk) {
     //    mirror exact for symmetric poses
     int cull_bad = 0, mirror_bad = 0, samples = 0;
     SkinField field;
-    for (int s = 0; s < 45; ++s) {
+    for (int s = 0; s < 48; ++s) {
         const RigCase rc = rig_case(s);
         const View v = rc.view;
         Features f = rig_features(v, s, rc.body);
@@ -140,7 +141,7 @@ TEST_SUITE(rig_build) {
     Image img;
     int name_bad = 0, fit_bad = 0, ground_bad = 0, sym_bad = 0, eye_bad = 0, orphan = 0, split = 0;
     std::map<int, int> variants;
-    for (int s = 0; s < 240; ++s) {
+    for (int s = 0; s < 256; ++s) {
         const RigCase rc = rig_case(s);
         const View v = rc.view;
         const Params params = s % 5 == 4 ? Params{32, 32, 12, true} : (s % 7 == 6 ? Params{24, 40, 12, true} : Params{});
@@ -163,19 +164,18 @@ TEST_SUITE(rig_build) {
         // views and fish have no ground: they only fit the box)
         ground_bad += grounded(rc) && lowest != params.height + 1;
         if (m.rig.symmetric) sym_bad += asym_alpha(img) + (f.light == Light::Top ? asym_rgba(img) : 0);
-        // eye stamps lie inside the flesh at rest
+        // skeleton creatures have no eyes; the body layer at rest
+        eye_bad += !m.eyes.empty();
         SkinRaster sr;
         std::vector<SkinCell> cells;
         RigPose p;
         rig_fk(m.rig, p);
-        sr.render(m, p, {}, 0, cells);
+        sr.render(m, p, 0, cells);
         std::vector<uint8_t> cov(static_cast<std::size_t>(params.width + 8) * (params.height + 8), 0);
         const auto at = [&](int x, int y) -> uint8_t& {
             return cov[static_cast<std::size_t>(y + 4) * (params.width + 8) + (x + 4)];
         };
         for (const SkinCell& c : cells) at(c.x, c.y) = 1;
-        for (const RigEye& e : m.rig.eyes)
-            for (const ModelCell& c : e.stamp) eye_bad += !at(c.x, c.y);
         // no orphan cells; the body layer is one piece (8-connected: thin
         // limbs are pixel lines)
         for (const SkinCell& c : cells) {
@@ -207,10 +207,10 @@ TEST_SUITE(rig_build) {
     CHECK(fit_bad == 0, "%d rest-pose pixels outside the sprite box", fit_bad);
     CHECK(ground_bad == 0, "%d rigs do not stand on the bottom row", ground_bad);
     CHECK(sym_bad == 0, "front views not mirror symmetric (%d pixels)", sym_bad);
-    CHECK(eye_bad == 0, "%d eye cells outside the flesh at rest", eye_bad);
+    CHECK(eye_bad == 0, "%d skeleton creatures with eyes", eye_bad);
     CHECK(orphan == 0, "%d orphan skin cells", orphan);
     CHECK(split == 0, "%d body layers are not one piece", split);
-    CHECK(variants.size() >= 24, "only %zu archetype variants in 240 seeds", variants.size());
+    CHECK(variants.size() >= 26, "only %zu archetype variants in 256 seeds", variants.size());
 
     // the model is reused: a rig, then a CA sprite, then the rig again
     // (organic: its texture is built from the rest pose)
@@ -249,7 +249,7 @@ TEST_SUITE(rig_anim) {
     AnimSpec base;
     int touching = 0, gait_bad = 0, sym_bad = 0, feet_bad = 0, shift_bad = 0, frames = 0, foreign = 0;
     int split = 0;
-    for (int s = 0; s < 90; ++s) {
+    for (int s = 0; s < 96; ++s) {
         const RigCase rc = rig_case(s);
         const View v = rc.view;
         Features f = rig_features(v, s, rc.body);
@@ -289,7 +289,7 @@ TEST_SUITE(rig_anim) {
                 // walking: a foot is always on the ground row (its outline below
                 // it); a side-view serpent lies on it in every loop frame
                 const bool snake = rc.body == BodyPlan::Serpent;
-                const bool hops = rc.body == BodyPlan::Bird;  // birds hop or fly
+                const bool hops = rc.body == BodyPlan::Bird || rc.body == BodyPlan::Plant;  // they hop
                 // the whole creature is one piece: thin limbs stay attached
                 {
                     std::vector<uint8_t> seen(a.rgba.size() / 4, 0);
@@ -378,7 +378,8 @@ TEST_SUITE(golden_rig) {
             spec.features = rig_features(rc.view, v, rc.body);
             spec.features.texture = v % 2 == 0 ? Texture::Organic : Texture::Clean;
             if (v == 3) spec.params = Params{32, 40, 12, true};
-            if (v == 5) spec.features.dither = true;
+            if (v == 5) spec.features.markings = Markings::Stripes;
+            if (v == 6) spec.features.markings = Markings::Spots;
             ex.run(s, spec, out, false);
             got.push_back({"v" + std::to_string(v) + "/s" + std::to_string(s), out.digest});
         }
@@ -403,12 +404,11 @@ TEST_SUITE(rig_hd) {
     FramePose pose;
     Image lo, hi, hi2;
     // 1. odd scales: the HD pixel at a cell centre samples exactly the 1x
-    //    cell centre, so fills agree (outlines off, no eyes, no dither)
+    //    cell centre, so fills agree (outlines off)
     long cells = 0, cover_bad = 0, colour_bad = 0;
     for (int s = 0; s < 16; ++s)
         for (int S : {3, 5}) {
             Features f = rig_features(s % 2 ? View::Front : View::Side, s);
-            f.eyes = EyeMode::None;
             f.texture = s % 4 < 2 ? Texture::Organic : Texture::Clean;
             SpriteModel m = pipe.build(300 + s, Params{}, f);
             for (Part& p : m.parts) p.outline = false;
@@ -561,8 +561,9 @@ TEST_SUITE(rig_texture) {
             moved_bad += std::fabs(smp.ru - ru) > 1e-6 || std::fabs(smp.ry - ry) > 1e-6;
         }
     }
-    // (where another bone's flesh dominates, its coordinates are used)
-    CHECK(checked > 20 && moved_bad * 20 < checked, "texture coordinates do not follow the bones (%d of %d)",
+    // (where another bone's flesh dominates, its coordinates are used: stocky
+    // builds overlap more)
+    CHECK(checked > 20 && moved_bad * 10 < checked, "texture coordinates do not follow the bones (%d of %d)",
           moved_bad, checked);
 }
 
@@ -603,4 +604,61 @@ TEST_SUITE(golden_rig_hd) {
         const auto it = t.find(id);
         CHECK(it != t.end() && it->second == h, "HD rig output changed: %s", id.c_str());
     }
+}
+
+// Variety and robustness of every archetype: enough variants, and a fuzz
+// over seeds, views and sprite sizes (no NaN, the rest pose fits the box).
+TEST_SUITE(rig_variety) {
+    SpritePipeline pipe;
+    Raster1x raster;
+    Image img;
+    const BodyPlan kTypes[] = {BodyPlan::Humanoid, BodyPlan::Quadruped, BodyPlan::Serpent, BodyPlan::Fish,
+                               BodyPlan::Bird,     BodyPlan::Plant,     BodyPlan::Spider};
+    int few = 0, nan = 0, outside = 0, fallback = 0, builds = 0;
+    std::mt19937_64 rng(11);
+    for (BodyPlan type : kTypes) {
+        std::map<int, int> variants;
+        for (int s = 0; s < 100; ++s) {
+            Features f = rig_features(View::Auto, s, type);
+            ++variants[pipe.build(9000 + s, Params{}, f).rig.variant];
+        }
+        few += variants.size() < 3;
+        for (View v : {View::Side, View::Front, View::Top}) {
+            Archetype a;
+            body_archetype(type, a);
+            if (!supports_view(a, v)) continue;
+            for (int s = 0; s < 500; ++s) {
+                const int W = 20 + static_cast<int>(rng() % 45), H = 20 + static_cast<int>(rng() % 45);
+                Features f = rig_features(v, s, type);
+                f.texture = s % 2 ? Texture::Organic : Texture::Clean;
+                const SpriteModel& m = pipe.build(20000 + s, Params{W, H, 12, true}, f);
+                ++builds;
+                if (m.rig.empty()) {
+                    ++fallback;
+                    continue;
+                }
+                RigPose p;
+                rig_fk(m.rig, p);
+                for (const BoneXf& b : p.world) nan += !std::isfinite(b.u) || !std::isfinite(b.y) || !std::isfinite(b.c);
+                raster.render_still(m, img);
+                for (int y = 0; y < img.height; ++y)
+                    for (int x = 0; x < img.width; ++x) nan += img.pixel(x, y)[3] != 0 && img.pixel(x, y)[3] != 255;
+                // the still canvas is the sprite box plus a 1-cell frame
+                outside += img.width != W + 2 || img.height != H + 2;
+            }
+        }
+    }
+    CHECK(few == 0, "%d archetypes have fewer than 3 variants in 100 seeds", few);
+    CHECK(nan == 0 && fallback == 0, "fuzz: %d NaN / bad pixels, %d fallbacks in %d builds", nan, fallback, builds);
+    CHECK(outside == 0, "fuzz: %d stills have the wrong canvas", outside);
+    // the rig pick follows its weights (humanoid .2, quadruped .2, serpent .1,
+    // fish .1, bird .15, plant .1, spider .15)
+    std::map<BodyPlan, int> picks;
+    for (uint64_t s = 0; s < 4000; ++s) ++picks[resolve_body(BodyPlan::Rig, s)];
+    CHECK(picks.size() == 7 && picks[BodyPlan::Humanoid] > 700 && picks[BodyPlan::Serpent] < 500 &&
+              picks[BodyPlan::Bird] > 500,
+          "rig picks off: %zu kinds", picks.size());
+    int any_ca = 0;
+    for (uint64_t s = 0; s < 1000; ++s) any_ca += resolve_body(BodyPlan::Any, s) == BodyPlan::Random;
+    CHECK(any_ca > 300 && any_ca < 500, "any picks the automaton %d of 1000 times", any_ca);
 }

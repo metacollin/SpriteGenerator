@@ -1,10 +1,20 @@
 #include "spritegen/image.hpp"
 
+#include <algorithm>
+
 #include <cstring>
 
 #include "spritegen/rng.hpp"
 
 namespace spritegen {
+
+uint32_t pack_rgba8(const Color& c) {
+    const auto to8 = [](float v) {
+        const double x = std::clamp(static_cast<double>(v), 0.0, 1.0);
+        return static_cast<uint32_t>(x * 255.0 + 0.5);
+    };
+    return to8(c.r) | (to8(c.g) << 8) | (to8(c.b) << 16) | (to8(c.a) << 24);
+}
 
 uint32_t Image::get(int x, int y) const {
     uint32_t v;

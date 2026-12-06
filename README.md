@@ -64,15 +64,18 @@ upscaling, animation frames/amplitude and thread count (`-j`).
   JCGT 2021), which keeps corners sharp while smoothing diagonals. All of them
   only reuse the sprite's own colours.
 
-#### Enhanced look
+#### Remaster and the enhanced style
 
 ```sh
-./build/spritegen -n 64 --sheet 8 -x 3 --style enhanced     # remastered colours, same creatures
-./build/spritegen -s 7 --preset remaster                    # enhanced + MMPX 4x + animation (GIF)
+./build/spritegen -s 7 --preset remaster                    # original colours, selective outline, idle, MMPX 4x (GIF)
+./build/spritegen -n 64 --sheet 8 -x 3 --style enhanced     # optional: relit with rounded volumes
 ```
 
-`--style enhanced` keeps each sprite's shape, names and overall hues. It
-redraws the colours:
+`--preset remaster` keeps the original colouring and adds coloured outlines,
+the idle animation and a smooth 4x magnification.
+
+`--style enhanced` is an optional alternative look; no preset uses it. It
+keeps each sprite's shape, names and overall hues and redraws the colours:
 
 * **Lighting:** every part gets a rounded volume from its distance field and is
   lit from the top left (`--light top` for symmetric light). The classic noise
@@ -89,14 +92,15 @@ redraws the colours:
 #### Eyes and idle animation
 
 ```sh
+./build/spritegen -s 107 --preset remaster      # idle animation, original eye holes
 ./build/spritegen -s 107 --style enhanced --eyes auto --anim idle --format gif -x 4 --filter mmpx
-./build/spritegen -s 107 --preset remaster      # the same, in one option
 ```
 
-* **`--eyes auto`:** small, compact holes high up on a body become real eyes
-  (sclera, iris, pupil, glint), and wide holes low on the centre line become
-  mouths. Sprites without such holes get eye sockets carved into the head.
-  `--eyes none` removes the original darkened eye centres.
+* **`--eyes auto`** (optional, for automaton creatures): small, compact
+  holes high up on a body become real eyes (sclera, iris, pupil, glint), and
+  wide holes low on the centre line become mouths. Sprites without such holes
+  get eye sockets carved into the head. `--eyes none` removes the original
+  darkened eye centres.
 * **`--anim idle`:** the main body breathes (squash and stretch about its
   feet), the other parts float, and the eyes blink and glance around. Use
   `--no-blink` or `--no-glance` to turn those off.
@@ -104,7 +108,7 @@ redraws the colours:
 #### Body plans
 
 ```sh
-./build/spritegen -n 32 --sheet 8 -x 2 --style enhanced --eyes auto --body random
+./build/spritegen -n 32 --sheet 8 -x 2 --body random
 ./build/spritegen -s 301 --body jelly --preset remaster --anim wiggle
 ```
 
@@ -135,8 +139,10 @@ travelling wave, and `--anim auto` picks the motion that suits the body plan.
 | blob | sometimes antennae |
 
 Chains are attached inside the body and drawn behind it, so the outline hides
-the joints. They are rasterized from their pose every frame: shaded tapered
-capsules, or pixel-perfect lines when thin.
+the joints. They are rasterized from their pose every frame: tapered
+capsules, or pixel-perfect lines when thin. They are coloured like the body:
+the original's noise and lit or shaded edges (with `--style enhanced`,
+shaded as cylinders).
 
 * **`--anim walk`:** front-view legs plant their feet with two-bone inverse
   kinematics while the body bobs and shifts its weight. Insects walk in an
@@ -175,20 +181,34 @@ magnifying its pixels:
 #### Skeleton creatures
 
 ```sh
-./build/spritegen -n 16 --sheet 8 -x 3 --body humanoid --style enhanced --eyes auto
+./build/spritegen -n 16 --sheet 8 -x 3 --body humanoid
 ./build/spritegen -s 5 --body humanoid --view front --clips all --format png,strip,gif -x 3
+./build/spritegen -n 64 --sheet 8 -x 2 --body rig            # a mix of all seven kinds
+./build/spritegen -n 8 --preset game                          # all game clips, sheet + JSON + GIFs
 ```
 
-`--body humanoid|quadruped|serpent|fish|bird|spider` builds a creature from
-a random skeleton instead of the cellular automaton. The seed still gives the name, palette and
-hues of the original sprite.
+`--body humanoid|quadruped|serpent|fish|bird|plant|spider` builds a creature
+from a random skeleton instead of the cellular automaton. `--body rig` picks
+one of the seven per seed, and `--body any` also mixes in the automaton's body
+plans. The seed still gives the name and both palettes of the original sprite.
+
+* **Colouring.** The skin is coloured exactly the way the original colours
+  its cells:
+  * fractal noise picks the palette entry;
+  * top edges are lit and bottom edges shaded;
+  * colour boundaries get a highlight.
+
+  Each body part (limb, tail, ear, fin) shifts along the palette or takes
+  the second palette, and the seams between parts are lit and shaded like
+  the original's separate blobs. The far side of a side view is darker.
+  There is no smooth 3D lighting, and skeleton creatures have no eyes.
 
 * **Body.** Bones carry smooth flesh: round cones and ellipses blended into
   one surface. Limbs blend only into the torso, never into each other, so
   arms and legs stay separate.
 * **Variety.** Proportions vary within each archetype's variants:
-  * humanoids: brute, imp, lanky, chibi, knight, with tails, pointed ears,
-    horns and spikes;
+  * humanoids: brute, imp, lanky, chibi, knight, slim to stocky, with tails,
+    pointed ears, horns and spikes;
   * quadrupeds: hound, bear, cat, bull, lizard, dragon, with snouts and
     jaws, ears, horns, spikes and tails;
   * serpents: viper, cobra (with a hood), python, sea serpent (with fins),
@@ -198,7 +218,9 @@ hues of the original sprite.
   * birds: songbird, crow, raptor, heron, owl, with a keratin beak, thin legs
     and toes, three-bone wings and a tail fan;
   * spiders: wolf, tarantula, long-legged, with eight three-segment legs
-    (pixel lines unless thick), fangs and hourglass markings.
+    (pixel lines unless thick), fangs and hourglass markings;
+  * plants: flytrap (with snapping jaws and teeth), bulb, tulip, sunflower,
+    in a pot or walking on root legs, with leaf pairs on the stalk.
 * **Views.**
   * `--view side` (the default) draws the far limbs darker, behind the body.
   * `--view front` mirrors the creature exactly. A quadruped seen from the
@@ -207,7 +229,7 @@ hues of the original sprite.
     serpents and fish from above, birds in flight, and spiders (their
     default view).
   * Serpents lie on the ground with the head raised in an S. Fish float in
-    the middle of the frame.
+    the middle of the frame. Plants are seen from the front only.
 * **Motion.** The clips are real skeletal animation:
   * Feet stay planted with inverse kinematics while the body bobs. The hind
     legs of quadrupeds keep their hocks bent.
@@ -221,26 +243,30 @@ hues of the original sprite.
     quadruped bites, rears up, or pounces (top view). A serpent coils and
     strikes. A fish bites, and a puffer inflates. A bird pecks or spreads its
     wings. A spider raises its front legs and strikes with its fangs.
-* **Texture.** `--texture organic` (the default) gives a lumpy silhouette
-  and an automaton pattern in the flesh. Both are anchored to the bones, so
-  they move with the body instead of swimming. `--texture clean` gives
-  smooth shapes.
-* **Markings and shading.** With the enhanced style, the markings (belly,
-  spots, stripes, `--dither`) are drawn in the same body-fixed space.
-  Shading is analytic: each primitive has a 3D normal.
-* **HD.** `--filter hd` evaluates the same flesh per output pixel: round,
-  textured silhouettes, sub-pixel motion and anti-aliasing (`--aa`).
+* **Texture.** The colour noise is anchored to the bones, so it moves with
+  the body instead of swimming. `--texture organic` (the default) also makes
+  the silhouette lumpy; `--texture clean` keeps it smooth.
+* **Markings.** A belly patch, spots or stripes in the second palette
+  (`--markings`), drawn in the same body-fixed space.
+* **HD.** `--filter hd` evaluates the same flesh per output pixel: round
+  silhouettes and outlines, sub-pixel motion and anti-aliasing (`--aa`), with
+  the colours of the 1x cells. The lit and shaded edges sit on cells that
+  move with the creature.
 * **Size.** Creatures need at least 20x20 cells; smaller sprites fall back to
   a cellular-automaton creature.
 
 #### Game clips
 
 ```sh
+./build/spritegen -n 8 --preset game                          # skeleton creatures, all clips
 ./build/spritegen -n 8 --preset creature --clips all --format png,strip,gif
-./build/spritegen -s 77 --style enhanced --eyes auto --clips idle:12@6,attack,hurt --format strip,apng
+./build/spritegen -s 77 --clips idle:12@6,attack,hurt --format strip,apng
 ```
 
-`--clips` renders a set of game animation clips instead of one animation:
+`--clips` renders a set of game animation clips instead of one animation.
+`--preset game` gives skeleton creatures with all six clips (sheet,
+Aseprite JSON and a GIF per clip); `--preset game-hd` renders them with
+`--filter hd -x 4` and adds APNGs.
 
 | clip | default | plays | moves |
 | --- | --- | --- | --- |
@@ -248,7 +274,7 @@ hues of the original sprite.
 | walk | 8 at 10 | loops | walking legs, flapping wings, a jelly wave, or a hop |
 | run | 6 at 12 | loops | the walk, faster and larger |
 | attack | 6 at 12 | once | wind-up, a fast lunge, recovery |
-| hurt | 4 at 10 | once | knocked back with a white then tinted flash, eyes shut |
+| hurt | 4 at 10 | once | knocked back with a white then tinted flash (eyes, if any, shut) |
 | jump | 8 at 12 | once | crouch, launch, apex, landing squash |
 
 `all` is all six. Each clip can set its own length and speed as
@@ -312,3 +338,8 @@ cmake -S . -B build && ctest --test-dir build   # now also runs godot_sprites / 
   branches.
 * **Neighbor test**: `group_is_touching_group` was an O(n·m) pairwise scan.
   The port replaces it with a neighbor bitmap.
+* **Skeleton creatures**: the flesh field skips every primitive and body part
+  that provably cannot change the result at a point (exact lower bounds), so
+  a sample evaluates fewer than two primitives on average. `--preset game`
+  (six clips, 48 frames) takes about 13 ms per creature on one thread, and
+  `--preset game-hd` about 240 ms.

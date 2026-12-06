@@ -1,6 +1,7 @@
 #include "spritegen/hd.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 
@@ -233,7 +234,6 @@ void RasterHD::render_skin(const SpriteModel& m, const FramePose& pose, const Ca
     const Rig& r = m.rig;
     const int S = std::max(1, spec_.scale);
     const double xc = (m.width - 1) * 0.5;
-    const double ow = spec_.outline;
     const int layer = part.z;
     RigPose rest;
     const RigPose* rp = &pose.rig;
@@ -241,12 +241,16 @@ void RasterHD::render_skin(const SpriteModel& m, const FramePose& pose, const Ca
         rig_fk(r, rest);
         rp = &rest;
     }
-    SkinField field;
-    field.pose(r, *rp, layer);
-    if (field.empty()) return;
+    // the 1x silhouette of the layer: its edges are lit and shaded as in the
+    // original colouring, at every scale. Its cells are fixed to the
+    // creature's own frame, so sub-pixel moves shift the whole picture.
+    SkinRaster sr;
+    if (!sr.cover(m, *rp, layer, true)) return;
+    sr.sample_cells(m, *rp, true);
+    const SkinField& field = sr.field();
     double u0, y0, u1, y1;
     if (!field.bounds(u0, y0, u1, y1)) return;
-    const double grow = ow_max + field.max_k() * 0.25 + 1.0;
+    const double grow = ow_max + field.max_k() * 0.25 + field.max_disp() + 1.0;
     double ou0 = 1e30, oy0 = 1e30, ou1 = -1e30, oy1 = -1e30;
     for (int k = 0; k < 4; ++k) {
         double ou, oy;
@@ -260,33 +264,26 @@ void RasterHD::render_skin(const SpriteModel& m, const FramePose& pose, const Ca
     const int X1 = std::min(out.width - 1, static_cast<int>(std::ceil((ou1 + xc + cv.ox + 0.5) * S)));
     const int Y0 = std::max(0, static_cast<int>(std::floor((oy0 + cv.oy + 0.5) * S)));
     const int Y1 = std::min(out.height - 1, static_cast<int>(std::ceil((oy1 + cv.oy + 0.5) * S)));
-    // light direction for the outline colours
-    const double lx = m.light == Light::Top ? 0.0 : -0.7071, ly = m.light == Light::Top ? -1.0 : -0.7071;
-    // eyes move with the head (continuously: HD shows sub-cell motion)
-    struct EyeAt {
-        const EyeDesc* d;
-        EyeState st;
-        double dx, dy;
-        double cu, cy, rad;
+    // outline colours as in the 1x renderer: an outline cell is lit if every
+    // covered neighbour sees it in a lit direction (k: down, right, up, left)
+    const uint32_t dirs = m.outline_lit_dirs;
+    const auto lit_cell = [&](int x, int y) {
+        const bool nb[4] = {sr.covered(x, y - 1), sr.covered(x - 1, y), sr.covered(x, y + 1), sr.covered(x + 1, y)};
+        bool lit = false, shadow = false;
+        for (int k = 0; k < 4; ++k)
+            if (nb[k]) ((dirs >> k) & 1 ? lit : shadow) = true;
+        return lit && !shadow;
     };
-    std::vector<EyeAt> eyes;
-    for (const RigEye& e : r.eyes) {
-        if (e.layer != layer || e.eye < 0 || e.eye >= static_cast<int>(m.eyes.size())) continue;
-        const BoneXf& b = rp->world[e.bone];
-        const double lv = r.bones[e.bone].side > 0 ? -e.lv : e.lv;
-        double ou, oy;
-        rig_to_output(r, *rp, b.u + e.lu * b.c - lv * b.s, b.y + e.lu * b.s + lv * b.c, ou, oy);
-        EyeAt a;
-        a.d = &m.eyes[e.eye];
-        a.st = e.eye < static_cast<int>(pose.eyes.size()) ? pose.eyes[e.eye] : EyeState{};
-        a.dx = ou - e.rest_u;
-        a.dy = oy - e.rest_y;
-        a.cu = e.rest_u;
-        a.cy = e.rest_y;
-        a.rad = e.radius;
-        eyes.push_back(a);
-    }
     const auto& lines = field.lines();
+    // their boxes, grown by the reach that matters (radius 1/2 + outline):
+    // a pixel outside a box is too far from that line to be drawn by it
+    std::vector<std::array<double, 4>> lbox(lines.size());
+    for (std::size_t li = 0; li < lines.size(); ++li) {
+        const SkinField::Line& l = lines[li];
+        const double g = 0.5 + ow_max + 1e-9;
+        lbox[li] = {std::min(l.u[0], l.u[1]) - g, std::min(l.y[0], l.y[1]) - g, std::max(l.u[0], l.u[1]) + g,
+                    std::max(l.y[0], l.y[1]) + g};
+    }
     SkinSample smp;
     for (int Y = Y0; Y <= Y1; ++Y)
         for (int X = X0; X <= X1; ++X) {
@@ -297,6 +294,8 @@ void RasterHD::render_skin(const SpriteModel& m, const FramePose& pose, const Ca
             // thin limbs: cones of radius 1/2
             int line = -1;
             for (std::size_t li = 0; li < lines.size(); ++li) {
+                const std::array<double, 4>& bx = lbox[li];
+                if (su < bx[0] || sy < bx[1] || su > bx[2] || sy > bx[3]) continue;
                 const SkinField::Line& l = lines[li];
                 const double vu = l.u[1] - l.u[0], vy = l.y[1] - l.y[0];
                 const double len2 = vu * vu + vy * vy;
@@ -310,34 +309,37 @@ void RasterHD::render_skin(const SpriteModel& m, const FramePose& pose, const Ca
                 }
             }
             if (d >= ow_max) continue;
+            // the cell of this pixel (symmetric rounding)
+            const int cx = round_u(su, m.width), cy = round_y(sy);
             if (d < 0) {
-                uint32_t col;
-                if (line >= 0) {
-                    SkinSample ls;
-                    ls.mat = lines[line].mat;
-                    ls.nx = ls.ny = 0;
-                    ls.nz = 0.55;
-                    col = skin_color(m, ls, layer);
-                } else {
-                    field.sample(su, sy, smp);
-                    col = skin_color(m, smp, layer);
-                }
-                for (const EyeAt& e : eyes) {
-                    const double ru = pu - e.dx, ry = py - e.dy;  // rest position
-                    if ((ru - e.cu) * (ru - e.cu) + (ry - e.cy) * (ry - e.cy) > e.rad * e.rad) continue;
-                    const uint32_t ec = eye_color_at(*e.d, m.width, ru + xc, ry, e.st);
-                    if (ec) col = ec;
-                }
-                put_fill(X, Y, col);
-            } else {
-                if (!part.outline) continue;
                 field.sample(su, sy, smp);
-                const double n2 = std::sqrt(smp.nx * smp.nx + smp.ny * smp.ny);
-                const bool lit = line < 0 && n2 > 0 && (smp.nx * lx + smp.ny * ly) / n2 > 0.3;
+                if (line >= 0) {
+                    smp.mat = lines[line].mat;
+                    smp.interior = false;
+                }
+                put_fill(X, Y, skin_color(m, smp, layer, sr.edges(cx, cy)));
+            } else if (part.outline) {
+                // the 1x outline cell this pixel belongs to: its own cell, or
+                // (inside a covered cell) the uncovered neighbour it leans to
+                int ox = cx, oy = cy;
+                if (sr.covered(cx, cy)) {
+                    // (mirror symmetric: no side is preferred on the centre line)
+                    const double dx = su + xc - cx, dy = sy - cy;
+                    const int ix = (dx > 0) - (dx < 0), iy = (dy > 0) - (dy < 0);
+                    const bool vert = std::fabs(dy) >= std::fabs(dx);
+                    const int cand[2][2] = {{vert ? cx : cx + ix, vert ? cy + iy : cy},
+                                            {vert ? cx + ix : cx, vert ? cy : cy + iy}};
+                    for (const auto& c : cand)
+                        if ((c[0] != cx || c[1] != cy) && !sr.covered(c[0], c[1])) {
+                            ox = c[0];
+                            oy = c[1];
+                            break;
+                        }
+                }
+                const bool lit = !sr.covered(ox, oy) && lit_cell(ox, oy);
                 put_outline(X, Y, lit ? part.outline_lit : part.outline_shadow, d);
             }
         }
-    (void)ow;
 }
 
 void RasterHD::render(const SpriteModel& m, const FramePose& pose, const Canvas& cv, Image& out) const {
@@ -432,6 +434,49 @@ void RasterHD::render(const SpriteModel& m, const FramePose& pose, const Canvas&
             const int Y0 = std::max(0, static_cast<int>(std::floor((y0 - grow + cv.oy + 0.5) * S)));
             const int Y1 = std::min(out.height - 1, static_cast<int>(std::ceil((y1 + grow + cv.oy + 0.5) * S)));
             const std::vector<uint32_t>& body = m.ramps.body;
+            // classic-coloured creatures: the colours of the 1x cells (the
+            // nearest one where the smooth outline reaches past them)
+            std::vector<ChainCell> cells;
+            std::vector<uint32_t> grid;
+            int gx0 = 0, gy0 = 0, gw = 0, gh = 0;
+            if (!m.smooth_shading) {
+                rasterize_chain(m, c, cp, cells);
+                if (!cells.empty()) {
+                    int gx1 = cells[0].x, gy1 = cells[0].y;
+                    gx0 = gx1;
+                    gy0 = gy1;
+                    for (const ChainCell& cc : cells) {
+                        gx0 = std::min<int>(gx0, cc.x);
+                        gx1 = std::max<int>(gx1, cc.x);
+                        gy0 = std::min<int>(gy0, cc.y);
+                        gy1 = std::max<int>(gy1, cc.y);
+                    }
+                    gw = gx1 - gx0 + 1;
+                    gh = gy1 - gy0 + 1;
+                    grid.assign(static_cast<std::size_t>(gw) * gh, 0u);
+                    for (const ChainCell& cc : cells)
+                        grid[static_cast<std::size_t>(cc.y - gy0) * gw + (cc.x - gx0)] = cc.rgba;
+                }
+            }
+            const auto cell_col = [&](double u, double y) -> uint32_t {
+                const int x0 = round_u(u, m.width), y0c = round_y(y);
+                uint32_t best_col = 0;
+                double best_d = 1e30;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const int x = x0 + dx, yy = y0c + dy;
+                        if (x < gx0 || yy < gy0 || x >= gx0 + gw || yy >= gy0 + gh) continue;
+                        const uint32_t col = grid[static_cast<std::size_t>(yy - gy0) * gw + (x - gx0)];
+                        if (!col) continue;
+                        const double du = x - xc - u, dv = yy - y;
+                        const double d2 = du * du + dv * dv;
+                        if (d2 < best_d) {
+                            best_d = d2;
+                            best_col = col;
+                        }
+                    }
+                return best_col;
+            };
             for (int Y = Y0; Y <= Y1; ++Y)
                 for (int X = X0; X <= X1; ++X) {
                     const double u = (X + 0.5) / S - 0.5 - cv.ox - xc, y = (Y + 0.5) / S - 0.5 - cv.oy;
@@ -455,7 +500,10 @@ void RasterHD::render(const SpriteModel& m, const FramePose& pose, const Canvas&
                     }
                     if (best >= ow_max) continue;
                     uint32_t col;
-                    if (best < 0) {
+                    if (best < 0 && !m.smooth_shading) {
+                        col = cell_col(u, y);
+                        if (!col) continue;
+                    } else if (best < 0) {
                         const double nz = std::sqrt(std::max(0.0, 1 - nd * nd));
                         const double ndl = pu * nd * lx * 0.8 + py * nd * ly * 0.8 + nz * 0.6;
                         const double sv = std::clamp(0.08 + 0.72 * std::max(0.0, (ndl + 0.3) / 1.3), 0.0, 1.0);

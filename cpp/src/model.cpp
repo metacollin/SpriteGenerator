@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "spritegen/image.hpp"
+
 namespace spritegen {
 
 void Part::reset() {
@@ -107,6 +109,14 @@ void SpriteModel::palette(std::vector<uint32_t>& out) const {
     for (const EyeDesc& e : eyes)
         for (uint32_t c : {e.sclera, e.sclera_shadow, e.iris, e.iris_dark, e.pupil, e.glint, e.lid, e.lash})
             out.push_back(c);
+    // skeleton creatures: the two classic palettes their skin is coloured with
+    out.insert(out.end(), rig.tex.palette.begin(), rig.tex.palette.end());
+    out.insert(out.end(), rig.tex.accent.begin(), rig.tex.accent.end());
+    // appendages of classic-coloured creatures: the same two palettes
+    if (!chains.empty() && !smooth_shading) {
+        for (const Color& c : classic.scheme) out.push_back(pack_rgba8(c));
+        for (const Color& c : classic.eye_scheme) out.push_back(pack_rgba8(c));
+    }
     std::sort(out.begin(), out.end());
     out.erase(std::unique(out.begin(), out.end()), out.end());
 }

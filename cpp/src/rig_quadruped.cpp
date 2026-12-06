@@ -26,7 +26,6 @@ struct Genome {
     int tail_n;
     bool ears, horns, spikes;
     double ear_len, horn_len;
-    double eye;  // eye radius / head radius
 };
 
 Genome make_genome(uint64_t seed) {
@@ -62,7 +61,6 @@ Genome make_genome(uint64_t seed) {
     g.tail = gp.range(R.tail0, R.tail1);
     g.tail_r = g.rb * gp.range(0.18, 0.28) * (g.variant == kLizard || g.variant == kDragon ? 1.6 : 1.0);
     g.tail_up = g.variant == kCat ? gp.range(0.05, 0.12) : (g.variant == kHound ? gp.range(0.02, 0.10) : gp.range(-0.06, 0.0));
-    g.eye = gp.range(0.24, 0.32);
     g.tail_n = g.variant == kBear ? 2 : 3 + gf.below(3);
     const double pe = gf.uniform(), ph = gf.uniform(), ps = gf.uniform();
     g.ears = g.variant == kCat || g.variant == kHound ? pe < 0.9 : (g.variant == kBear ? pe < 0.95 : pe < 0.2);
@@ -108,7 +106,6 @@ void build_quadruped(RigBuilder& b, uint64_t seed, View view, const Features& f)
         b.cone(jaw, jg, 0.15, 0.95, g.snout_r * 0.6, g.snout_r * 0.45);
         b.interior(head, core, 1.0, 1.0 + g.snout / std::max(1e-6, g.head_r * 0.5) * 0.7, g.snout_r * 0.55,
                    g.snout_r * 0.4, g.snout_r * 0.35);
-        b.eye(head, g.head_r * 0.55, -0.30 * g.head_r, g.eye * g.head_r, 0);  // above the snout line
         // belly: under the middle of the body
         r.belly.bone = s2;
         r.belly.t = 0.4;
@@ -196,8 +193,6 @@ void build_quadruped(RigBuilder& b, uint64_t seed, View view, const Features& f)
         b.cone(neck, core, 0.0, 1.0, g.neck_r * 1.2, g.neck_r * 1.1);
         b.ellipse(head, core, 1.0, hr * 1.0, hr * 1.05);
         b.ellipse(head, core, 0.62, g.snout_r * 1.05, g.snout_r * 1.25, 0, 0, Material::Belly);  // the muzzle
-        b.eye(head, hr * 0.55 + 0.20 * hr, -0.42 * hr, 0.85 * g.eye * hr, 0);
-        b.eye(head, hr * 0.55 + 0.20 * hr, 0.42 * hr, 0.85 * g.eye * hr, 0);
         r.belly.bone = body;
         r.belly.t = 0.3;
         r.belly.off = 0.0;
@@ -260,8 +255,6 @@ void build_quadruped(RigBuilder& b, uint64_t seed, View view, const Features& f)
     b.cone(neck, core, 0.0, 1.0, g.neck_r * 0.9, g.neck_r * 0.8);
     b.ellipse(head, core, 1.0, g.head_r * 1.05, g.head_r * 0.95);
     b.cone(snout, core, 0.1, 1.0, g.snout_r * 0.9, g.snout_r * 0.65);
-    b.eye(head, g.head_r * 0.5 + 0.15 * g.head_r, -0.55 * g.head_r, 0.8 * g.eye * g.head_r, 0);
-    b.eye(head, g.head_r * 0.5 + 0.15 * g.head_r, 0.55 * g.head_r, 0.8 * g.eye * g.head_r, 0);
     {
         const int grp = b.group(0, false, 0.4 * g.tail_r, 0.6 * g.rhip);
         int parent = hips;

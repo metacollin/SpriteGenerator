@@ -61,10 +61,12 @@ classic_cases=(
     "-s 2024 -n 40 -j 1"
 )
 
+# (the remaster / creature / hd presets of 83f33af, spelled out: the presets
+# themselves no longer use the enhanced style and eyes)
 feature_cases=(
-    "--preset remaster -s 11 -n 4"
-    "--preset creature -s 21 -n 6 --format png,strip,gif,apng"
-    "--preset hd -s 31 -n 2 -x 4"
+    "--style enhanced --outline-style selective --eyes auto --anim idle --filter mmpx -x 4 --format gif -s 11 -n 4"
+    "--style enhanced --outline-style selective --eyes auto --body random --appendages auto --anim auto --filter mmpx -x 4 --format png,strip,gif,apng -s 21 -n 6"
+    "--style enhanced --outline-style selective --eyes auto --anim idle --filter hd -x 4 --format apng -s 31 -n 2"
     "--style enhanced --eyes auto --anim idle --format strip -s 41 -n 6"
     "--body random --appendages auto --anim auto --format gif -s 51 -n 8"
     "--filter hd -x 4 --body insect --appendages auto --anim walk --format apng -s 61 -n 2"
@@ -96,7 +98,7 @@ for i in "${!cases[@]}"; do
         printf 'same  %-40s (%d files)\n' "$args" "$n"
     else
         printf 'DIFF  %s\n' "$args"
-        diff -r -q "$out/old$i" "$out/new$i" | head -5
+        diff -r -q "$out/old$i" "$out/new$i" | head -5 || true  # (pipefail: diff exits 1)
         fail=1
     fi
 done

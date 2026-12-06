@@ -22,17 +22,13 @@ inline double smin(double a, double b, double k) {
     return std::min(a, b) - 0.25 * k * h * h;
 }
 
-// Smooth minimum carrying the attributes (normal blended by the weight,
-// material of the nearer operand).
+// Smooth minimum carrying the attributes of the nearer operand.
 inline void smin_attr(SkinSample& acc, const SkinSample& b, double k) {
     const double h = std::max(k - std::fabs(acc.d - b.d), 0.0) / k;
-    const double w = std::clamp(0.5 + 0.5 * (b.d - acc.d) / k, 0.0, 1.0);  // weight of acc
-    acc.nx = w * acc.nx + (1 - w) * b.nx;
-    acc.ny = w * acc.ny + (1 - w) * b.ny;
-    acc.nz = w * acc.nz + (1 - w) * b.nz;
     if (b.d < acc.d) {
         acc.mat = b.mat;
         acc.core = b.core;
+        acc.group = b.group;
         acc.ru = b.ru;
         acc.ry = b.ry;
     }
@@ -93,8 +89,16 @@ double SkinTexture::noise(double u, double y) const {
     return (value_noise(lattice[0], x, yy) + 0.5 * value_noise(lattice[1], 2 * x + 17.25, 2 * yy + 5.125)) / 1.5;
 }
 
-bool SkinTexture::detail_bit(double u, double y) const {
-    return grid_at(fine, gw, gh, (symmetric ? std::fabs(u) : u) - gu0, y - gy0) > 0.5;
+void SkinTexture::cell(double u, double y, float& tone_out, bool& contrast_out) const {
+    tone_out = 0;
+    contrast_out = false;
+    if (tone.empty() || !(u == u) || !(y == y)) return;
+    // the nearest rest cell (mirrored column in symmetric views)
+    const double cu = (symmetric ? std::fabs(u) : u) - gu0, cy = y - gy0;
+    const int x = std::clamp(static_cast<int>(std::floor(cu + 0.5)), 0, gw - 1);
+    const int yy = std::clamp(static_cast<int>(std::floor(cy + 0.5)), 0, gh - 1);
+    tone_out = tone[static_cast<std::size_t>(yy) * gw + x];
+    contrast_out = contrast[static_cast<std::size_t>(yy) * gw + x] != 0;
 }
 
 bool SkinTexture::spot_bit(double u, double y) const {
@@ -144,6 +148,7 @@ void SkinField::pose(const Rig& rig, const RigPose& p, int layer) {
             q.mat = f.mat;
             q.interior = f.interior;
             q.core = grp.core;
+            q.group = static_cast<int16_t>(g);
             // texture frames: posed bone -> rest bone
             q.fu = b.u;
             q.fy = b.y;
@@ -308,21 +313,8 @@ double SkinField::eval(double u, double y, SkinSample* attr, bool cull) const {
                 else
                     d = (std::sqrt(x2 * q.a2 * q.il2) + yy * q.rr) * q.il2 - q.r0;
             }
-            if (out) {
-                // normal of a tube: from the axis point, tilted toward the viewer
-                double t = q.l2 > 0 ? (pau * q.bau + pay * q.bay) * q.il2 : 0.0;
-                t = std::clamp(t, 0.0, 1.0);
-                const double du = u - (q.au + t * q.bau), dy = y - (q.ay + t * q.bay);
-                const double rho = std::sqrt(du * du + dy * dy);
-                const double rad = std::max(1e-6, q.r0 + (q.r1 - q.r0) * t);
-                const double e = std::min(1.0, rho / rad);
-                const double inv = rho > 1e-9 ? e / rho : 0.0;
-                out->nx = du * inv;
-                out->ny = dy * inv;
-                out->nz = std::sqrt(std::max(0.0, 1 - e * e));
-            }
         } else {
-            // ellipse (approximate distance, I. Quilez), ellipsoid normal
+            // ellipse (approximate distance, I. Quilez)
             const double du = u - q.au, dy = y - q.ay;
             const double lx = du * q.c + dy * q.s, ly = -du * q.s + dy * q.c;
             const double ax = lx * q.i0, ay = ly * q.i1;
@@ -330,16 +322,6 @@ double SkinField::eval(double u, double y, SkinSample* attr, bool cull) const {
             const double bx = ax * q.i0, by = ay * q.i1;
             const double k1 = std::sqrt(bx * bx + by * by);
             d = k1 > 0 ? k0 * (k0 - 1.0) / k1 : -std::min(q.r0, q.r1);
-            if (out) {
-                const double rz = std::min(q.r0, q.r1);
-                const double e = std::min(1.0, k0);
-                const double nz = std::sqrt(std::max(0.0, 1 - e * e)) / rz;
-                const double gx = bx * q.c - by * q.s, gy = bx * q.s + by * q.c;
-                const double n = std::sqrt(gx * gx + gy * gy + nz * nz);
-                out->nx = n > 0 ? gx / n : 0.0;
-                out->ny = n > 0 ? gy / n : 0.0;
-                out->nz = n > 0 ? nz / n : 1.0;
-            }
         }
         // the organic displacement acts near the surface only (it fades out
         // within three amplitudes, so deep inside and far away skip the noise)
@@ -364,6 +346,7 @@ double SkinField::eval(double u, double y, SkinSample* attr, bool cull) const {
             out->mat = q.mat;
             out->interior = false;
             out->core = q.core;
+            out->group = q.group;
         }
         return d;
     };
@@ -453,29 +436,29 @@ double SkinField::eval(double u, double y, SkinSample* attr, bool cull) const {
 
 // --- shading ---------------------------------------------------------------------
 
-uint32_t skin_color(const SpriteModel& m, const SkinSample& s, int layer, bool dither) {
-    const Ramps& R = m.ramps;
-    const SkinTexture& T = m.rig.tex;
-    double lx = m.light == Light::Top ? 0.0 : -1.0, ly = -1.0, lz = 1.2;
-    const double ln = std::sqrt(lx * lx + ly * ly + lz * lz);
-    lx /= ln;
-    ly /= ln;
-    lz /= ln;
-    double hx = lx, hy = ly, hz = lz + 1.0;
-    const double hn = std::sqrt(hx * hx + hy * hy + hz * hz);
-    hx /= hn;
-    hy /= hn;
-    hz /= hn;
-    const double ndl = s.nx * lx + s.ny * ly + s.nz * lz;
-    const double diffuse = std::max(0.0, (ndl + 0.3) / 1.3);
-    double spec = std::max(0.0, s.nx * hx + s.ny * hy + s.nz * hz);
-    spec *= spec;
-    spec *= spec;
-    spec *= spec;
-    spec *= spec;
-    // markings (rest space) recolour plain body flesh
-    Material mat = s.mat;
-    if (mat == Material::Body && !s.interior) {
+uint32_t skin_color(const SpriteModel& m, const SkinSample& s, int layer, uint8_t edges) {
+    const Rig& r = m.rig;
+    const SkinTexture& T = r.tex;
+    float base;
+    bool contrast;
+    T.cell(s.ru, s.ry, base, contrast);
+    // the original generator's ColorFiller: noise magnitude, lit / shaded
+    // silhouette edges, a highlight where the palette changes a lot
+    // (the side edges last: they are the same step, so mirrored cells match)
+    double n = base;
+    n = edges & kEdgeDown ? (n - 0.45) * 0.8 : n;
+    n = edges & kEdgeUp ? (n + 0.45) * 1.2 : n;
+    n = edges & kEdgeRight ? (n + 0.2) * 1.1 : n;
+    n = edges & kEdgeLeft ? (n + 0.2) * 1.1 : n;
+    n = contrast ? (n + 0.3) * 1.5 : n;
+    // parts vary along the palette; some take the second palette
+    bool second = false;
+    if (s.group >= 0 && s.group < static_cast<int>(r.groups.size())) {
+        n += r.groups[s.group].tone;
+        second = r.groups[s.group].accent;
+    }
+    Material mat = s.interior ? Material::Hole : s.mat;
+    if (mat == Material::Body) {
         switch (T.markings) {
             case Markings::Belly: {
                 const double eu = (s.ru - T.belly_u) / T.belly_a, ey = (s.ry - T.belly_y) / T.belly_b;
@@ -491,53 +474,61 @@ uint32_t skin_color(const SpriteModel& m, const SkinSample& s, int layer, bool d
             default: break;
         }
     }
-    const double detail = T.organic && !s.interior ? (T.detail_bit(s.ru, s.ry) ? 0.07 : -0.05) : 0.0;
-    const double v = std::clamp(0.10 + 0.72 * diffuse + (spec > 0.6 ? 0.30 : 0.0) + detail -
-                                    (layer < 0 ? 0.18 : 0.0) - (s.interior ? 0.25 : 0.0),
-                                0.0, 1.0);
-    const std::vector<uint32_t>* r = &R.body;
     switch (mat) {
-        case Material::Belly: r = &R.belly; break;
-        case Material::Accent: r = &R.accent; break;
-        case Material::Keratin: r = &R.keratin; break;
-        case Material::Hole: r = &R.hole; break;
+        case Material::Belly: n = 0.35 + 0.65 * n; break;  // lighter
+        case Material::Accent: second = !second; break;
+        case Material::Keratin:
+            second = true;
+            n = 0.35 + 0.65 * n;  // horn, beak, pot: the lighter part
+            break;
+        case Material::Hole:
+            second = true;
+            n = 0.30 * n;  // mouths: the dark end
+            break;
         default: break;
     }
-    if (r->empty()) r = &R.body;
-    if (r->empty()) return 0xFF808080u;
-    const int N = static_cast<int>(r->size());
-    const double x = v * (N - 1);
-    int idx = static_cast<int>(std::floor(x));
-    const double frac = x - idx;
-    double threshold = 0.5;
-    if (dither && std::fabs(frac - 0.5) < 0.2) {
-        // 4x4 ordered dither in rest space (mirrored column in symmetric views)
-        static constexpr int kBayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-        const int cu = static_cast<int>(std::floor((T.symmetric ? std::fabs(s.ru) : s.ru) + 0.5)) & 3;
-        const int cy = static_cast<int>(std::floor(s.ry + 0.5)) & 3;
-        threshold = (kBayer[cy][cu] + 0.5) / 16.0;
-    }
-    idx += frac >= threshold;
-    return (*r)[std::clamp(idx, 0, N - 1)];
+    if (layer < 0) n *= 0.72;  // the far side: darker, keeping its detail
+    const std::vector<uint32_t>& pal = second && !T.accent.empty() ? T.accent : T.palette;
+    if (pal.empty()) return 0xFF808080u;
+    const int N = static_cast<int>(pal.size());
+    return pal[std::clamp(static_cast<int>(std::floor(std::clamp(n, 0.0, 1.0) * (N - 1))), 0, N - 1)];
 }
 
 // --- the source <-> output maps are in rig.cpp ----------------------------------------
 
-void SkinRaster::render(const SpriteModel& m, const RigPose& pose, const std::vector<EyeState>& eyes, int layer,
-                        std::vector<SkinCell>& out) {
-    out.clear();
+bool SkinRaster::cover(const SpriteModel& m, const RigPose& pose, int layer, bool source_grid) {
+    gw_ = gh_ = 0;
+    parts_.clear();
     const Rig& r = m.rig;
+    // cell <-> field: output cells through the pose's root move and squash,
+    // or the source frame itself
+    const auto to_out = [&](double su, double sy, double& ou, double& oy) {
+        if (source_grid) {
+            ou = su;
+            oy = sy;
+        } else {
+            rig_to_output(r, pose, su, sy, ou, oy);
+        }
+    };
+    const auto to_src = [&](double ou, double oy, double& su, double& sy) {
+        if (source_grid) {
+            su = ou;
+            sy = oy;
+        } else {
+            rig_to_source(r, pose, ou, oy, su, sy);
+        }
+    };
     field_.pose(r, pose, layer);
-    if (field_.empty()) return;
+    if (field_.empty()) return false;
     const int W = m.width;
     const double xc = (W - 1) * 0.5;
     // output cell range: the field's bounds through the forward map
     double u0, y0, u1, y1;
-    if (!field_.bounds(u0, y0, u1, y1)) return;
+    if (!field_.bounds(u0, y0, u1, y1)) return false;
     double ou0 = 1e30, oy0 = 1e30, ou1 = -1e30, oy1 = -1e30;
     for (int k = 0; k < 4; ++k) {
         double ou, oy;
-        rig_to_output(r, pose, k & 1 ? u1 : u0, k & 2 ? y1 : y0, ou, oy);
+        to_out(k & 1 ? u1 : u0, k & 2 ? y1 : y0, ou, oy);
         ou0 = std::min(ou0, ou);
         oy0 = std::min(oy0, oy);
         ou1 = std::max(ou1, ou);
@@ -549,7 +540,7 @@ void SkinRaster::render(const SpriteModel& m, const RigPose& pose, const std::ve
     const int yy0 = std::max(-lim, static_cast<int>(std::floor(oy0)) - 1);
     const int yy1 = std::min(lim, static_cast<int>(std::ceil(oy1)) + 1);
     const int gw = x1 - x0 + 1, gh = yy1 - yy0 + 1;
-    if (gw <= 0 || gh <= 0) return;
+    if (gw <= 0 || gh <= 0) return false;
     const std::size_t n = static_cast<std::size_t>(gw) * gh;
     cover_.assign(n, 0);
     line_mat_.assign(n, 0xFF);
@@ -561,7 +552,7 @@ void SkinRaster::render(const SpriteModel& m, const RigPose& pose, const std::ve
         double ou0 = 1e30, oy0 = 1e30, ou1 = -1e30, oy1 = -1e30;
         for (int k = 0; k < 4; ++k) {
             double ou, oy;
-            rig_to_output(r, pose, k & 1 ? a1 + grow : a0 - grow, k & 2 ? b1 + grow : b0 - grow, ou, oy);
+            to_out(k & 1 ? a1 + grow : a0 - grow, k & 2 ? b1 + grow : b0 - grow, ou, oy);
             ou0 = std::min(ou0, ou);
             oy0 = std::min(oy0, oy);
             ou1 = std::max(ou1, ou);
@@ -580,13 +571,13 @@ void SkinRaster::render(const SpriteModel& m, const RigPose& pose, const std::ve
             const std::size_t k = static_cast<std::size_t>(y - yy0) * gw + (x - x0);
             if (!near_[k]) continue;
             double su, sy;
-            rig_to_source(r, pose, x - xc, y, su, sy);
+            to_src(x - xc, y, su, sy);
             if (field_.distance(su, sy) < 0) cover_[k] = 1;
         }
     // thin limbs: 1-cell lines (drawn through the forward map)
     for (const SkinField::Line& l : field_.lines()) {
         double pu[2], py[2];
-        for (int e = 0; e < 2; ++e) rig_to_output(r, pose, l.u[e], l.y[e], pu[e], py[e]);
+        for (int e = 0; e < 2; ++e) to_out(l.u[e], l.y[e], pu[e], py[e]);
         thin_polyline(pu, py, 2, W, line_cells_);
         for (const auto& [x, y] : line_cells_) {
             if (x < x0 || x > x1 || y < yy0 || y > yy1) continue;
@@ -610,51 +601,51 @@ void SkinRaster::render(const SpriteModel& m, const RigPose& pose, const std::ve
             if (cover_[k] && nb == 0 && line_mat_[k] == 0xFF) cover2_[k] = 0;
             if (!cover_[k] && nb == 4) cover2_[k] = 1;
         }
-    // colours
-    SkinSample smp;
-    index_.assign(n, -1);
-    for (int y = yy0; y <= yy1; ++y)
-        for (int x = x0; x <= x1; ++x) {
-            const std::size_t k = static_cast<std::size_t>(y - yy0) * gw + (x - x0);
+    x0_ = x0;
+    y0_ = yy0;
+    gw_ = gw;
+    gh_ = gh;
+    return true;
+}
+
+void SkinRaster::sample_cells(const SpriteModel& m, const RigPose& pose, bool source_grid) {
+    const Rig& r = m.rig;
+    const double xc = (m.width - 1) * 0.5;
+    const std::size_t n = static_cast<std::size_t>(gw_) * gh_;
+    samples_.resize(n);
+    parts_.assign(n, 0);
+    for (int y = y0_; y < y0_ + gh_; ++y)
+        for (int x = x0_; x < x0_ + gw_; ++x) {
+            const std::size_t k = static_cast<std::size_t>(y - y0_) * gw_ + (x - x0_);
             if (!cover2_[k]) continue;
-            index_[k] = static_cast<int>(out.size());
-            uint32_t col;
+            double su = x - xc, sy = y;
+            if (!source_grid) rig_to_source(r, pose, x - xc, y, su, sy);
+            SkinSample& smp = samples_[k];
+            field_.sample(su, sy, smp);
             if (line_mat_[k] != 0xFF) {
-                SkinSample ls;
-                ls.mat = static_cast<Material>(line_mat_[k]);
-                ls.nx = ls.ny = 0;
-                ls.nz = 0.55;  // a mid tone
-                col = skin_color(m, ls, layer);
+                smp.mat = static_cast<Material>(line_mat_[k]);  // thin limbs: a part of their own
+                smp.interior = false;
+                parts_[k] = -1;
             } else {
-                double su, sy;
-                rig_to_source(r, pose, x - xc, y, su, sy);
-                field_.sample(su, sy, smp);
-                if (smp.d >= 0) {
-                    // a filled pinhole: the nearest flesh decides
-                    smp.nx = smp.ny = 0;
-                    smp.nz = 1;
-                }
-                col = skin_color(m, smp, layer, r.tex.dither);
+                const int g = smp.group;
+                parts_[k] = static_cast<int16_t>(
+                    (g >= 0 && g < static_cast<int>(r.groups.size()) ? r.groups[g].part : g) + 1);
             }
-            out.push_back(SkinCell{static_cast<int16_t>(x), static_cast<int16_t>(y), col});
         }
-    // eye stamps: computed at rest, moved by whole cells with the head
-    for (const RigEye& e : r.eyes) {
-        if (e.layer != layer || e.eye < 0 || e.eye >= static_cast<int>(m.eyes.size())) continue;
-        const BoneXf& b = pose.world[e.bone];
-        const double lv = r.bones[e.bone].side > 0 ? -e.lv : e.lv;
-        double ou, oy;
-        rig_to_output(r, pose, b.u + e.lu * b.c - lv * b.s, b.y + e.lu * b.s + lv * b.c, ou, oy);
-        const int dx = round_u(ou, W) - round_u(e.rest_u, W), dy = round_y(oy) - round_y(e.rest_y);
-        const EyeState st = e.eye < static_cast<int>(eyes.size()) ? eyes[e.eye] : EyeState{};
-        eye_colors(m.eyes[e.eye], W, e.stamp, st, eye_cols_);
-        for (std::size_t i = 0; i < e.stamp.size(); ++i) {
-            const int x = e.stamp[i].x + dx, y = e.stamp[i].y + dy;
-            if (x < x0 || x > x1 || y < yy0 || y > yy1) continue;
-            const int idx = index_[static_cast<std::size_t>(y - yy0) * gw + (x - x0)];
-            if (idx >= 0) out[idx].rgba = eye_cols_[i];
+}
+
+void SkinRaster::render(const SpriteModel& m, const RigPose& pose, int layer, std::vector<SkinCell>& out) {
+    out.clear();
+    if (!cover(m, pose, layer)) return;
+    sample_cells(m, pose);
+    // colours, with the edges of the silhouette and between the parts
+    for (int y = y0_; y < y0_ + gh_; ++y)
+        for (int x = x0_; x < x0_ + gw_; ++x) {
+            const std::size_t k = static_cast<std::size_t>(y - y0_) * gw_ + (x - x0_);
+            if (!cover2_[k]) continue;
+            out.push_back(SkinCell{static_cast<int16_t>(x), static_cast<int16_t>(y),
+                                   skin_color(m, samples_[k], layer, edges(x, y))});
         }
-    }
 }
 
 }  // namespace spritegen

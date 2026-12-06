@@ -57,7 +57,7 @@ void Raster1x::render(const SpriteModel& m, const FramePose& pose, const Canvas&
                 rig_fk(m.rig, rest_rig_);
                 rp = &rest_rig_;
             }
-            skin_.render(m, *rp, pose.eyes, part.z, skin_cells_);
+            skin_.render(m, *rp, part.z, skin_cells_);
             for (const SkinCell& c : skin_cells_) put(c.x + cv.ox, c.y + cv.oy, c.rgba);
         } else if (chain) {
             // appendages are rasterized from their pose every frame

@@ -108,13 +108,16 @@ struct SpriteModel {
     // 3 left of the cell); those use Part::outline_lit.
     uint8_t outline_lit_dirs = (1u << 2) | (1u << 3);
     Ramps ramps;  // enhanced style palettes (empty for classic models)
+    // Lit with smooth volumes (--style enhanced). Otherwise appendages are
+    // coloured like the original generator (noise, lit and shaded edges).
+    bool smooth_shading = false;
     BodyPlan body = BodyPlan::Classic;          // resolved body plan
     AnimStyle natural_anim = AnimStyle::Idle;   // what --anim auto uses
     std::vector<EyeDesc> eyes;
     std::vector<ChainDesc> chains;
     Light light = Light::TopLeft;
     double wing_shoulder = 0, wing_span = 0;  // flyers: wing root distance from the axis, span
-    Rig rig;  // skeleton creatures: skeleton, flesh and eye stamps (empty otherwise)
+    Rig rig;  // skeleton creatures: skeleton, flesh and skin texture (empty otherwise)
 
     // Recomputes `label` and `cell_rgba` from the parts' cells.
     void rebuild_labels();

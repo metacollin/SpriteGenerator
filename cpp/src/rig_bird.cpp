@@ -36,7 +36,6 @@ void build_bird(RigBuilder& b, uint64_t seed, View view, const Features& f) {
     const double tarsus = heron ? gp.range(0.30, 0.36) : gp.range(0.10, 0.15);
     const double wing = bl * gp.range(0.9, 1.15) * (variant == kRaptor ? 1.15 : 1.0);
     const double tail = gp.range(0.12, 0.20) * (heron ? 0.6 : 1.0);
-    const double eye = gp.range(0.30, 0.38) * (owl ? 1.25 : 1.0);
     const Material beakm = Material::Keratin;
 
     if (view == View::Side) {
@@ -56,7 +55,6 @@ void build_bird(RigBuilder& b, uint64_t seed, View view, const Features& f) {
         b.cone(bk, kg, 0.0, 1.0, head * 0.38, head * 0.06, 0, beakm);
         const int tg = b.group(0, false, 0.3 * rb, 0.5 * rb);
         b.ellipse(tl, tg, 0.55, tail * 0.6, rb * 0.30, 0, 0, Material::Accent);
-        b.eye(hd, head * 0.6 + head * 0.05, -head * 0.25, eye * head, 0);
         r.belly.bone = body;
         r.belly.t = 0.3;
         r.belly.off = 0.55 * rb;
@@ -114,8 +112,6 @@ void build_bird(RigBuilder& b, uint64_t seed, View view, const Features& f) {
         const int tl = b.bone(body, 0.5, tail, kTail, 0, 0.0, 0.0);
         const int tg = b.group(0, false, 0.3 * rb, 0.5 * rb);
         b.ellipse(tl, tg, 0.6, tail * 0.6, rb * 0.55, 0, 0, Material::Accent);
-        b.eye(hd, head * 0.6 + head * 0.35, -0.55 * head, 0.8 * eye * head, 0);
-        b.eye(hd, head * 0.6 + head * 0.35, 0.55 * head, 0.8 * eye * head, 0);
         const int hu = b.bone(body, -0.24, wing * 0.32, kHumerus, -1, bl * 0.30, -rb * 0.7);
         const int fa = b.bone(hu, 0.02, wing * 0.32, kForearm, -1);
         const int hn = b.bone(fa, 0.05, wing * 0.40, kHand, -1);
@@ -129,8 +125,6 @@ void build_bird(RigBuilder& b, uint64_t seed, View view, const Features& f) {
         const int bk = b.bone(hd, 0.5, beak * 0.7, kBeak, 0, head * 0.6 - head * 0.05, 0.0);
         const int kg = b.group(1, false, 0.3 * head, 0.3 * head);
         b.cone(bk, kg, 0.0, 1.0, head * 0.30, head * 0.05, 0, beakm);
-        b.eye(hd, head * 0.6 + head * 0.15, -0.42 * head, eye * head * 0.85, 0);
-        b.eye(hd, head * 0.6 + head * 0.15, 0.42 * head, eye * head * 0.85, 0);
         const int th = b.bone(body, 0.5 + 0.01, rb * 0.55, kThigh, -1, bl * 0.02, -rb * 0.40);
         const int ts = b.bone(th, -0.01, tarsus, kTarsus, -1);
         const int to = b.bone(ts, 0.0, beak * 0.4 + 0.03, kToe, -1);

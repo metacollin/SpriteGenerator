@@ -6,7 +6,9 @@
 
 namespace spritegen {
 
-const SpriteModel& SpritePipeline::build(uint64_t seed, const Params& params, const Features& f) {
+const SpriteModel& SpritePipeline::build(uint64_t seed, const Params& params, const Features& f_in) {
+    Features f = f_in;
+    f.body = resolve_body(f.body, seed);
     Archetype type;
     if (body_archetype(f.body, type)) {
         // skeleton creature: the classic generator supplies the name, palettes and hues

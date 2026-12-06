@@ -30,34 +30,41 @@ Seeds:
 Look:
       --style S         classic | enhanced (default classic). enhanced relights the
                         sprite with rounded volumes and perceptual palettes
+                        (automaton creatures; skeleton creatures always use
+                        the original colouring)
       --outline-style S black | selective (default: black for classic,
                         selective for enhanced: coloured, lighter where lit)
       --light L         top-left | top (default top-left)
-      --markings M      none | auto | belly | spots | stripes (enhanced; default auto)
+      --markings M      none | auto | belly | spots | stripes (enhanced style and
+                        skeleton creatures; default auto)
       --dither          ordered dithering between shades (enhanced)
       --ramp N          shades per body ramp, 3-16 (enhanced; default 7)
       --eyes E          classic | auto | none (default classic). auto turns eye-like
                         holes into real eyes (or carves eye sockets) that can blink
+                        (automaton creatures; skeleton creatures have none)
 Anatomy:
       --body PLAN       classic | blob | jelly | beast | insect | flyer | random
                         (default classic): steer the automaton toward a body layout;
-                        humanoid | quadruped | serpent | fish | bird | spider: a
-                        skeleton creature with smooth flesh (sprites of at least
-                        20x20 cells)
+                        humanoid | quadruped | serpent | fish | bird | plant |
+                        spider: a skeleton creature, fleshed out and coloured like
+                        the original (sprites of at least 20x20 cells); rig: one of
+                        them at random; any: a random body plan or skeleton creature
       --view V          skeleton creatures: auto | side | front | top (default auto:
                         the creature's natural view)
       --texture T       skeleton creatures: organic | clean (default organic: a
-                        lumpy outline and an automaton pattern that move with the
-                        bones)
+                        lumpy, uneven outline that moves with the bones)
       --appendages A    none | auto (default none): rigged legs, antennae, horns
                         and tentacles that walk / wave in the animations
 Presets (explicit options override them):
       --preset P        classic: the original look
-                        remaster: enhanced style, selective outline, eyes,
-                        idle animation, MMPX 4x, GIF
+                        remaster: the original colouring with selective
+                        outlines, idle animation, MMPX 4x, GIF
                         creature: remaster + random body plan, appendages and
                         the matching animation (walk, flap, wiggle)
                         hd: remaster rendered with --filter hd at 8x, APNG
+                        game: random skeleton creatures with all game clips:
+                        sheet + Aseprite JSON + one GIF per clip, 1x
+                        game-hd: game with --filter hd -x 4, plus APNG
 Animation:
       --anim STYLE      none | bob | float | idle | wiggle | walk | flap | hop | auto
                         (default: none; bob if -f > 1)
@@ -155,10 +162,21 @@ void apply_preset(const std::string& name, ExportSpec& sp) {
         sp.features.body = BodyPlan::Random;
         sp.features.appendages = true;
         sp.anim.style = AnimStyle::Auto;
-    } else if (name == "remaster") {
-        sp.features.style = Style::Enhanced;
+    } else if (name == "game") {
+        // skeleton creatures with every game clip: sheet, JSON tags, GIFs
+        sp = ExportSpec{};
         sp.features.outline = OutlineStyle::Selective;
-        sp.features.eyes = EyeMode::Auto;
+        sp.features.body = BodyPlan::Rig;
+        parse_clips("all", sp.clips);
+        sp.formats = kFmtPng | kFmtStrip | kFmtGif;
+    } else if (name == "game-hd") {
+        apply_preset("game", sp);
+        sp.filter = Filter::Hd;
+        sp.scale = 4;
+        sp.formats |= kFmtApng;
+    } else if (name == "remaster") {
+        // the original colouring, coloured outlines, idle motion, smooth upscale
+        sp.features.outline = OutlineStyle::Selective;
         sp.anim.style = AnimStyle::Idle;
         sp.filter = Filter::Mmpx;
         sp.scale = 4;
@@ -179,7 +197,7 @@ CliOptions parse_cli(int argc, char** argv) {
     uint64_t seed = 0;
     bool seed_given = false;
     long long count = 1;
-    bool anim_given = false, frames_given = false, fps_given = false;
+    bool anim_given = false, frames_given = false, fps_given = false, clips_given = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         auto val = [&]() -> const char* {
@@ -265,9 +283,6 @@ CliOptions parse_cli(int argc, char** argv) {
         } else if (a == "--body") {
             const std::string s = val();
             if (!parse_body(s, sp.features.body)) die("unknown body plan: " + s);
-            if (sp.features.body == BodyPlan::Plant || sp.features.body == BodyPlan::Rig ||
-                sp.features.body == BodyPlan::Any)
-                die("body plan '" + s + "' is not available yet");
         } else if (a == "--view") {
             const std::string s = val();
             if (!parse_view(s, sp.features.view)) die("unknown view: " + s);
@@ -294,6 +309,7 @@ CliOptions parse_cli(int argc, char** argv) {
         } else if (a == "--clips") {
             const std::string s = val();
             if (!parse_clips(s, sp.clips)) die("invalid --clips list: " + s);
+            clips_given = true;
         } else if (a == "--cycles") {
             sp.anim.cycles = static_cast<int>(num(1, 1000));
         } else if (a == "--format") {
@@ -333,6 +349,7 @@ CliOptions parse_cli(int argc, char** argv) {
         o.seeds.resize(static_cast<std::size_t>(count));
         for (long long i = 0; i < count; ++i) o.seeds[i] = seed + static_cast<uint64_t>(i);
     }
+    if (anim_given && !clips_given) sp.clips.clear();  // an explicit --anim replaces a preset's clips
     if (!sp.clips.empty()) {
         if (anim_given) die("--clips and --anim cannot be combined");
         for (ClipSpec& c : sp.clips) {
