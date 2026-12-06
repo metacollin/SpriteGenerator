@@ -230,6 +230,39 @@ void RasterHD::render(const SpriteModel& m, const FramePose& pose, const Canvas&
     out.resize(cv.w * S, cv.h * S);
     const double xc = (m.width - 1) * 0.5;
     const double ow = spec_.outline;
+    // --aa: the frame is drawn with hard edges as without it, recording each
+    // pixel's best outline coverage and the colour of the faint ring just
+    // outside the hard edge; afterwards only the silhouette's border pixels
+    // get partial alpha. Seams between parts (inside the silhouette) stay
+    // opaque.
+    const bool aa = spec_.aa;
+    const double ow_max = aa ? ow + 0.5 / S : ow;  // the ring reaches half a pixel further
+    std::vector<float> cov;
+    std::vector<uint32_t> ring;
+    if (aa) {
+        cov.assign(static_cast<std::size_t>(out.width) * out.height, 0.0f);
+        ring.assign(cov.size(), 0u);
+    }
+    // a fill pixel, and an outline pixel at signed distance sdv
+    const auto put_fill = [&](int X, int Y, uint32_t col) {
+        out.set(X, Y, col);
+        if (aa) cov[static_cast<std::size_t>(Y) * out.width + X] = 1.0f;
+    };
+    const auto put_outline = [&](int X, int Y, uint32_t col, double sdv) {
+        if (!aa) {
+            out.set(X, Y, col);
+            return;
+        }
+        const std::size_t k = static_cast<std::size_t>(Y) * out.width + X;
+        const float a = static_cast<float>(std::clamp((ow - sdv) * S + 0.5, 0.0, 1.0));
+        if (sdv < ow) {
+            out.set(X, Y, col);
+            cov[k] = std::max(cov[k], a);
+        } else if (a > cov[k]) {
+            cov[k] = a;
+            ring[k] = col;
+        }
+    };
     // light direction for outline colours (top-left or top)
     const double lx = m.light == Light::Top ? 0.0 : -0.7071, ly = m.light == Light::Top ? -1.0 : -0.7071;
 
@@ -299,7 +332,7 @@ void RasterHD::render(const SpriteModel& m, const FramePose& pose, const Canvas&
                             py = d > 1e-9 ? dy / d : 0;
                         }
                     }
-                    if (best >= ow) continue;
+                    if (best >= ow_max) continue;
                     uint32_t col;
                     if (best < 0) {
                         const double nz = std::sqrt(std::max(0.0, 1 - nd * nd));
@@ -313,9 +346,10 @@ void RasterHD::render(const SpriteModel& m, const FramePose& pose, const Canvas&
                     } else {
                         if (!part.outline) continue;
                         col = (pu * lx + py * ly) > 0.3 ? part.outline_lit : part.outline_shadow;
-                        if (spec_.aa) col = with_alpha(col, (ow - best) * S + 0.5);
+                        put_outline(X, Y, col, best);
+                        continue;
                     }
-                    out.set(X, Y, col);
+                    put_fill(X, Y, col);
                 }
             continue;
         }
@@ -360,7 +394,7 @@ void RasterHD::render(const SpriteModel& m, const FramePose& pose, const Canvas&
                 }
                 const double sx = qu + xc, sy = qy;
                 const double sd = sample_sd(r, sx, sy);
-                if (sd >= ow) continue;
+                if (sd >= ow_max) continue;
                 uint32_t col;
                 if (sd < 0) {
                     col = eye ? eye_color_at(m.eyes[part.eye], m.width, sx, sy, es) : sample_col(r, sx, sy);
@@ -373,11 +407,35 @@ void RasterHD::render(const SpriteModel& m, const FramePose& pose, const Canvas&
                     const double gn = std::sqrt(gx * gx + gy * gy);
                     const bool lit = gn > 0 && (gx * lx + gy * ly) / gn > 0.3;
                     col = lit ? part.outline_lit : part.outline_shadow;
-                    if (spec_.aa) col = with_alpha(col, (ow - sd) * S + 0.5);
+                    put_outline(X, Y, col, sd);
+                    continue;
                 }
                 if (!col) continue;
-                out.set(X, Y, col);
+                put_fill(X, Y, col);
             }
+        }
+    }
+    if (!aa) return;
+    // border pixels of the silhouette (a transparent 4-neighbour) take their
+    // coverage as alpha; then the faint ring fills transparent pixels
+    const int W = out.width, H = out.height;
+    const auto clear = [&](int x, int y) { return x < 0 || y < 0 || x >= W || y >= H || out.pixel(x, y)[3] == 0; };
+    std::vector<std::pair<std::size_t, float>> border;
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            if (clear(x, y)) continue;
+            if (clear(x - 1, y) || clear(x + 1, y) || clear(x, y - 1) || clear(x, y + 1))
+                border.emplace_back(static_cast<std::size_t>(y) * W + x, cov[static_cast<std::size_t>(y) * W + x]);
+        }
+    for (const auto& [k, a] : border) {
+        uint8_t* p = out.rgba.data() + k * 4;
+        p[3] = static_cast<uint8_t>(std::clamp(a, 0.0f, 1.0f) * p[3] + 0.5f);
+    }
+    for (std::size_t k = 0; k < ring.size(); ++k) {
+        uint8_t* p = out.rgba.data() + k * 4;
+        if (p[3] == 0 && ring[k]) {
+            const uint32_t c = with_alpha(ring[k], cov[k]);
+            std::memcpy(p, &c, 4);
         }
     }
 }

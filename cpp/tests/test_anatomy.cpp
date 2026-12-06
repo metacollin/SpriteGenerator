@@ -266,7 +266,7 @@ TEST_SUITE(appendages) {
             }
         }
     }
-    CHECK(chains_total > 300, "only %d chains generated", chains_total);
+    CHECK(chains_total > 300 && frames > 1000, "only %d chains / %d frames checked", chains_total, frames);
     CHECK(roots_bad == 0, "%d chain roots outside their parent", roots_bad);
     CHECK(split == 0, "%d chain rasterizations are not one connected piece", split);
     CHECK(outside == 0, "%d chain cells outside the canvas", outside);

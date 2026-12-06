@@ -311,10 +311,10 @@ void Animator::pose(int frame, FramePose& out) const {
             fd.phase = clock_.turns(frame);
             if (m.main_body >= 0) {
                 const Part& mb = m.parts[m.main_body];
-                double su = 0, sy = 0, suu = 0, syy = 0;
+                // the falloff ellipse is centred on the mirror axis (u = 0)
+                double sy = 0, suu = 0, syy = 0;
                 for (const ModelCell& c : mb.cells) {
                     const double u = c.x - (m.width - 1) * 0.5;
-                    su += u;
                     sy += c.y;
                     suu += u * u;
                     syy += static_cast<double>(c.y) * c.y;

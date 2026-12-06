@@ -110,6 +110,51 @@ TEST_SUITE(hd) {
     CHECK(period_bad == 0, "HD frames not periodic (%d)", period_bad);
     CHECK(asym * 1000 < opaque, "HD silhouette asymmetric in %ld of %ld pixels", asym, opaque);
     CHECK(foreign == 0, "HD used %d pixels with colours outside the model palette", foreign);
+
+    // 4. --aa only softens the silhouette: inside the hard-edged sprite (all 8
+    //    neighbours opaque) every pixel stays opaque - a later part's soft
+    //    edge must not punch a translucent hole into an earlier part - and
+    //    nothing is drawn more than a pixel away from the hard silhouette
+    int holes = 0, stray = 0, soft = 0;
+    for (int s = 0; s < 16; ++s) {
+        Features f;
+        f.style = Style::Enhanced;
+        f.eyes = EyeMode::Auto;
+        f.body = s % 2 ? BodyPlan::Random : BodyPlan::Classic;
+        f.appendages = s % 2;
+        const SpriteModel& m = pipe.build(s, Params{}, f);
+        AnimSpec as;
+        as.style = AnimStyle::Auto;
+        as.frames = 6;
+        anim.setup(m, as);
+        anim.pose(s % 6, pose);
+        HdSpec spec;
+        spec.scale = 4;
+        hd.prepare(m, spec);
+        hd.render(m, pose, anim.canvas(), hi);
+        spec.aa = true;
+        hd.prepare(m, spec);
+        hd.render(m, pose, anim.canvas(), hi2);
+        const auto opaque_at = [&](int x, int y) {
+            return x >= 0 && y >= 0 && x < hi.width && y < hi.height && hi.pixel(x, y)[3] == 255;
+        };
+        for (int y = 0; y < hi.height; ++y)
+            for (int x = 0; x < hi.width; ++x) {
+                const int a = hi2.pixel(x, y)[3];
+                soft += a > 0 && a < 255;
+                bool interior = true, near = false;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        interior &= opaque_at(x + dx, y + dy);
+                        near |= opaque_at(x + dx, y + dy);
+                    }
+                holes += interior && a != 255;
+                stray += !near && a != 0;
+            }
+    }
+    CHECK(holes == 0, "--aa made %d interior pixels translucent", holes);
+    CHECK(stray == 0, "--aa drew %d pixels away from the silhouette", stray);
+    CHECK(soft > 0, "--aa produced no soft edge pixels");
 }
 
 namespace {
