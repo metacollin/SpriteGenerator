@@ -41,8 +41,8 @@ Look:
 Anatomy:
       --body PLAN       classic | blob | jelly | beast | insect | flyer | random
                         (default classic): steer the automaton toward a body layout;
-                        humanoid | quadruped: a skeleton creature with smooth flesh
-                        (sprites of at least 20x20 cells)
+                        humanoid | quadruped | serpent | fish: a skeleton creature
+                        with smooth flesh (sprites of at least 20x20 cells)
       --view V          skeleton creatures: auto | side | front | top (default auto:
                         the creature's natural view)
       --texture T       skeleton creatures: organic | clean (default organic: a
@@ -264,8 +264,8 @@ CliOptions parse_cli(int argc, char** argv) {
         } else if (a == "--body") {
             const std::string s = val();
             if (!parse_body(s, sp.features.body)) die("unknown body plan: " + s);
-            if ((is_rig_body(sp.features.body) && sp.features.body != BodyPlan::Humanoid &&
-                 sp.features.body != BodyPlan::Quadruped) ||
+            if (sp.features.body == BodyPlan::Bird || sp.features.body == BodyPlan::Plant ||
+                sp.features.body == BodyPlan::Spider || sp.features.body == BodyPlan::Rig ||
                 sp.features.body == BodyPlan::Any)
                 die("body plan '" + s + "' is not available yet");
         } else if (a == "--view") {

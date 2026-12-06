@@ -421,7 +421,8 @@ void fit(Rig& r, int W, int H, double target) {
     // stand on the ground line (top views: centred); centred (front) or on
     // the feet (side)
     Bone& root = r.bones[0];
-    root.oy = r.view == View::Top ? 0.5 * (H - 1) - 0.5 * (y0 + y1) : r.ground_y - y1;
+    const bool floating = r.view == View::Top || r.type == Archetype::Fish;  // no ground: centred
+    root.oy = floating ? 0.5 * (H - 1) - 0.5 * (y0 + y1) : r.ground_y - y1;
     double mid = 0;
     if (!r.symmetric) {
         RigPose p;
@@ -464,6 +465,8 @@ void drive_rig(const SpriteModel& m, const RigDrive& in, RigPose& out) {
     switch (m.rig.type) {
         case Archetype::Humanoid: drive_humanoid(m, in, out); break;
         case Archetype::Quadruped: drive_quadruped(m, in, out); break;
+        case Archetype::Serpent: drive_serpent(m, in, out); break;
+        case Archetype::Fish: drive_fish(m, in, out); break;
         default:
             out.angle.assign(m.rig.bones.size(), 0.0);
             break;
@@ -474,6 +477,8 @@ void rig_contact_phases(const Rig& r, std::vector<double>& phases) {
     switch (r.type) {
         case Archetype::Humanoid: humanoid_contacts(r, phases); break;
         case Archetype::Quadruped: quadruped_contacts(r, phases); break;
+        case Archetype::Serpent:
+        case Archetype::Fish: serpent_contacts(r, phases); break;
         default: phases.clear(); break;
     }
 }
@@ -573,7 +578,7 @@ void build_texture(SpriteModel& m, const Features& f) {
 bool build_rig(SpriteModel& m, const Features& f, Archetype type) {
     const int W = m.width, H = m.height;
     if (W < 20 || H < 20) return false;
-    if (type != Archetype::Humanoid && type != Archetype::Quadruped) return false;  // the others follow
+    if (type == Archetype::Bird || type == Archetype::Plant || type == Archetype::Spider) return false;  // later
     Rig& r = m.rig;
     r.clear();
     r.type = type;
@@ -586,12 +591,14 @@ bool build_rig(SpriteModel& m, const Features& f, Archetype type) {
     switch (type) {
         case Archetype::Humanoid: build_humanoid(b, m.seed, v, f); break;
         case Archetype::Quadruped: build_quadruped(b, m.seed, v, f); break;
+        case Archetype::Serpent: build_serpent(b, m.seed, v, f); break;
+        case Archetype::Fish: build_fish(b, m.seed, v, f); break;
         default: return false;
     }
     if (r.empty()) return false;
     FeatureRng rng(m.seed, salt("rig_fit"));
     // top views have no ground: a little smaller, room to move on every side
-    const double target = rng.range(0.86, 0.94) * (v == View::Top ? 0.88 : 1.0);
+    const double target = rng.range(0.86, 0.94) * (v == View::Top || type == Archetype::Fish ? 0.88 : 1.0);
     fit(r, W, H, target * H);
 
     // skin parts: one per layer with flesh

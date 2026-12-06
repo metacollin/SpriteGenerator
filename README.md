@@ -179,8 +179,8 @@ magnifying its pixels:
 ./build/spritegen -s 5 --body humanoid --view front --clips all --format png,strip,gif -x 3
 ```
 
-`--body humanoid|quadruped` builds a creature from a random skeleton
-instead of the cellular automaton. The seed still gives the name, palette and
+`--body humanoid|quadruped|serpent|fish` builds a creature from a random
+skeleton instead of the cellular automaton. The seed still gives the name, palette and
 hues of the original sprite.
 
 * **Body.** Bones carry smooth flesh: round cones and ellipses blended into
@@ -190,19 +190,29 @@ hues of the original sprite.
   * humanoids: brute, imp, lanky, chibi, knight, with tails, pointed ears,
     horns and spikes;
   * quadrupeds: hound, bear, cat, bull, lizard, dragon, with snouts and
-    jaws, ears, horns, spikes and tails.
+    jaws, ears, horns, spikes and tails;
+  * serpents: viper, cobra (with a hood), python, sea serpent (with fins),
+    with a jaw and a flicking tongue;
+  * fish: tuna, puffer, angler (with a lure), piranha (with teeth), with
+    tail, dorsal and pectoral fins.
 * **Views.**
   * `--view side` (the default) draws the far limbs darker, behind the body.
   * `--view front` mirrors the creature exactly. A quadruped seen from the
     front has its hind legs behind it.
-  * `--view top` (quadrupeds) shows sprawled legs and a body that waves.
+  * `--view top` shows quadrupeds with sprawled legs and a waving body, and
+    serpents and fish from above.
+  * Serpents lie on the ground with the head raised in an S. Fish float in
+    the middle of the frame.
 * **Motion.** The clips are real skeletal animation:
   * Feet stay planted with inverse kinematics while the body bobs. The hind
     legs of quadrupeds keep their hocks bent.
   * Humanoids walk and run with swinging arms. Quadrupeds use a lateral walk
-    or a trot, and gallop with a flexing spine.
+    or a trot, and gallop with a flexing spine. Serpents slither with a
+    travelling wave and keep their body on the ground. Fish swim with tail
+    and fin strokes.
   * Attacks: a humanoid punches (side) or slams with both arms (front). A
-    quadruped bites, rears up, or pounces (top view).
+    quadruped bites, rears up, or pounces (top view). A serpent coils and
+    strikes. A fish bites, and a puffer inflates.
 * **Texture.** `--texture organic` (the default) gives a lumpy silhouette
   and an automaton pattern in the flesh. Both are anchored to the bones, so
   they move with the body instead of swimming. `--texture clean` gives

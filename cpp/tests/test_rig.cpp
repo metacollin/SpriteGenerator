@@ -27,9 +27,15 @@ struct RigCase {
 RigCase rig_case(int k) {
     static constexpr RigCase kCases[] = {{BodyPlan::Humanoid, View::Side},  {BodyPlan::Humanoid, View::Front},
                                          {BodyPlan::Quadruped, View::Side}, {BodyPlan::Quadruped, View::Front},
-                                         {BodyPlan::Quadruped, View::Top}};
-    return kCases[k % 5];
+                                         {BodyPlan::Quadruped, View::Top},  {BodyPlan::Serpent, View::Side},
+                                         {BodyPlan::Serpent, View::Top},    {BodyPlan::Fish, View::Side},
+                                         {BodyPlan::Fish, View::Top}};
+    return kCases[k % 9];
 }
+constexpr int kRigCases = 9;
+
+// creatures standing on the ground (not top views, not fish)
+bool grounded(const RigCase& rc) { return rc.view != View::Top && rc.body != BodyPlan::Fish; }
 
 Features rig_features(View v, int k = 0, BodyPlan body = BodyPlan::Humanoid) {
     Features f;
@@ -69,8 +75,8 @@ TEST_SUITE(rig_fk) {
     // 1. mirror twins: equal (left-hand) angles give exactly mirrored bones
     int fk_bad = 0, twins = 0;
     for (int s = 0; s < 60; ++s) {
-        static constexpr int kSymmetric[3] = {1, 3, 4};  // humanoid front, quadruped front / top
-        const RigCase rc = rig_case(kSymmetric[s % 3]);
+        static constexpr int kSymmetric[5] = {1, 3, 4, 6, 8};  // front and top views
+        const RigCase rc = rig_case(kSymmetric[s % 5]);
         const SpriteModel& m = pipe.build(s, Params{}, rig_features(rc.view, s, rc.body));
         const Rig& r = m.rig;
         CHECK(r.symmetric, "front / top views are symmetric");
@@ -98,7 +104,7 @@ TEST_SUITE(rig_fk) {
     //    mirror exact for symmetric poses
     int cull_bad = 0, mirror_bad = 0, samples = 0;
     SkinField field;
-    for (int s = 0; s < 30; ++s) {
+    for (int s = 0; s < 36; ++s) {
         const RigCase rc = rig_case(s);
         const View v = rc.view;
         Features f = rig_features(v, s, rc.body);
@@ -131,7 +137,7 @@ TEST_SUITE(rig_build) {
     Image img;
     int name_bad = 0, fit_bad = 0, ground_bad = 0, sym_bad = 0, eye_bad = 0, orphan = 0, split = 0;
     std::map<int, int> variants;
-    for (int s = 0; s < 150; ++s) {
+    for (int s = 0; s < 180; ++s) {
         const RigCase rc = rig_case(s);
         const View v = rc.view;
         const Params params = s % 5 == 4 ? Params{32, 32, 12, true} : (s % 7 == 6 ? Params{24, 40, 12, true} : Params{});
@@ -151,8 +157,8 @@ TEST_SUITE(rig_build) {
                 lowest = std::max(lowest, y);
             }
         // soles on the bottom row: its outline is the canvas' last row (top
-        // views have no ground: they only fit the box)
-        ground_bad += v != View::Top && lowest != params.height + 1;
+        // views and fish have no ground: they only fit the box)
+        ground_bad += grounded(rc) && lowest != params.height + 1;
         if (m.rig.symmetric) sym_bad += asym_alpha(img) + (f.light == Light::Top ? asym_rgba(img) : 0);
         // eye stamps lie inside the flesh at rest
         SkinRaster sr;
@@ -201,7 +207,7 @@ TEST_SUITE(rig_build) {
     CHECK(eye_bad == 0, "%d eye cells outside the flesh at rest", eye_bad);
     CHECK(orphan == 0, "%d orphan skin cells", orphan);
     CHECK(split == 0, "%d body layers are not one piece", split);
-    CHECK(variants.size() >= 10, "only %zu archetype variants in 150 seeds", variants.size());
+    CHECK(variants.size() >= 16, "only %zu archetype variants in 180 seeds", variants.size());
 
     // the model is reused: a rig, then a CA sprite, then the rig again
     // (organic: its texture is built from the rest pose)
@@ -239,7 +245,7 @@ TEST_SUITE(rig_anim) {
     parse_clips("all", all);
     AnimSpec base;
     int touching = 0, gait_bad = 0, sym_bad = 0, feet_bad = 0, shift_bad = 0, frames = 0, foreign = 0;
-    for (int s = 0; s < 50; ++s) {
+    for (int s = 0; s < 72; ++s) {
         const RigCase rc = rig_case(s);
         const View v = rc.view;
         Features f = rig_features(v, s, rc.body);
@@ -272,8 +278,10 @@ TEST_SUITE(rig_anim) {
                     for (int y = 0; y < a.height; ++y)
                         for (int x = 0; x < a.width; ++x) gait_bad += a.get(x, y) != b.get(a.width - 1 - x, y);
                 }
-                // walking: a foot is always on the ground row (its outline below it)
-                if (c.kind == ClipKind::Walk && v != View::Top) {
+                // walking: a foot is always on the ground row (its outline below
+                // it); a side-view serpent lies on it in every loop frame
+                const bool snake = rc.body == BodyPlan::Serpent;
+                if (grounded(rc) && (c.kind == ClipKind::Walk || (snake && in.loop))) {
                     int lowest = -1;
                     for (int y = 0; y < a.height; ++y)
                         for (int x = 0; x < a.width; ++x)
@@ -320,7 +328,7 @@ TEST_SUITE(golden_rig) {
     ExportOutput out;
     std::vector<std::pair<std::string, uint64_t>> got;
     for (uint64_t s : {1ULL, 42ULL, 777ULL})
-        for (int v = 0; v < 6; ++v) {
+        for (int v = 0; v < kRigCases; ++v) {
             ExportSpec spec;
             parse_clips("all", spec.clips);
             const RigCase rc = rig_case(v);

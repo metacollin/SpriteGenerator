@@ -64,7 +64,7 @@ double value_noise(const std::vector<float>& lat, double x, double y) {
 }
 
 double grid_at(const std::vector<float>& g, int w, int h, double x, double y) {
-    if (g.empty()) return 0;
+    if (g.empty() || !(x == x) || !(y == y)) return 0;
     x = std::clamp(x, 0.0, w - 1.0);
     y = std::clamp(y, 0.0, h - 1.0);
     const int ix = std::min(static_cast<int>(x), w - 2 < 0 ? 0 : w - 2), iy = std::min(static_cast<int>(y), h - 2 < 0 ? 0 : h - 2);
@@ -154,7 +154,7 @@ void SkinField::pose(const Rig& rig, const RigPose& p, int layer) {
             q.ry = rb.y;
             q.rc = rb.c;
             q.rs = rb.s;
-            q.str = rb.len > 0 ? b.len / rb.len : 1.0;
+            q.str = rb.len > 0 ? std::max(1e-3, b.len / rb.len) : 1.0;  // (a retracted bone has length 0)
             q.amp = 0;
             if (rig.tex.organic && !f.interior) {
                 const double rad = f.kind == Flesh::Cone ? 0.5 * (f.r0 + f.r1) : std::min(f.r0, f.r1);
