@@ -1,0 +1,53 @@
+// Tile generator: sample maps, and the two ways to render a map (assembled
+// from tiles, and whole with real neighbours) that the seam check compares.
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include "spritegen/image.hpp"
+#include "spritegen/tiles/engine.hpp"
+
+namespace spritegen::tiles {
+
+// A map of layer indices at the corners of W x H tiles.
+struct Scene {
+    int W = 0, H = 0;
+    std::vector<uint8_t> s;  // (W + 1) x (H + 1)
+    uint8_t& at(int i, int j) { return s[static_cast<std::size_t>(j) * (W + 1) + i]; }
+    uint8_t get(int i, int j) const { return s[static_cast<std::size_t>(j) * (W + 1) + i]; }
+};
+
+// the tile at map cell (i, j): its corner layers and a hashed variant
+TileKey key_at(const Scene& sc, int i, int j, uint64_t seed, int frame);
+
+// The scene assembled from tiles, exactly as a game would place them.
+Image assemble(TileSet& ts, const Scene& sc, int frame);
+
+// The same scene with the rims computed across the whole map (real
+// neighbours instead of each tile's canonical guess). Must equal assemble().
+Image render_whole(TileSet& ts, const Scene& sc, int frame);
+
+// draws `src` over `dst` where it is opaque
+void over(Image& dst, const Image& src);
+
+// Top-down sample map: a pond with a sandy shore, a dirt path, a cobbled
+// square and a plank floor on grass. Layers: 0 water, 1 sand, 2 dirt,
+// 3 grass, 4 cobble, 5 planks.
+Scene top_scene(uint64_t seed);
+std::vector<LayerDef> top_stack();
+
+// Side-view sample map: rolling ground with a chasm, rock below and an
+// outcrop, a floating island, a brick ruin with a doorway in front of a
+// background wall, and thin wooden platforms. Main layers: 0 air, 1 soil,
+// 2 deep soil, 3 rock, 4 brick.
+struct SideScene {
+    Scene main, bg, plat;
+};
+
+SideScene side_scene(uint64_t seed);
+std::vector<LayerDef> side_stack();
+std::vector<LayerDef> plat_stack();
+std::vector<LayerDef> bg_stack();
+
+}  // namespace spritegen::tiles

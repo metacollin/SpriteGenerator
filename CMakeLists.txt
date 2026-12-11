@@ -92,6 +92,20 @@ add_executable(spritegen-cli cpp/tools/main.cpp cpp/tools/cli_options.cpp)
 set_target_properties(spritegen-cli PROPERTIES OUTPUT_NAME spritegen)
 target_link_libraries(spritegen-cli PRIVATE spritegen Threads::Threads)
 
+# Tile sets: connectable pixel-art tiles (uses the image, encoder, colour and
+# random-stream code of the sprite library; the sprite generator is untouched).
+add_library(spritetiles STATIC
+  cpp/src/tiles/core.cpp
+  cpp/src/tiles/engine.cpp
+  cpp/src/tiles/materials.cpp
+  cpp/src/tiles/preview.cpp
+  cpp/src/tiles/scenes.cpp
+)
+target_link_libraries(spritetiles PUBLIC spritegen)
+
+add_executable(tilegen cpp/tools/tilegen_main.cpp)
+target_link_libraries(tilegen PRIVATE spritetiles)
+
 if(SPRITEGEN_BUILD_TESTS)
   enable_testing()
   # One test binary; one CTest entry per suite (`spritegen_tests --list`).
@@ -110,8 +124,9 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_hd.cpp
     cpp/tests/test_clips.cpp
     cpp/tests/test_rig.cpp
+    cpp/tests/test_tiles.cpp
   )
-  target_link_libraries(spritegen_tests PRIVATE spritegen Threads::Threads)
+  target_link_libraries(spritegen_tests PRIVATE spritegen spritetiles Threads::Threads)
   foreach(suite core golden classic_invariants detmath feature_rng model_identity model_relations genhooks model_reuse
                 gif apng upscale anim_bob anim_clock anim_float exporter
                 palette edt enhanced golden_enhanced
@@ -119,7 +134,8 @@ if(SPRITEGEN_BUILD_TESTS)
                 bodyplan anim_wiggle golden_anatomy appendages
                 hd golden_hd
                 clips clip_export golden_clips
-                rig_fk rig_build rig_anim golden_rig rig_hd rig_texture golden_rig_hd rig_variety)
+                rig_fk rig_build rig_anim golden_rig rig_hd rig_texture golden_rig_hd rig_variety
+                tiles_seams tiles_determinism tiles_fills)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
 

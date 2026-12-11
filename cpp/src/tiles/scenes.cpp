@@ -1,0 +1,227 @@
+#include "spritegen/tiles/scenes.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace spritegen::tiles {
+
+TileKey key_at(const Scene& sc, int i, int j, uint64_t seed, int frame) {
+    TileKey k;
+    k.c[0] = sc.get(i, j);
+    k.c[1] = sc.get(i + 1, j);
+    k.c[2] = sc.get(i, j + 1);
+    k.c[3] = sc.get(i + 1, j + 1);
+    k.variant = static_cast<uint8_t>(pick_variant(seed * 7151 + static_cast<uint64_t>(j) * 613 + i));
+    k.frame = static_cast<uint8_t>(frame);
+    return k;
+}
+
+Image assemble(TileSet& ts, const Scene& sc, int frame) {
+    const int T = ts.c.T;
+    Image img;
+    img.resize(sc.W * T, sc.H * T);
+    for (int j = 0; j < sc.H; ++j)
+        for (int i = 0; i < sc.W; ++i) blit(img, ts.tile(key_at(sc, i, j, ts.c.seed, frame)).img, i * T, j * T);
+    return img;
+}
+
+Image render_whole(TileSet& ts, const Scene& sc, int frame) {
+    const int T = ts.c.T, W = sc.W * T, H = sc.H * T;
+    std::vector<uint8_t> layer(static_cast<std::size_t>(W) * H), shade(layer.size()), deco(layer.size());
+    std::vector<uint32_t> ids(layer.size());
+    for (int j = 0; j < sc.H; ++j)
+        for (int i = 0; i < sc.W; ++i) {
+            const TileKey k = key_at(sc, i, j, ts.c.seed, frame);
+            const TileData& t = ts.tile(k);
+            for (int y = 0; y < T; ++y)
+                for (int x = 0; x < T; ++x) {
+                    const std::size_t g = static_cast<std::size_t>(j * T + y) * W + i * T + x;
+                    layer[g] = t.layer[static_cast<std::size_t>(y) * T + x];
+                    shade[g] = t.shade[static_cast<std::size_t>(y) * T + x];
+                    deco[g] = t.deco[static_cast<std::size_t>(y) * T + x];
+                    ids[g] = k.id();
+                }
+        }
+    Image img;
+    img.resize(W, H);
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            const std::size_t g = static_cast<std::size_t>(y) * W + x;
+            const auto at = [&](int dx, int dy) -> int {
+                return layer[static_cast<std::size_t>(std::clamp(y + dy, 0, H - 1)) * W + std::clamp(x + dx, 0, W - 1)];
+            };
+            const uint8_t fs = ts.rim(layer[g], shade[g], ts.c.seed + 31ULL * (x % T) + 977ULL * (y % T) + ids[g], at);
+            img.set(x, y, deco[g] ? ts.pal.cap[deco[g] - 1] : ts.pal.ramp[ts.stack[layer[g]].mat][fs]);
+        }
+    return img;
+}
+
+void over(Image& dst, const Image& src) {
+    for (std::size_t i = 0; i < src.rgba.size(); i += 4)
+        if (src.rgba[i + 3]) std::memcpy(&dst.rgba[i], &src.rgba[i], 4);
+}
+
+Scene top_scene(uint64_t seed) {
+    Scene sc;
+    sc.W = 22;
+    sc.H = 14;
+    sc.s.assign(static_cast<std::size_t>(sc.W + 1) * (sc.H + 1), 3);
+    FeatureRng r(seed, salt("top_scene"));
+    const double px = 5.0 + r.range(-1.0, 1.0);
+    const double py = 9.0 + r.range(-0.8, 0.8);
+    const double rx = 3.4 + r.range(-0.4, 0.6);
+    const double ry = 2.6 + r.range(-0.3, 0.5);
+    const int qx = 12 + r.below(3), qy = 2 + r.below(2);  // square
+    const int hx = 14 + r.below(3), hy = 9 + r.below(2);  // floor
+    // the path: from the left edge to the square, then down to the floor
+    const double path[4][2] = {{-1.0, 2.5 + r.range(-1.0, 1.5)}, {6.0 + r.range(-1.0, 1.0), 3.5 + r.range(-1.0, 1.0)},
+                               {qx + 2.0, qy + 2.0}, {hx + 2.0, hy + 1.0}};
+    const auto seg_dist = [](double x, double y, const double* a, const double* b) {
+        const double vx = b[0] - a[0], vy = b[1] - a[1];
+        const double t = std::clamp(((x - a[0]) * vx + (y - a[1]) * vy) / (vx * vx + vy * vy), 0.0, 1.0);
+        const double ex = x - a[0] - t * vx, ey = y - a[1] - t * vy;
+        return std::sqrt(ex * ex + ey * ey);
+    };
+    for (int j = 0; j <= sc.H; ++j)
+        for (int i = 0; i <= sc.W; ++i) {
+            double d = 1e9;
+            for (int k = 0; k < 3; ++k) d = std::min(d, seg_dist(i, j, path[k], path[k + 1]));
+            if (d < 0.95) sc.at(i, j) = 2;
+            const double e = std::sqrt(((i - px) / rx) * ((i - px) / rx) + ((j - py) / ry) * ((j - py) / ry));
+            if (e < 1.0) sc.at(i, j) = 0;
+            else if (e < 1.0 + 1.25 / rx) sc.at(i, j) = 1;
+            if (i >= qx && i <= qx + 5 && j >= qy && j <= qy + 3) sc.at(i, j) = 4;
+            if (i >= hx && i <= hx + 4 && j >= hy && j <= hy + 3) sc.at(i, j) = 5;
+        }
+    return sc;
+}
+
+std::vector<LayerDef> top_stack() {
+    std::vector<LayerDef> st(6);
+    st[0].mat = kWater;
+    st[0].foam = true;
+    st[1].mat = kSand;
+    st[1].edge_amp = 0.16;
+    st[1].rim_dark = 2;
+    st[1].shadow = false;
+    st[2].mat = kDirt;
+    st[2].rim_dark = 1;
+    st[2].rim_lit = 2;
+    st[2].edge_amp = 0.28;
+    st[3].mat = kGrass;
+    st[3].rim_dark = 1;
+    st[3].rim_lit = 2;
+    st[3].edge_amp = 0.34;
+    st[3].edge_cell = 3;
+    st[4].mat = kCobble;
+    st[4].organic = false;
+    st[4].rim_dark = 0;
+    st[4].rim_lit = 1;
+    st[4].trim = true;
+    st[5].mat = kPlanks;
+    st[5].organic = false;
+    st[5].rim_dark = 0;
+    st[5].rim_lit = 1;
+    st[5].trim = true;
+    return st;
+}
+
+SideScene side_scene(uint64_t seed) {
+    SideScene sc;
+    for (Scene* q : {&sc.main, &sc.bg, &sc.plat}) {
+        q->W = 22;
+        q->H = 14;
+        q->s.assign(static_cast<std::size_t>(q->W + 1) * (q->H + 1), 0);
+    }
+    const int W = sc.main.W, H = sc.main.H;
+    FeatureRng r(seed, salt("side_scene"));
+    std::vector<int> h(W + 1);
+    int y = 8 + r.below(2);
+    for (int i = 0; i <= W; ++i) {
+        h[i] = y;
+        if (i % 2 == 1) {
+            const int step = r.below(3) - 1;
+            y = std::clamp(y + step, 7, 9);
+        }
+    }
+    const int chasm = 8 + r.below(2);
+    const int bx = 16 + r.below(2);  // ruin
+    for (int i = bx - 1; i <= std::min(W, bx + 4); ++i) h[i] = h[bx];  // level ground under the ruin
+    const int ox = 2 + r.below(3);   // rock outcrop
+    const int ix = 10 + r.below(2), iy = 3 + r.below(2);  // floating island
+    for (int j = 0; j <= H; ++j)
+        for (int i = 0; i <= W; ++i) {
+            int v = 0;
+            if (j >= h[i]) v = 1;
+            if (j >= h[i] + 3) v = 2;
+            const int rock_top = 13 + ((i * 7 + static_cast<int>(seed)) % 4 == 0 ? -1 : 0);
+            if (j >= rock_top) v = 3;
+            // a boulder half buried in the ground
+            if ((i == ox || i == ox + 1) && j >= h[i] - 1 && j <= h[i] + 1) v = 3;
+            if (i >= chasm && i <= chasm + 1) v = j >= 13 ? 3 : 0;
+            if (i >= ix && i <= ix + 3 && j >= iy && j <= iy + 1) v = (j == iy + 1 && i > ix && i < ix + 3) ? 3 : 1;
+            // the ruin: two piers and a lintel, one pier broken off lower
+            const int top = h[bx] - 5;
+            if (i >= bx && i <= bx + 3 && j >= top && j < h[bx]) {
+                const bool door = (i == bx + 1 || i == bx + 2) && j >= top + 2;
+                const bool broken = i == bx + 3 && j == top;
+                if (!door && !broken) v = 4;
+                sc.bg.at(i, j) = 1;
+            }
+            sc.main.at(i, j) = static_cast<uint8_t>(v);
+        }
+    // platforms: from the left hill toward the island, and beside the ruin
+    for (int i = 5; i <= 7; ++i) sc.plat.at(i, h[5] - 3) = 1;
+    for (int i = bx - 4; i <= bx - 2; ++i) sc.plat.at(i, h[bx] - 3) = 1;
+    return sc;
+}
+
+std::vector<LayerDef> side_stack() {
+    std::vector<LayerDef> st(5);
+    st[0].mat = kAir;
+    st[1].mat = kSoil;
+    st[1].cap = true;
+    st[1].rim_dark = 1;
+    st[1].rim_lit = 4;
+    st[1].edge_amp = 0.26;
+    st[2].mat = kDeep;
+    st[2].rim_dark = 1;
+    st[2].rim_lit = 3;
+    st[2].edge_amp = 0.30;
+    st[3].mat = kRock;
+    st[3].rim_dark = 1;
+    st[3].rim_lit = 4;
+    st[3].rim_soft = 1;
+    st[3].edge_amp = 0.30;
+    st[4].mat = kBrick;
+    st[4].organic = false;
+    st[4].rim_dark = 1;
+    st[4].rim_lit = 4;
+    st[4].rim_soft = 1;
+    return st;
+}
+
+std::vector<LayerDef> plat_stack() {
+    std::vector<LayerDef> st(2);
+    st[0].mat = kAir;
+    st[1].mat = kWood;
+    st[1].organic = false;
+    st[1].thin = 3;
+    st[1].rim_dark = 1;
+    st[1].rim_lit = 4;
+    return st;
+}
+
+std::vector<LayerDef> bg_stack() {
+    std::vector<LayerDef> st(2);
+    st[0].mat = kAir;
+    st[1].mat = kBgWall;
+    st[1].organic = false;
+    st[1].rim_dark = 1;
+    st[1].rim_lit = 2;
+    st[1].rim_under = 1;
+    return st;
+}
+
+}  // namespace spritegen::tiles
