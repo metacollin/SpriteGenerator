@@ -231,10 +231,18 @@ Grid greenberg_hastings(Grid g, int states, int threshold, bool moore, int steps
 }
 
 Grid activator_inhibitor(Grid g, const TuringParams& p, int steps, bool wrap, const Grid* fixed) {
-    struct Off {
-        int dx, dy;
+    // The two neighbourhoods, as runs of cells along a row: counting a run
+    // takes two look-ups in the running sums of that row.
+    struct Run {
+        int dy, lo, hi;
     };
-    std::vector<Off> act, inh;
+    std::vector<Run> act, inh;
+    int64_t n1 = 0, n2 = 0;
+    const auto add = [](std::vector<Run>& runs, int64_t& n, int dx, int dy) {
+        if (!runs.empty() && runs.back().dy == dy && runs.back().hi == dx - 1) ++runs.back().hi;
+        else runs.push_back({dy, dx, dx});
+        ++n;
+    };
     const double ax = p.stretch_x, ay = p.stretch_y;
     const double ix = p.stretch_x * p.inhibit_x, iy = p.stretch_y * p.inhibit_y;
     const double reach = p.r2 * std::max(std::max(ax, ay), std::max(ix, iy));
@@ -243,23 +251,37 @@ Grid activator_inhibitor(Grid g, const TuringParams& p, int steps, bool wrap, co
         for (int dx = -R; dx <= R; ++dx) {
             const double ux = dx / ax, uy = dy / ay;
             const double vx = dx / ix, vy = dy / iy;
-            if (ux * ux + uy * uy <= p.r1 * p.r1) act.push_back({dx, dy});
-            else if (vx * vx + vy * vy <= p.r2 * p.r2) inh.push_back({dx, dy});
+            if (ux * ux + uy * uy <= p.r1 * p.r1) add(act, n1, dx, dy);
+            else if (vx * vx + vy * vy <= p.r2 * p.r2) add(inh, n2, dx, dy);
         }
-    const int64_t n1 = static_cast<int64_t>(act.size()), n2 = static_cast<int64_t>(inh.size());
     const int64_t ratio = static_cast<int64_t>(p.ratio * 1024.0 + 0.5);
     for (auto& c : g.v) c = c ? 1 : 0;
     Grid next(g.w, g.h);
+    // sum[row y + R][x + R]: how many cells are on in row y from column -R up
+    // to, not including, column x; for R rows and columns around the grid
+    const std::size_t stride = static_cast<std::size_t>(g.w) + 2 * R + 1;
+    std::vector<int32_t> sum(stride * (static_cast<std::size_t>(g.h) + 2 * R));
+    const auto count = [&](const std::vector<Run>& runs, int x, int y) {
+        int64_t n = 0;
+        for (const Run& r : runs) {
+            const int32_t* row = &sum[static_cast<std::size_t>(y + r.dy + R) * stride + static_cast<std::size_t>(x + R)];
+            n += row[r.hi + 1] - row[r.lo];
+        }
+        return n;
+    };
     for (int s = 0; s < steps; ++s) {
+        for (int y = -R; y < g.h + R; ++y) {
+            int32_t* row = &sum[static_cast<std::size_t>(y + R) * stride];
+            row[0] = 0;
+            for (int x = -R; x < g.w + R; ++x) row[x + R + 1] = row[x + R] + (wrap ? g.get(x, y) : g.open(x, y));
+        }
         bool changed = false;
         for (int y = 0; y < g.h; ++y)
             for (int x = 0; x < g.w; ++x) {
                 const std::size_t i = static_cast<std::size_t>(y) * g.w + x;
                 next.v[i] = g.v[i];
                 if (fixed && fixed->v[i]) continue;
-                int64_t a = 0, b = 0;
-                for (const Off& o : act) a += wrap ? g.get(x + o.dx, y + o.dy) : g.open(x + o.dx, y + o.dy);
-                for (const Off& o : inh) b += wrap ? g.get(x + o.dx, y + o.dy) : g.open(x + o.dx, y + o.dy);
+                const int64_t a = count(act, x, y), b = count(inh, x, y);
                 const int64_t lhs = a * n2 * 1024, rhs = b * n1 * ratio;
                 if (lhs > rhs) next.v[i] = 1;
                 else if (lhs < rhs) next.v[i] = 0;

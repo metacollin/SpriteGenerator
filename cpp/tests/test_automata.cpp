@@ -315,6 +315,58 @@ TEST_SUITE(automata_2d) {
         const int on_spots = count_on(activator_inhibitor(g, spots, 30)), on_holes = count_on(activator_inhibitor(g, holes, 30));
         CHECK(on_spots < on && on < on_holes, "coverage does not follow the inhibition weight: %d, %d, %d", on_spots, on, on_holes);
     }
+    // activator-inhibitor: a step is the rule applied cell by cell. The share of cells that are on within r1 is
+    // weighed against the share between r1 and r2 (both radii in stretched cells); off the grid counts as off
+    // unless the grid wraps around, also when a neighbourhood is wider than the grid.
+    {
+        struct Case {
+            int w, h;
+            TuringParams p;
+        };
+        std::vector<Case> cases;
+        cases.push_back({24, 20, {}});
+        cases.push_back({20, 14, {}});
+        cases.back().p.r1 = 2.0, cases.back().p.r2 = 3.4, cases.back().p.ratio = 1.25, cases.back().p.stretch_x = 4.0;
+        cases.push_back({17, 23, {}});
+        cases.back().p.r1 = 1.6, cases.back().p.r2 = 3.6, cases.back().p.ratio = 0.75, cases.back().p.stretch_y = 2.5, cases.back().p.inhibit_x = 1.5;
+        cases.push_back({9, 7, {}});
+        cases.back().p.inhibit_y = 0.5;  // (here the activators reach further up and down than the inhibitors)
+        int number = 0;
+        for (const Case& c : cases) {
+            const TuringParams& p = c.p;
+            const FeatureRng r(15, salt("test_2d"));
+            const Grid g = random_grid(c.w, c.h, 0.5, r.fork(static_cast<uint64_t>(number)));
+            const Grid fixed = random_grid(c.w, c.h, 0.2, r.fork(static_cast<uint64_t>(100 + number)));
+            for (const bool wrap : {true, false})
+                for (const bool some_fixed : {false, true}) {
+                    const int reach = static_cast<int>(p.r2 * std::max({p.stretch_x, p.stretch_y, p.stretch_x * p.inhibit_x, p.stretch_y * p.inhibit_y})) + 1;
+                    Grid want = g;
+                    for (int y = 0; y < c.h; ++y)
+                        for (int x = 0; x < c.w; ++x) {
+                            if (some_fixed && fixed.get(x, y)) continue;
+                            long near = 0, near_on = 0, ring = 0, ring_on = 0;
+                            for (int dy = -reach; dy <= reach; ++dy)
+                                for (int dx = -reach; dx <= reach; ++dx) {
+                                    const double ux = dx / p.stretch_x, uy = dy / p.stretch_y;
+                                    const double vx = dx / (p.stretch_x * p.inhibit_x), vy = dy / (p.stretch_y * p.inhibit_y);
+                                    const bool on = (wrap ? g.get(x + dx, y + dy) : g.open(x + dx, y + dy)) != 0;
+                                    if (ux * ux + uy * uy <= p.r1 * p.r1) ++near, near_on += on;
+                                    else if (vx * vx + vy * vy <= p.r2 * p.r2) ++ring, ring_on += on;
+                                }
+                            // near_on / near against ratio * ring_on / ring (the ratios used here are whole 1024ths)
+                            const long lhs = near_on * ring * 1024, rhs = ring_on * near * static_cast<long>(p.ratio * 1024.0 + 0.5);
+                            if (lhs > rhs) want.at(x, y) = 1;
+                            else if (lhs < rhs) want.at(x, y) = 0;
+                        }
+                    const Grid got = activator_inhibitor(g, p, 1, wrap, some_fixed ? &fixed : nullptr);
+                    int bad = 0;
+                    for (std::size_t i = 0; i < got.v.size(); ++i) bad += got.v[i] != want.v[i];
+                    CHECK(bad == 0, "activator-inhibitor, case %d (%s, %s): %d cells differ from the rule applied by hand", number, wrap ? "wrapping" : "open",
+                          some_fixed ? "some cells fixed" : "all free", bad);
+                }
+            ++number;
+        }
+    }
 }
 
 TEST_SUITE(automata_growth) {
