@@ -4,6 +4,11 @@
 //                                 matching: a scene in two worlds, the same
 //                                 scene as a classic set, the tiles it is
 //                                 made of, and swatches to judge repetition
+//   tilegen side [--out DIR]      the side view at 32 px: a scene in three
+//                                 layers of tiles (background wall, terrain,
+//                                 platforms) over several backdrops, in two
+//                                 worlds; the layers by themselves; the
+//                                 tiles; close-ups; swatches
 //   tilegen hero [--out DIR]      the hero materials in full colour (32 px)
 //   tilegen lab [--out DIR]       the automata lab: every candidate rule at
 //                                 tile scale, on labelled sheets
@@ -13,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -37,11 +43,12 @@ void usage(FILE* f) {
                  "usage: tilegen <command> [--out DIR] [--seed N] [--codes N]\n"
                  "commands:\n"
                  "  top      the top-down grounds at 32 px with rich matching: scenes, tiles, swatches\n"
+                 "  side     the side view at 32 px: a scene in three layers of tiles, close-ups, swatches\n"
                  "  hero     the hero materials in full colour (32 px)\n"
                  "  lab      the automata lab: every candidate rule on labelled sheets\n"
                  "  legacy   the first look prototype (16 px): scenes, swatches, corner sets\n"
                  "options:\n"
-                 "  --codes N   top: values a corner code can take (1 to 16; 1 gives classic sets)\n");
+                 "  --codes N   top, side: values a corner code can take (1 to 16; 1 gives classic sets)\n");
 }
 
 [[noreturn]] void die(const std::string& msg) {
@@ -247,6 +254,166 @@ void run_top(const Options& o) {
     save(o.out + "/top_swatches.png", make_sheet("Every ground over 8 x 8 tiles: classic and rich", swatches, so));
 }
 
+// A backdrop to put tiles over: bands of colour from `top` down to `bottom`.
+Image backdrop(int w, int h, uint32_t top, uint32_t bottom, int bands) {
+    Image img;
+    img.resize(w, h);
+    for (int y = 0; y < h; ++y) {
+        const int band = y * bands / h;
+        uint32_t colour = 0xFF000000u;
+        for (int k = 0; k < 3; ++k) {
+            const int a = static_cast<int>((top >> (8 * k)) & 255), b = static_cast<int>((bottom >> (8 * k)) & 255);
+            colour |= static_cast<uint32_t>(a + (b - a) * band / std::max(1, bands - 1)) << (8 * k);
+        }
+        for (int x = 0; x < w; ++x) img.set(x, y, colour);
+    }
+    return img;
+}
+
+// Squares in two greys: what shows through is transparent.
+Image chequers(int w, int h, int size) {
+    Image img;
+    img.resize(w, h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) img.set(x, y, ((x / size + y / size) & 1) ? 0xFF4A4440u : 0xFF3A3430u);
+    return img;
+}
+
+// The side view at 32 px: three layers of tiles, each a set of its own, put
+// over a backdrop with their alpha.
+void run_side(const Options& o) {
+    Staging rich;
+    rich.codes = o.codes > 0 ? o.codes : 6;  // level ground keeps to a third of the codes: six leave it two to choose from
+    Staging classic = rich;
+    classic.codes = 1;
+    const std::vector<Ground> stacks[3] = {wall_grounds(), side_grounds(), platform_grounds()};
+    const char* const names[3] = {"wall", "terrain", "platform"};
+    const auto tag = [](uint64_t seed) { return "_s" + std::to_string(seed); };
+    struct World {
+        SideMaps maps;
+        std::unique_ptr<Tiler> tiler[3];
+        Image layer[3];
+        std::size_t tiles = 0;
+        long differ = 0;
+        const TileMap& map(int k) const { return k == 0 ? maps.wall : (k == 1 ? maps.terrain : maps.platform); }
+        Image over_backdrop(Image img) const {
+            for (const Image& l : layer) over(img, l);
+            return img;
+        }
+    };
+    const auto build = [&](const Staging& g, const Tint& tint, uint64_t seed) {
+        World world;
+        world.maps = side_maps(seed, g);
+        for (int k = 0; k < 3; ++k) {
+            world.tiler[k] = std::make_unique<Tiler>(stacks[k], g, tint, seed);
+            world.layer[k] = world.tiler[k]->assemble(world.map(k));
+            world.differ += differing_pixels(world.layer[k], world.tiler[k]->render(world.map(k)));
+            world.tiles += world.tiler[k]->tiles_made();
+        }
+        return world;
+    };
+    const int T = rich.T;
+    const SideMaps shape = side_maps(o.seed, rich);
+    const int w = shape.terrain.W * T, h = shape.terrain.H * T;
+    const Image day = backdrop(w, h, 0xFFE4B884u, 0xFFF0DEBCu, 7), dusk = backdrop(w, h, 0xFFA06E68u, 0xFFA0BEECu, 7);
+    const Image cave = backdrop(w, h, 0xFF2E1E1Eu, 0xFF3C2C34u, 4);
+    std::vector<SheetItem> compare;
+    for (int k = 0; k < 2; ++k) {
+        const uint64_t seed = o.seed + static_cast<uint64_t>(k);
+        const Tint tint{k, seed};
+        const World world = build(rich, tint, seed);
+        const Image scene = world.over_backdrop(k == 0 ? day : dusk);
+        std::printf("side seed %llu, %d codes: %zu tiles in three layers, %d colours, assembled vs whole: %ld pixels differ\n",
+                    static_cast<unsigned long long>(seed), rich.codes, world.tiles, count_colors(scene), world.differ);
+        save(o.out + "/side" + tag(seed) + ".png", scene);
+        if (k > 0) continue;
+        // the same tiles over another backdrop, and the layers by themselves
+        save(o.out + "/side_cave" + tag(seed) + ".png", world.over_backdrop(cave));
+        for (int l = 0; l < 3; ++l) save(o.out + "/side_" + names[l] + tag(seed) + ".png", world.layer[l]);
+        // the tiles of the terrain, sorted by the grounds at their corners
+        const TileMap& m = world.maps.terrain;
+        std::vector<TileId> order;
+        for (int j = 0; j < m.H; ++j)
+            for (int i = 0; i < m.W; ++i) order.push_back(tile_id(m, i, j));
+        const auto rank = [](const TileId& id) {
+            uint64_t r = 0;
+            for (int c = 0; c < 4; ++c) r = (r << 8) | id.ground[c];
+            for (int c = 0; c < 4; ++c) r = (r << 4) | id.code[c];
+            return (r << 4) | id.variant;
+        };
+        std::sort(order.begin(), order.end(), [&](const TileId& a, const TileId& b) { return rank(a) < rank(b); });
+        order.erase(std::unique(order.begin(), order.end()), order.end());
+        const int columns = 24, rows = (static_cast<int>(order.size()) + columns - 1) / columns;
+        Image atlas = chequers(columns * (T + 1) + 1, rows * (T + 1) + 1, 4), tiles;
+        tiles.resize(atlas.width, atlas.height);
+        for (std::size_t n = 0; n < order.size(); ++n)
+            blit(tiles, world.tiler[1]->tile(order[n]), 1 + static_cast<int>(n % columns) * (T + 1), 1 + static_cast<int>(n / columns) * (T + 1));
+        over(atlas, tiles);
+        save(o.out + "/side_tiles" + tag(seed) + ".png", atlas);
+        // close-ups: the first place in the map where a ground of one layer
+        // has another above or below it (for the wall: where the terrain
+        // leaves it open to view)
+        struct Spot {
+            const char* what;
+            int layer, ground, dj, other;  // `ground` at a corner, `other` at the corner dj rows from it
+            bool wide;                     // and the same at the corner to its right
+        };
+        const Spot spots[] = {{"turf on soil", 1, 1, -1, 0, true},    {"rock in the open", 1, 3, -1, 0, true}, {"brick with its cornice", 1, 4, -1, 0, true},
+                              {"an underside", 1, 1, 1, 0, false},    {"bedrock under deep soil", 1, 3, -1, 2, true},
+                              {"a platform", 2, 1, -1, 0, true},      {"the wall in the background", 0, 1, 1, 1, false}};
+        std::vector<SheetItem> closeups;
+        const int cw = 104, ch = 72;
+        for (const Spot& spot : spots) {
+            const TileMap& sm = world.map(spot.layer);
+            int found_i = -1, found_j = -1;
+            for (int j = 1; j < sm.H && found_i < 0; ++j)
+                for (int i = 2; i + 1 < sm.W && found_i < 0; ++i) {
+                    if (sm.get(i, j) != spot.ground || sm.get(i, j + spot.dj) != spot.other) continue;
+                    if (spot.wide && sm.get(i + 1, j) != spot.ground) continue;
+                    if (spot.layer == 0 && (world.maps.terrain.get(i, j) != 0 || world.maps.terrain.get(i, j + spot.dj) != 0)) continue;
+                    found_i = i, found_j = j;
+                }
+            if (found_i < 0) continue;
+            const int x = std::clamp(found_i * T + T / 2 - cw / 2, 0, w - cw), y = std::clamp(found_j * T - ch / 2, 0, h - ch);
+            closeups.push_back({crop(scene, x, y, cw, ch), {spot.what}, 0});
+        }
+        SheetOptions so;
+        so.columns = 4;
+        so.zoom = 4;
+        save(o.out + "/side_closeups.png", make_sheet("Side view, close up (4 x zoom)", closeups, so));
+        // the same scene as classic sets
+        const World plain = build(classic, tint, seed);
+        const Image plain_scene = plain.over_backdrop(day);
+        std::printf("side seed %llu, 1 code: %zu tiles, assembled vs whole: %ld pixels differ\n", static_cast<unsigned long long>(seed), plain.tiles,
+                    plain.differ);
+        save(o.out + "/side_classic" + tag(seed) + ".png", plain_scene);
+        compare.push_back({plain_scene, {"classic: 1 code, " + std::to_string(plain.tiles) + " tiles", "any two tiles of a set fit together"}, 0});
+        compare.push_back({scene, {"rich: " + std::to_string(rich.codes) + " codes, " + std::to_string(world.tiles) + " tiles",
+                                   "boulders, turf and the lie of the land run on across the tile grid"}, 0});
+    }
+    SheetOptions so;
+    so.columns = 1;
+    so.zoom = 2;
+    save(o.out + "/side_compare.png", make_sheet("The same map from classic sets and with rich matching (32 px tiles)", compare, so));
+    // Every solid ground over 8 x 8 tiles, classic and rich.
+    std::vector<SheetItem> swatches;
+    const int N = 8;
+    for (int layer = 1; layer >= 0; --layer)
+        for (std::size_t k = 1; k < stacks[layer].size(); ++k)
+            for (const Staging* g : {&classic, &rich}) {
+                Tiler tiler(stacks[layer], *g, Tint{0, o.seed}, o.seed);
+                TileMap m(N, N, *g, o.seed);
+                for (uint8_t& t : m.ground) t = static_cast<uint8_t>(k);
+                const Image img = tiler.assemble(m);
+                const std::string name = stacks[layer][k].material->name;
+                if (g == &rich) save(o.out + "/swatch_" + name + ".png", img);
+                swatches.push_back({img, {name + (g == &rich ? ": rich" : ": classic"), std::to_string(tiler.tiles_made()) + " tiles, " + std::to_string(count_colors(img)) + " colours"}, 0});
+            }
+    so.columns = 4;
+    so.zoom = 1;
+    save(o.out + "/side_swatches.png", make_sheet("Every solid ground of the side view over 8 x 8 tiles: classic and rich", swatches, so));
+}
+
 // The first look prototype, kept as the baseline that later rounds are compared with.
 void run_legacy(const Options& o) {
     static const int kShow[] = {kGrass, kDirt, kSand, kWater, kCobble, kPlanks, kSoil, kDeep, kRock, kBrick, kWood, kBgWall};
@@ -346,6 +513,7 @@ void run_legacy(const Options& o) {
 int main(int argc, char** argv) {
     const Options o = parse(argc, argv);
     if (o.command == "top") run_top(o);
+    else if (o.command == "side") run_side(o);
     else if (o.command == "lab") run_lab(o);
     else if (o.command == "hero") run_hero(o);
     else if (o.command == "legacy") run_legacy(o);

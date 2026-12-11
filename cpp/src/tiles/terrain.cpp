@@ -183,7 +183,7 @@ void fit_codes(TileMap& m, const std::vector<Ground>& stack, const Staging& g) {
                 // In each of the two tiles at the edge: if one of the edge's
                 // corners stands alone there, the border turns around it, and
                 // should lean towards it the further it runs into that tile.
-                int lean = 0;
+                int lean = 0, straight_on = 0;
                 for (int side = -1; side <= 0; ++side) {
                     const int ti = i + (vertical ? side : 0), tj = j + (vertical ? 0 : side);  // the tile
                     if (ti < 0 || tj < 0 || ti >= m.W || tj >= m.H) continue;
@@ -193,11 +193,16 @@ void fit_codes(TileMap& m, const std::vector<Ground>& stack, const Staging& g) {
                     seen_from(t, hi, on);
                     const int a = (i - ti) + 2 * (j - tj), b = (i2 - ti) + 2 * (j2 - tj);
                     const int far_a = a ^ (vertical ? 1 : 2), far_b = b ^ (vertical ? 1 : 2);
-                    if (on[far_a] != on[far_b]) continue;  // the border runs straight on, or two borders meet
+                    if (on[far_a] != on[far_b]) {  // the border runs straight on, or two borders meet
+                        straight_on += on[far_a] == on[a];
+                        continue;
+                    }
                     const bool first_alone = on[far_a] == on[b];
                     lean += (first_alone ? 1 : -1) * (side < 0 ? 1 : -1);
                 }
-                if (lean) wants.push_back({static_cast<int>(m.codes.corner(i, j)), static_cast<int>(m.codes.corner(i2, j2)), lean > 0 ? 1 : -1});
+                const int a = static_cast<int>(m.codes.corner(i, j)), b = static_cast<int>(m.codes.corner(i2, j2));
+                if (lean) wants.push_back({a, b, lean > 0 ? 1 : -1});
+                else if (straight_on && stack[static_cast<std::size_t>(hi)].calm) wants.push_back({a, b, 0});
             }
     std::vector<std::vector<int>> at(m.codes.code.size());  // per corner: its wants
     for (std::size_t w = 0; w < wants.size(); ++w) {
@@ -206,8 +211,9 @@ void fit_codes(TileMap& m, const std::vector<Ground>& stack, const Staging& g) {
     }
     std::vector<uint8_t>& code = m.codes.code;
     // What it costs to give corner c this code: a border that does not lean
-    // counts 1, one that leans the wrong way 3. Only the wants whose other
-    // corner is settled count.
+    // into its turn counts 2, one that leans the wrong way 6, and one that
+    // leans where it should run level 1. Only the wants whose other corner is
+    // settled count.
     const auto cost = [&](int c, int value, const std::vector<bool>& settled) {
         int total = 0;
         for (const int w : at[static_cast<std::size_t>(c)]) {
@@ -215,15 +221,33 @@ void fit_codes(TileMap& m, const std::vector<Ground>& stack, const Staging& g) {
             const int other = want.a == c ? want.b : want.a;
             if (!settled[static_cast<std::size_t>(other)]) continue;
             const int lean = want.a == c ? lean_of(value, code[static_cast<std::size_t>(other)]) : lean_of(code[static_cast<std::size_t>(other)], value);
-            total += lean == want.lean ? 0 : (lean == 0 ? 1 : 3);
+            total += lean == want.lean ? 0 : (want.lean == 0 ? 1 : (lean == 0 ? 2 : 6));
         }
         return total;
     };
+    // How many of the corners beside c have this code: what is drawn at two
+    // such corners is alike, which shows.
+    const auto alike = [&](int c, int value) {
+        const int i = c % cols, j = c / cols;
+        const std::size_t at_c = static_cast<std::size_t>(c);
+        int n = 0;
+        if (i > 0) n += code[at_c - 1] == value;
+        if (i + 1 < cols) n += code[at_c + 1] == value;
+        if (j > 0) n += code[at_c - static_cast<std::size_t>(cols)] == value;
+        if (j + 1 < rows) n += code[at_c + static_cast<std::size_t>(cols)] == value;
+        return n;
+    };
     const auto choose = [&](int c, const std::vector<bool>& settled) {
-        int best = code[static_cast<std::size_t>(c)], least = cost(c, best, settled);  // its own code, unless another is better
-        for (int value = 0; value < g.codes; ++value) {
-            const int t = cost(c, value, settled);
-            if (t < least) best = value, least = t;
+        // Its own code, unless another is better: cheaper, or as cheap and
+        // less like the corners beside it. The others are tried from its own
+        // code on, so that which of two equally good ones it gets is as random
+        // as its own code.
+        const int own = code[static_cast<std::size_t>(c)];
+        int best = own, least = cost(c, own, settled), same = alike(c, own);
+        for (int k = 1; k < g.codes; ++k) {
+            const int value = (own + k) % g.codes;
+            const int t = cost(c, value, settled), a = alike(c, value);
+            if (t < least || (t == least && a < same)) best = value, least = t, same = a;
         }
         const bool changed = best != code[static_cast<std::size_t>(c)];
         code[static_cast<std::size_t>(c)] = static_cast<uint8_t>(best);
@@ -294,7 +318,7 @@ struct Tiler::Impl {
         c.wander = hi.wander;
         c.slant = lean_of(ca, cb) * kLean + r.range(-0.1, 0.1);
         // the border stays clear of the two patches all the way across the strip
-        const double room = (g.T - 2 * g.band) / 2.0 - 2.5 - (g.band + 0.5) * (c.slant < 0 ? -c.slant : c.slant);
+        const double room = ((g.T - 2 * g.band) / 2.0 - 2.5 - (g.band + 0.5) * (c.slant < 0 ? -c.slant : c.slant)) * hi.sway;
         c.at += r.range(-room, room);
         return c;
     }
@@ -397,7 +421,8 @@ struct Tiler::Impl {
                             const double by = line(left, enters(0, 2), right, enters(1, 3), x + 0.5);
                             const double da = x + 0.5 - bx, db = y + 0.5 - by;
                             const auto quarter = [&](int q) {
-                                return round_quarter((q & 1) ? -da : da, (q & 2) ? -db : db, (q & 1) ? T - b - bx : bx - b, (q & 2) ? T - b - by : by - b);
+                                return round_quarter((q & 1) ? -da : da, (q & 2) ? -db : db, std::min(ground.round, (q & 1) ? T - b - bx : bx - b),
+                                                     std::min(ground.round, (q & 2) ? T - b - by : by - b));
                             };
                             double d;  // how far outside ground k the pixel lies
                             if (count == 1) d = quarter(on[0] ? 0 : (on[1] ? 1 : (on[2] ? 2 : 3)));
@@ -526,6 +551,12 @@ struct Tiler::Impl {
 
         // Every ground is drawn over the whole map; a pixel takes the ink of
         // the ground that lies there.
+        Grid air(w, h);
+        bool any_air = false;
+        for (std::size_t i = 0; i < air.v.size(); ++i) {
+            air.v[i] = stack[top.v[i]].air;
+            any_air = any_air || air.v[i];
+        }
         std::vector<Canvas> drawn(static_cast<std::size_t>(n));
         for (int k = 0; k < n; ++k) {
             if (!used(k)) continue;
@@ -533,6 +564,7 @@ struct Tiler::Impl {
             for (std::size_t i = 0; i < cover.v.size(); ++i) cover.v[i] = top.v[i] == k;
             Where where;
             where.cover = &cover;
+            if (any_air) where.air = &air;
             drawn[static_cast<std::size_t>(k)] = stack[static_cast<std::size_t>(k)].material->draw(*laid.layout[static_cast<std::size_t>(k)], where);
         }
         Canvas c(w, h, Ink{}, false);
@@ -680,6 +712,43 @@ std::vector<Ground> top_grounds() {
     s[5].straight = true;
     s[5].rim_dark = -2;
     s[5].shadow = 2;
+    return s;
+}
+
+std::vector<Ground> side_grounds() {
+    std::vector<Ground> s(5);
+    s[0].material = find_material("air");
+    s[0].air = true;
+    // ground to walk on: its top runs level, close to the middle of the tiles
+    s[1].material = find_material("soil");
+    s[1].wander = 1.6;
+    s[1].sway = 0.4;
+    s[1].round = 7.0;
+    s[1].calm = true;
+    s[2].material = find_material("deep");
+    s[2].wander = 3.0;
+    s[3].material = find_material("rock");
+    s[3].wander = 2.0;
+    s[4].material = find_material("brick");
+    s[4].straight = true;
+    return s;
+}
+
+std::vector<Ground> wall_grounds() {
+    std::vector<Ground> s(2);
+    s[0].material = find_material("air");
+    s[0].air = true;
+    s[1].material = find_material("wall");
+    s[1].straight = true;
+    return s;
+}
+
+std::vector<Ground> platform_grounds() {
+    std::vector<Ground> s(2);
+    s[0].material = find_material("air");
+    s[0].air = true;
+    s[1].material = find_material("platform");
+    s[1].straight = true;
     return s;
 }
 

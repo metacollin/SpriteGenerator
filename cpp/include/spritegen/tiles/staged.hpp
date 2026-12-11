@@ -93,7 +93,8 @@ struct CodeMap {
     uint8_t variant_at(int i, int j) const { return variant[tile(i, j)]; }
 };
 
-// Codes and variants from hashes of the positions.
+// Codes and variants from hashes of the positions. Corners that lie side by
+// side get different codes where the number of codes allows it.
 CodeMap hashed_codes(int W, int H, bool wrap, const Staging& g, uint64_t seed);
 // The map of the single tile (i, j) of `m`.
 CodeMap tile_codes(const CodeMap& m, int i, int j);

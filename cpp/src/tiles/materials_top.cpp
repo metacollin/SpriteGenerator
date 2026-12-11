@@ -5,36 +5,10 @@
 #include <map>
 #include <utility>
 
+#include "materials_internal.hpp"
 #include "spritegen/tiles/draw.hpp"
 
 namespace spritegen::tiles {
-
-namespace {
-
-double hue_jitter(const Tint& t, const char* name, double degrees) {
-    return FeatureRng(t.seed, salt(name)).range(-degrees, degrees);
-}
-
-// Reads a grid of a layout: around the torus, or 0 beyond the edge of an open one.
-struct Read {
-    bool wrap;
-    uint8_t operator()(const Grid& g, int x, int y) const { return wrap ? g.get(x, y) : g.open(x, y); }
-};
-
-// Does the material show at (x, y)?
-struct Cover {
-    const Grid* grid;
-    bool wrap;
-    bool operator()(int x, int y) const { return !grid || (wrap ? grid->get(x, y) : grid->open(x, y)) != 0; }
-};
-
-// one tone lighter or darker, on the same ramp
-Ink toned(Ink ink, int delta) {
-    ink.tone = Canvas::moved(ink.tone, delta);
-    return ink;
-}
-
-}  // namespace
 
 // ================================================================= grass ==
 
@@ -559,8 +533,6 @@ enum Kinds : uint8_t { kGap = 0, kBoard = 1 };
 const int kRowH = 8, kLen = 32;
 const int kOffset[4] = {5, 21, 12, 27};
 
-int floor_div(int a, int b) { return (a >= 0 ? a : a - b + 1) / b; }
-
 // What one board looks like.
 struct Board {
     uint8_t ramp[2] = {kOak, kOak};
@@ -674,7 +646,13 @@ const std::vector<Material>& materials() {
         {"sand", sand_inks, draw_sand, nullptr, 1, 1},      {"water", water_inks, draw_water, nullptr, 1, 1},
         {"cobble", cobble_inks, draw_cobble, cobble_pieces, 1, 1},
         {"planks", planks_inks, draw_planks, nullptr, planks::kLen, 4 * planks::kRowH},
-        {"brick", brick_inks, draw_brick, nullptr, 16, 16},
+        {"air", air_inks, draw_air, nullptr, 1, 1, true},
+        {"soil", soil_inks, draw_soil, nullptr, 1, 1},
+        {"deep", deep_inks, draw_deep, nullptr, 1, 1},
+        {"rock", rock_inks, draw_rock, rock_pieces, 1, 1},
+        {"brick", brick_inks, draw_brick, nullptr, 32, 32},  // two bricks, four courses: where a brick may be missing
+        {"wall", wall_inks, draw_wall, nullptr, 32, 32},
+        {"platform", platform_inks, draw_platform, nullptr, 32, 32, true},
     };
     return all;
 }

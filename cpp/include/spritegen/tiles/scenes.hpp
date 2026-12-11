@@ -29,7 +29,9 @@ Image assemble(TileSet& ts, const Scene& sc, int frame);
 // neighbours instead of each tile's canonical guess). Must equal assemble().
 Image render_whole(TileSet& ts, const Scene& sc, int frame);
 
-// draws `src` over `dst` where it is opaque
+// Draws `src` over `dst`, pixel by pixel: where `src` is opaque it replaces
+// `dst`, where it is partly transparent the two are mixed (alpha is straight,
+// not premultiplied). Both pictures have the same size.
 void over(Image& dst, const Image& src);
 
 // Top-down sample map: a pond with a sandy shore, a dirt path, a cobbled
@@ -50,6 +52,13 @@ struct SideScene {
 };
 
 SideScene side_scene(uint64_t seed);
+// The same maps for the terrain tiles (see terrain.hpp), drawn in this order:
+// the wall in the background (wall_grounds()), the terrain (side_grounds()),
+// the platforms (platform_grounds()). The codes are fitted to the borders.
+struct SideMaps {
+    TileMap wall, terrain, platform;
+};
+SideMaps side_maps(uint64_t seed, const Staging& g);
 std::vector<LayerDef> side_stack();
 std::vector<LayerDef> plat_stack();
 std::vector<LayerDef> bg_stack();

@@ -64,12 +64,17 @@ void antialias(Image& img, const Canvas& c, const SmoothOptions& o) {
         OkLabCache cache;
         for (std::size_t i = 0; i < n; ++i) lab[i] = cache.get(img.get(static_cast<int>(i % static_cast<std::size_t>(w)), static_cast<int>(i / static_cast<std::size_t>(w))));
     }
+    // Pixels without colour (alpha 0) are open air: the edge of what stands
+    // against it is smoothed with partial alpha.
+    std::vector<uint8_t> clear(n);
+    for (std::size_t i = 0; i < n; ++i) clear[i] = img.rgba[4 * i + 3] == 0;
     // is there an edge worth smoothing between two neighbouring pixels?
     const auto edge = [&](int x0, int y0, int x1, int y1) {
         if (!c.has(x0, y0) || !c.has(x1, y1)) return false;
         const std::size_t i = c.idx(x0, y0), j = c.idx(x1, y1);
         if (o.mode == Smooth::selective && (c.px[i].kind == c.px[j].kind || c.px[i].kind == kCrisp || c.px[j].kind == kCrisp))
             return false;
+        if (clear[i] || clear[j]) return clear[i] != clear[j];
         return delta_e(lab[i], lab[j]) >= o.min_contrast;
     };
     // What a pixel takes from its neighbours: weights and weighted colours.
@@ -84,6 +89,7 @@ void antialias(Image& img, const Canvas& c, const SmoothOptions& o) {
         if (weight < 0.1) return;  // too faint to be worth a colour of its own
         // the figure keeps its colour: in-between pixels go on the lower kind
         if (c.px[c.idx(x, y)].kind > c.px[c.idx(from_x, from_y)].kind) return;
+        if (clear[c.idx(from_x, from_y)]) return;  // air has no colour to give
         Take& t = take[c.idx(x, y)];
         const OkLab& s = lab[c.idx(from_x, from_y)];
         const int64_t wq = std::llround(weight * kWeightUnit);
@@ -150,9 +156,17 @@ void antialias(Image& img, const Canvas& c, const SmoothOptions& o) {
         const double cap = 0.6, weight = static_cast<double>(t.w) / kWeightUnit;
         const double scale = weight > cap ? cap / weight : 1.0;
         const double keep = 1.0 - weight * scale, unit = scale / (kWeightUnit * kColourUnit);
+        const int x = static_cast<int>(i % static_cast<std::size_t>(w)), y = static_cast<int>(i / static_cast<std::size_t>(w));
+        if (clear[i]) {
+            // open air: the colour of what it takes, as far as it takes it
+            const double each = 1.0 / (static_cast<double>(t.w) * kColourUnit);
+            const OkLab taken{static_cast<double>(t.L) * each, static_cast<double>(t.a) * each, static_cast<double>(t.b) * each};
+            const uint32_t alpha = static_cast<uint32_t>(std::llround(255.0 * weight * scale));
+            img.set(x, y, from_lab(taken, alpha << 24));
+            continue;
+        }
         const OkLab out{lab[i].L * keep + static_cast<double>(t.L) * unit, lab[i].a * keep + static_cast<double>(t.a) * unit,
                         lab[i].b * keep + static_cast<double>(t.b) * unit};
-        const int x = static_cast<int>(i % static_cast<std::size_t>(w)), y = static_cast<int>(i / static_cast<std::size_t>(w));
         img.set(x, y, from_lab(out, img.get(x, y)));
     }
 }

@@ -39,6 +39,10 @@ struct Where {
     // (tufts, flowers, glints) is drawn only where its foot is on the
     // material, and may then reach over the material's border.
     const Grid* cover = nullptr;
+    // Side view: nonzero where there is open air, on a grid of the layout's
+    // size; null: nowhere. A material dresses what faces the air: turf on
+    // top of the soil, lit ledges, dark undersides.
+    const Grid* air = nullptr;
 };
 
 // top-down
@@ -58,8 +62,22 @@ Inks planks_inks(const Tint& t);
 Canvas draw_planks(Layout& layout, const Where& where = {});
 
 // side view
+Inks air_inks(const Tint& t);  // one ramp without colour: transparent
+Canvas draw_air(Layout& layout, const Where& where = {});
+Inks soil_inks(const Tint& t);
+Canvas draw_soil(Layout& layout, const Where& where = {});  // with turf where the air is above it
+Inks deep_inks(const Tint& t);
+Canvas draw_deep(Layout& layout, const Where& where = {});
+Inks rock_inks(const Tint& t);
+Canvas draw_rock(Layout& layout, const Where& where = {});
+// The boulders of the rock: which boulder every pixel belongs to.
+Stones rock_pieces(Layout& layout);
 Inks brick_inks(const Tint& t);
-Canvas draw_brick(Layout& layout, const Where& where = {});
+Canvas draw_brick(Layout& layout, const Where& where = {});  // with a cornice where the air is above it
+Inks wall_inks(const Tint& t);
+Canvas draw_wall(Layout& layout, const Where& where = {});   // a brick wall in the background
+Inks platform_inks(const Tint& t);
+Canvas draw_platform(Layout& layout, const Where& where = {});
 
 struct Material {
     const char* name;
@@ -72,10 +90,13 @@ struct Material {
     // repeats its structure every so many pixels, counted from the world's
     // origin. 1 for materials without a lattice.
     int period_x, period_y;
+    // Some of its pixels have no colour: the air, the space under a platform.
+    bool open = false;
 };
 
-// All materials, and one by name ("grass", "dirt", "sand", "water", "cobble",
-// "planks", "brick"); null if there is none of that name.
+// All materials, and one by name; null if there is none of that name.
+// Top-down: "grass", "dirt", "sand", "water", "cobble", "planks". Side view:
+// "air", "soil", "deep", "rock", "brick", "wall", "platform".
 const std::vector<Material>& materials();
 const Material* find_material(std::string_view name);
 

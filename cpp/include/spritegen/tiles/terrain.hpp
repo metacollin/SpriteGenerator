@@ -24,6 +24,10 @@
 //     rim and casts a shadow on what lies lower; banks shade the water, and
 //     the water laps at them.
 //
+// In side view the lowest ground is open air. Tiles are transparent there,
+// and the outline of what stands against the air is smoothed with partial
+// alpha, so that the tiles can be put over any background.
+//
 // The picture of a tile is that of a map of one tile, drawn with a margin
 // that covers what the tile knows of its neighbours, so that a map drawn in
 // one piece and the same map put together from tiles are the same picture.
@@ -59,6 +63,18 @@ struct Ground {
     bool water = false;    // lies below its banks: they shade it, and it laps at them
     int foam_ramp = -1;    // water: the ramp of its material that the foam is drawn in
     int damp = 0;          // tone steps on its pixels next to water
+    // Side view. Open air is the lowest ground of a stack: its tiles are
+    // transparent there, and every material is told where it is, to dress
+    // what faces it (see Where::air).
+    bool air = false;
+    // How a winding border crosses an edge and turns a corner: `sway` is the
+    // share of its room along the edge that it uses (1: all of it; ground to
+    // walk on wants less), `round` the widest rounding of a corner in pixels,
+    // and a calm border runs level wherever it runs straight on (see
+    // fit_codes).
+    double sway = 1.0;
+    double round = 64.0;
+    bool calm = false;
 };
 
 // The grounds and codes at the corners of W x H tiles, and a variant per tile.
@@ -86,9 +102,14 @@ TileId tile_id(const TileMap& m, int i, int j);
 
 // Chooses the codes of the corners along winding borders so that every border
 // leans into its turns: a coast that runs at a slant across the map then
-// comes out as a wavy line, not as a flight of stairs. All other corners keep
-// their codes. It takes two codes to choose from, and three to meet every wish
-// along a coast.
+// comes out as a wavy line, not as a flight of stairs. Where the border of a
+// calm ground runs straight on, it is kept from leaning. All other corners
+// keep their codes. It takes two codes to choose from, and three to meet
+// every wish along a coast. Of the codes that serve a corner equally well it
+// gets the one that fewest of the corners beside it have, so that what is
+// drawn at two neighbouring corners is not alike; level ground asks for the
+// codes at the two ends of an edge to be alike in thirds (0 and 3, 1 and 4),
+// which leaves a choice from six codes on.
 void fit_codes(TileMap& m, const std::vector<Ground>& stack, const Staging& g);
 
 // Draws tiles and maps. Tiles are made when first asked for and kept.
@@ -120,5 +141,13 @@ private:
 
 // The top-down stack: 0 water, 1 sand, 2 dirt, 3 grass, 4 cobbles, 5 planks.
 std::vector<Ground> top_grounds();
+
+// Side view. The terrain: 0 air, 1 soil with turf, 2 deep soil, 3 rock,
+// 4 brick. Two more layers are tile sets of their own, to be drawn behind and
+// in front of it: a wall in the background (0 air, 1 wall) and platforms
+// (0 air, 1 platform: a beam along the top of where the platform's corners lie).
+std::vector<Ground> side_grounds();
+std::vector<Ground> wall_grounds();
+std::vector<Ground> platform_grounds();
 
 }  // namespace spritegen::tiles

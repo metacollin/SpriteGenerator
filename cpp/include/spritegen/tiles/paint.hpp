@@ -122,6 +122,10 @@ uint32_t mix(uint32_t a, uint32_t b, double t);
 // in-between colour, at most two per step. Diagonals, single pixels and tight
 // curves are left crisp, and lines one pixel thick keep their full colour
 // (their in-between pixels fall beside them). Reach: max_run + 1 pixels.
+//
+// A pixel whose colour has alpha 0 is open air. Where something stands
+// against it, the in-between pixels lie in the air and carry its colour with
+// partial alpha, so that the picture can be put over any background.
 enum class Smooth {
     none,
     selective,  // only edges between pixels of different kinds

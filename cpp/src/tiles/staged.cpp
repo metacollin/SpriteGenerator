@@ -509,8 +509,23 @@ CodeMap hashed_codes(int W, int H, bool wrap, const Staging& g, uint64_t seed) {
     CodeMap m(W, H, wrap);
     const FeatureRng base(seed, salt("tile_codes"));
     const auto at = [](int i, int j) { return (static_cast<uint64_t>(static_cast<uint32_t>(j)) << 32) | static_cast<uint32_t>(i); };
+    const auto drawn = [&](int i, int j) { return base.fork(1).fork(at(i, j)).below(g.codes); };
     for (int j = 0; j < m.rows(); ++j)
-        for (int i = 0; i < m.cols(); ++i) m.code[m.corner(i, j)] = static_cast<uint8_t>(base.fork(1).fork(at(i, j)).below(g.codes));
+        for (int i = 0; i < m.cols(); ++i) {
+            int code = drawn(i, j);
+            if ((i + j) & 1) {
+                // Every other corner, in a chequer pattern, avoids the codes
+                // of its four neighbours if it can: no two corners side by
+                // side are alike then, and neither is what is drawn at them.
+                const auto beside = [&](int di, int dj) { return wrap ? drawn(wrapi(i + di, W), wrapi(j + dj, H)) : drawn(i + di, j + dj); };
+                const int next[4] = {beside(-1, 0), beside(1, 0), beside(0, -1), beside(0, 1)};
+                for (int tries = 0; tries < g.codes; ++tries) {
+                    if (code != next[0] && code != next[1] && code != next[2] && code != next[3]) break;
+                    code = (code + 1) % g.codes;
+                }
+            }
+            m.code[m.corner(i, j)] = static_cast<uint8_t>(code);
+        }
     for (int j = 0; j < H; ++j)
         for (int i = 0; i < W; ++i) m.variant[m.tile(i, j)] = static_cast<uint8_t>(base.fork(2).fork(at(i, j)).below(g.variants));
     return m;

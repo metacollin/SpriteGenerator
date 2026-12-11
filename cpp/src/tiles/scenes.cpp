@@ -58,8 +58,18 @@ Image render_whole(TileSet& ts, const Scene& sc, int frame) {
 }
 
 void over(Image& dst, const Image& src) {
-    for (std::size_t i = 0; i < src.rgba.size(); i += 4)
-        if (src.rgba[i + 3]) std::memcpy(&dst.rgba[i], &src.rgba[i], 4);
+    for (std::size_t i = 0; i < src.rgba.size(); i += 4) {
+        const int sa = src.rgba[i + 3], da = dst.rgba[i + 3];
+        if (sa == 0) continue;
+        if (sa == 255 || da == 0) {
+            std::memcpy(&dst.rgba[i], &src.rgba[i], 4);
+            continue;
+        }
+        // in whole numbers, so that every machine mixes alike
+        const int rest = da * (255 - sa), total = sa * 255 + rest;  // the alpha that results, times 255
+        for (int k = 0; k < 3; ++k) dst.rgba[i + k] = static_cast<uint8_t>((src.rgba[i + k] * sa * 255 + dst.rgba[i + k] * rest + total / 2) / total);
+        dst.rgba[i + 3] = static_cast<uint8_t>((total + 127) / 255);
+    }
 }
 
 Scene top_scene(uint64_t seed) {
@@ -183,6 +193,17 @@ SideScene side_scene(uint64_t seed) {
     for (int i = 5; i <= 7; ++i) sc.plat.at(i, h[5] - 3) = 1;
     for (int i = bx - 4; i <= bx - 2; ++i) sc.plat.at(i, h[bx] - 3) = 1;
     return sc;
+}
+
+SideMaps side_maps(uint64_t seed, const Staging& g) {
+    const SideScene sc = side_scene(seed);
+    const auto map = [&](const Scene& scene, const std::vector<Ground>& stack) {
+        TileMap m(scene.W, scene.H, g, seed);
+        m.ground = scene.s;
+        fit_codes(m, stack, g);
+        return m;
+    };
+    return {map(sc.bg, wall_grounds()), map(sc.main, side_grounds()), map(sc.plat, platform_grounds())};
 }
 
 std::vector<LayerDef> side_stack() {

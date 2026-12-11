@@ -77,6 +77,8 @@ public:
         for (int y = 0; y < h_; ++y)
             for (int x = 0; x < w_; ++x) moved.at(x + dx_, y + dy_) = st.labels.get(x, y);
         st.labels = moved;
+        for (int& x : st.home_x) x = mod(x + dx_, w_);
+        for (int& y : st.home_y) y = mod(y + dy_, h_);
         return st;
     }
     std::vector<Spot> spots(uint64_t key, double min_dist, int fw, int fh) override {
@@ -479,11 +481,13 @@ TEST_SUITE(tiles_draw) {
 }
 
 TEST_SUITE(tiles_materials) {
-    CHECK(materials().size() == 7 && find_material("cobble") && find_material("cobble")->pieces && !find_material("grass")->pieces &&
-              !find_material("lava"),
+    CHECK(materials().size() == 13 && find_material("cobble") && find_material("cobble")->pieces && !find_material("grass")->pieces &&
+              find_material("rock") && find_material("rock")->pieces && find_material("air") && find_material("air")->open &&
+              find_material("platform")->open && !find_material("soil")->open && !find_material("lava"),
           "the list of materials is wrong");
     for (const Material& mat : materials()) {
         const Inks inks = mat.inks(Tint{0, 5});
+        const bool air = std::string_view(mat.name) == "air";
         for (const int size : {32, 64}) {
             TorusLayout L(size, size, 5), L2(size, size, 5), L3(size, size, 6);
             const Canvas c = mat.draw(L, {});
@@ -496,14 +500,24 @@ TEST_SUITE(tiles_materials) {
             }
             CHECK(bad == 0, "%s: %d pixels use an ink that does not exist", mat.name, bad);
             CHECK(c.px == mat.draw(L2, {}).px, "%s is not repeatable at %d px", mat.name, size);
-            CHECK(!(c.px == mat.draw(L3, {}).px), "%s does not depend on the seed", mat.name);
-            // the finished picture: opaque, and richer than the old five shades
+            if (!air) CHECK(!(c.px == mat.draw(L3, {}).px), "%s does not depend on the seed", mat.name);
+            // The finished picture: opaque, and richer than the old five
+            // shades. An open material has pixels without any colour instead;
+            // the air has no others.
             const Image img = render(c, inks);
-            int clear = 0;
+            int clear = 0, partly = 0, tinted = 0;
             for (int y = 0; y < size; ++y)
-                for (int x = 0; x < size; ++x) clear += (img.get(x, y) >> 24) != 255;
-            CHECK(clear == 0, "%s: %d pixels are not opaque", mat.name, clear);
-            if (size == 64) CHECK(count_colors(img) >= 8 && count_colors(img) < 400, "%s: %d colours", mat.name, count_colors(img));
+                for (int x = 0; x < size; ++x) {
+                    const uint32_t px = img.get(x, y);
+                    clear += (px >> 24) == 0;
+                    partly += (px >> 24) != 0 && (px >> 24) != 255;
+                    tinted += (px >> 24) == 0 && px != 0;
+                }
+            CHECK(tinted == 0, "%s: %d transparent pixels have a colour", mat.name, tinted);
+            if (!mat.open) CHECK(clear == 0 && partly == 0, "%s: %d pixels are not opaque", mat.name, clear + partly);
+            if (air) CHECK(clear == size * size, "air: %d of %d pixels are clear", clear, size * size);
+            if (mat.open && !air) CHECK(clear > size * size / 4 && clear < size * size, "%s: %d of %d pixels are clear", mat.name, clear, size * size);
+            if (size == 64 && !air) CHECK(count_colors(img) >= 8 && count_colors(img) < 400, "%s: %d colours", mat.name, count_colors(img));
         }
         // Drawing is local: the layout's content moved gives the same picture, moved.
         {
@@ -517,7 +531,8 @@ TEST_SUITE(tiles_materials) {
             CHECK(diff == 0, "%s: moving the layout by %d, %d changes %ld pixels", mat.name, dx, dy, diff);
         }
         // What stands on a material is left out where the material does not
-        // show; the ground is drawn all the same.
+        // show; the ground is drawn all the same. (Grass and the platform
+        // are drawn to fit where they end.)
         {
             TorusLayout L(64, 64, 11), L2(64, 64, 11);
             const Grid nowhere(64, 64, 0);
@@ -530,13 +545,15 @@ TEST_SUITE(tiles_materials) {
                 standing += none.px[i].kind == kCrisp;
             }
             CHECK(standing == 0, "%s: %ld crisp pixels where the material does not show", mat.name, standing);
-            if (std::string_view(mat.name) != "grass") CHECK(ground == 0, "%s: the ground changes in %ld pixels with the cover", mat.name, ground);
+            const std::string_view name = mat.name;
+            if (name != "grass" && name != "platform") CHECK(ground == 0, "%s: the ground changes in %ld pixels with the cover", mat.name, ground);
         }
     }
     // the two worlds differ in colour, not in drawing
     for (const Material& mat : materials()) {
         const Inks temperate = mat.inks(Tint{0, 5}), coast = mat.inks(Tint{1, 5});
-        CHECK(temperate.ramps.size() == coast.ramps.size() && temperate.ramps[1] != coast.ramps[1], "%s: the worlds do not differ in colour", mat.name);
+        CHECK(temperate.ramps.size() == coast.ramps.size(), "%s: the worlds have different ramps", mat.name);
+        if (temperate.ramps.size() > 1) CHECK(temperate.ramps[1] != coast.ramps[1], "%s: the worlds do not differ in colour", mat.name);
     }
     // the pieces of the cobbles: every pixel belongs to one, and the picture's joints lie between them
     {
