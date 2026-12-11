@@ -170,6 +170,10 @@ struct RaceParams {
 Labels growth_race(Labels seeds, const RaceParams& p, FeatureRng rng, bool wrap = true,
                    std::vector<int32_t>* cost = nullptr);
 
+// The connected pieces of the nonzero cells (4 neighbours), numbered from 1 in
+// reading order of their first cell; zero cells become walls.
+Labels label_pieces(const Grid& g, bool wrap = true);
+
 // Eden growth: `count` times, a random free cell beside the cluster (the
 // nonzero cells) joins it. `allowed`, when given, limits where it may grow.
 Grid eden(Grid g, int count, FeatureRng rng, bool wrap = true, const Grid* allowed = nullptr);

@@ -97,8 +97,15 @@ target_link_libraries(spritegen-cli PRIVATE spritegen Threads::Threads)
 add_library(spritetiles STATIC
   cpp/src/tiles/automata.cpp
   cpp/src/tiles/core.cpp
+  cpp/src/tiles/draw.cpp
   cpp/src/tiles/engine.cpp
+  cpp/src/tiles/lab.cpp
+  cpp/src/tiles/lab_studies.cpp
+  cpp/src/tiles/layout.cpp
   cpp/src/tiles/materials.cpp
+  cpp/src/tiles/materials_side.cpp
+  cpp/src/tiles/materials_top.cpp
+  cpp/src/tiles/paint.cpp
   cpp/src/tiles/preview.cpp
   cpp/src/tiles/scenes.cpp
 )
@@ -127,6 +134,7 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_rig.cpp
     cpp/tests/test_tiles.cpp
     cpp/tests/test_automata.cpp
+    cpp/tests/test_tiles_paint.cpp
   )
   target_link_libraries(spritegen_tests PRIVATE spritegen spritetiles Threads::Threads)
   foreach(suite core golden classic_invariants detmath feature_rng model_identity model_relations genhooks model_reuse
@@ -138,7 +146,8 @@ if(SPRITEGEN_BUILD_TESTS)
                 clips clip_export golden_clips
                 rig_fk rig_build rig_anim golden_rig rig_hd rig_texture golden_rig_hd rig_variety
                 tiles_seams tiles_determinism tiles_fills
-                automata_1d automata_2d automata_growth automata_ornament)
+                automata_1d automata_2d automata_growth automata_ornament
+                tiles_paint tiles_antialias tiles_layout tiles_draw tiles_materials tiles_lab)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
 

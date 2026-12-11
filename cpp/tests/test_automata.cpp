@@ -473,6 +473,19 @@ TEST_SUITE(automata_growth) {
         CHECK(pieces(40, 40, true, [&](int x, int y) { return out.get(x, y) != 0; }) == 1, "aggregate is not in one piece");
         CHECK(out == dla(g, 150, base.fork(4), true), "aggregation is not repeatable");
     }
+    // labelled pieces: numbered in reading order, joined across the edge only on a torus
+    {
+        Grid g(6, 4);
+        const char* art[4] = {"#..#.#", "#....#", "..##..", "#....."};
+        for (int y = 0; y < 4; ++y)
+            for (int x = 0; x < 6; ++x) g.at(x, y) = art[y][x] == '#';
+        const Labels open = label_pieces(g, false), torus = label_pieces(g, true);
+        const uint16_t W = Labels::kWall;
+        const std::vector<uint16_t> want_open = {1, W, W, 2, W, 3, 1, W, W, W, W, 3, W, W, 4, 4, W, W, 5, W, W, W, W, W};
+        const std::vector<uint16_t> want_torus = {1, W, W, 2, W, 1, 1, W, W, W, W, 1, W, W, 3, 3, W, W, 1, W, W, W, W, W};
+        CHECK(open.v == want_open, "pieces on an open grid are labelled wrongly");
+        CHECK(torus.v == want_torus, "pieces on a torus are labelled wrongly");
+    }
 }
 
 TEST_SUITE(automata_ornament) {

@@ -440,6 +440,37 @@ Labels growth_race(Labels l, const RaceParams& p, FeatureRng rng, bool wrap, std
     return l;
 }
 
+Labels label_pieces(const Grid& g, bool wrap) {
+    Labels l(g.w, g.h);
+    std::vector<int> stack;
+    uint16_t next = 1;
+    for (int start = 0; start < g.w * g.h; ++start) {
+        if (!g.v[static_cast<std::size_t>(start)]) {
+            l.v[static_cast<std::size_t>(start)] = Labels::kWall;
+            continue;
+        }
+        if (l.v[static_cast<std::size_t>(start)]) continue;
+        l.v[static_cast<std::size_t>(start)] = next;
+        stack.push_back(start);
+        while (!stack.empty()) {
+            const int at = stack.back();
+            stack.pop_back();
+            const int x = at % g.w, y = at / g.w;
+            static const int kDx[4] = {1, -1, 0, 0}, kDy[4] = {0, 0, 1, -1};
+            for (int k = 0; k < 4; ++k) {
+                const int nx = x + kDx[k], ny = y + kDy[k];
+                if (!wrap && !g.inside(nx, ny)) continue;
+                const std::size_t n = g.idx(nx, ny);
+                if (!g.v[n] || l.v[n]) continue;
+                l.v[n] = next;
+                stack.push_back(static_cast<int>(n));
+            }
+        }
+        next = next == Labels::kWall - 1 ? 1 : static_cast<uint16_t>(next + 1);  // labels are reused beyond 65534 pieces
+    }
+    return l;
+}
+
 Grid eden(Grid g, int count, FeatureRng rng, bool wrap, const Grid* allowed) {
     const std::size_t n = g.v.size();
     std::vector<uint32_t> frontier;

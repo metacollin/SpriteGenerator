@@ -1,5 +1,7 @@
 // tilegen: connectable pixel-art tile sets.
 //
+//   tilegen lab [--out DIR]       the automata lab: every candidate rule at
+//                                 tile scale, on labelled sheets
 //   tilegen legacy [--out DIR]    the first look prototype (16 px): scenes,
 //                                 material swatches and raw corner sets
 #include <cstdio>
@@ -8,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "spritegen/gif.hpp"
 #include "spritegen/png.hpp"
 #include "spritegen/tiles.hpp"
 
@@ -26,6 +29,8 @@ void usage(FILE* f) {
     std::fprintf(f,
                  "usage: tilegen <command> [--out DIR] [--seed N]\n"
                  "commands:\n"
+                 "  lab      the automata lab: every candidate rule on labelled sheets\n"
+                 "  hero     the hero materials in full colour (32 px)\n"
                  "  legacy   the first look prototype (16 px): scenes, swatches, corner sets\n");
 }
 
@@ -64,6 +69,95 @@ long differing_pixels(const Image& a, const Image& b) {
     long diff = 0;
     for (std::size_t i = 0; i < a.rgba.size(); i += 4) diff += std::memcmp(&a.rgba[i], &b.rgba[i], 4) != 0;
     return diff;
+}
+
+// Writes frames as an animated PNG (exact colours) and, when they have few
+// enough colours, as a GIF.
+void save_animation(const std::string& base, const std::vector<Image>& frames, int centiseconds) {
+    std::vector<ApngFrame> apng;
+    for (const Image& f : frames) apng.push_back({&f, static_cast<uint16_t>(centiseconds), 100});
+    if (!write_file(base + ".png", encode_apng(apng))) die("cannot write " + base + ".png");
+    const std::vector<uint8_t> gif = encode_gif(frames, std::vector<uint16_t>(frames.size(), static_cast<uint16_t>(centiseconds)));
+    if (!gif.empty() && !write_file(base + ".gif", gif)) die("cannot write " + base + ".gif");
+}
+
+void run_lab(const Options& o) {
+    for (const LabSheet& sheet : automata_lab(o.seed)) {
+        save(o.out + "/" + sheet.name + ".png", sheet.image);
+        std::printf("%s.png  %d x %d\n", sheet.name.c_str(), sheet.image.width, sheet.image.height);
+    }
+    std::vector<Image> lava;
+    for (const Image& f : lab_lava_frames(o.seed)) lava.push_back(upscale(f, 4));
+    save_animation(o.out + "/lab_lava", lava, 14);
+    std::printf("lab_lava.png, lab_lava.gif  %zu frames\n", lava.size());
+}
+
+Image crop(const Image& src, int x, int y, int w, int h) {
+    Image out;
+    out.resize(w, h);
+    for (int j = 0; j < h; ++j)
+        for (int i = 0; i < w; ++i) out.set(i, j, src.get(x + i, y + j));
+    return out;
+}
+
+// The hero materials in full colour. Each is drawn as one piece of material
+// without repeats (what rich matching aims for) and as one 32-pixel tile
+// repeated, at three strengths of anti-aliasing. Two sheets put them next to
+// the first prototype and next to each other.
+void run_hero(const Options& o) {
+    Tint tint;
+    tint.seed = o.seed;
+    struct Hero {
+        const char* name;
+        int legacy;  // the same material in the first prototype
+        Inks (*inks)(const Tint&);
+        Canvas (*draw)(Layout&);
+    };
+    const Hero heroes[] = {{"grass", kGrass, grass_inks, draw_grass},
+                           {"cobble", kCobble, cobble_inks, draw_cobble},
+                           {"water", kWater, water_inks, draw_water},
+                           {"brick", kBrick, brick_inks, draw_brick}};
+    Ctx old;
+    old.T = 32;
+    old.S = 2;
+    old.band = 4;
+    old.seed = o.seed;
+    const Palette old_pal = make_palette(old);
+    std::vector<SheetItem> compare, smooth;
+    for (const Hero& hero : heroes) {
+        const Inks inks = hero.inks(tint);
+        const Image before = swatch(old, old_pal, hero.legacy, 3, -1, 0);
+        compare.push_back({before, {std::string(hero.name) + ": first prototype", std::to_string(count_colors(before)) + " colours, 3 x 3 tiles"}, 0});
+        for (Smooth mode : {Smooth::none, Smooth::selective, Smooth::full}) {
+            const char* tag = mode == Smooth::none ? "crisp" : (mode == Smooth::selective ? "sel" : "full");
+            SmoothOptions so;
+            so.mode = mode;
+            TorusLayout wide(96, 96, o.seed);
+            const Canvas cw = hero.draw(wide);
+            Image iw = resolve(cw, inks);
+            antialias(iw, cw, so);
+            save(o.out + "/hero_" + hero.name + "_wide_" + tag + ".png", iw);
+            TorusLayout one(32, 32, o.seed);
+            const Canvas ct = hero.draw(one);
+            Image it = resolve(ct, inks);
+            antialias(it, ct, so);
+            save(o.out + "/hero_" + hero.name + "_tile_" + tag + ".png", repeat(it, 3, 3));
+            const std::string colours = std::to_string(count_colors(iw)) + " colours";
+            if (mode == Smooth::selective) {
+                compare.push_back({iw, {std::string(hero.name) + ": now", colours + ", one piece"}, 0});
+                std::printf("%-7s %s in 96 x 96\n", hero.name, colours.c_str());
+            }
+            const char* label = mode == Smooth::none ? "no anti-aliasing" : (mode == Smooth::selective ? "selective" : "full");
+            smooth.push_back({crop(iw, 8, 8, 40, 30), {std::string(hero.name) + ": " + label, colours}, 0});
+        }
+    }
+    SheetOptions so;
+    so.columns = 4;
+    so.zoom = 3;
+    save(o.out + "/hero_compare.png", make_sheet("Hero materials at 32 px: the first prototype and now", compare, so));
+    so.columns = 3;
+    so.zoom = 8;
+    save(o.out + "/hero_antialias.png", make_sheet("Anti-aliasing at three strengths (8 x zoom)", smooth, so));
 }
 
 // The first look prototype, kept as the baseline that later rounds are compared with.
@@ -164,7 +258,9 @@ void run_legacy(const Options& o) {
 
 int main(int argc, char** argv) {
     const Options o = parse(argc, argv);
-    if (o.command == "legacy") run_legacy(o);
+    if (o.command == "lab") run_lab(o);
+    else if (o.command == "hero") run_hero(o);
+    else if (o.command == "legacy") run_legacy(o);
     else die("unknown command " + o.command);
     return 0;
 }
