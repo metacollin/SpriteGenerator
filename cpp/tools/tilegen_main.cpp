@@ -329,7 +329,7 @@ void run_top(const Options& o) {
             bool side;         // the grounds at its left and right corners instead
         };
         const Spot spots[] = {{"the bank of the plateau", "a cut through earth", 7, 4, 0, false},
-                              {"the mound", "blades hang over its bank and stand before it", 7, 4, 5, false},
+                              {"the mound", "blades hang over its bank", 7, 4, 5, false},
                               {"the side of the mound", "no face east or west: a rim and the shadow", 7, 4, 5, true},
                               {"the terrace", "the fronts of its last stones", 5, -1, 0, false},
                               {"the deck", "a board in shadow under its edge", 6, -1, 0, false}};
