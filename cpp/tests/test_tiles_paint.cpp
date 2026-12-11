@@ -481,9 +481,10 @@ TEST_SUITE(tiles_draw) {
 }
 
 TEST_SUITE(tiles_materials) {
-    CHECK(materials().size() == 13 && find_material("cobble") && find_material("cobble")->pieces && !find_material("grass")->pieces &&
+    CHECK(materials().size() == 17 && find_material("cobble") && find_material("cobble")->pieces && !find_material("grass")->pieces &&
               find_material("rock") && find_material("rock")->pieces && find_material("air") && find_material("air")->open &&
-              find_material("platform")->open && !find_material("soil")->open && !find_material("lava"),
+              find_material("platform")->open && !find_material("soil")->open && find_material("lava") && find_material("cracked") &&
+              find_material("thatch") && find_material("carpet") && !find_material("carpets"),
           "the list of materials is wrong");
     for (const Material& mat : materials()) {
         const Inks inks = mat.inks(Tint{0, 5});
@@ -517,7 +518,9 @@ TEST_SUITE(tiles_materials) {
             if (!mat.open) CHECK(clear == 0 && partly == 0, "%s: %d pixels are not opaque", mat.name, clear + partly);
             if (air) CHECK(clear == size * size, "air: %d of %d pixels are clear", clear, size * size);
             if (mat.open && !air) CHECK(clear > size * size / 4 && clear < size * size, "%s: %d of %d pixels are clear", mat.name, clear, size * size);
-            if (size == 64 && !air) CHECK(count_colors(img) >= 8 && count_colors(img) < 400, "%s: %d colours", mat.name, count_colors(img));
+            // (the field of a rug is woven from three or four yarns)
+            const int least = std::string_view(mat.name) == "carpet" ? 3 : 8;
+            if (size == 64 && !air) CHECK(count_colors(img) >= least && count_colors(img) < 400, "%s: %d colours", mat.name, count_colors(img));
         }
         // Drawing is local: the layout's content moved gives the same picture, moved. In every frame, if the material moves.
         for (int frame = 0; frame < mat.frames; ++frame) {

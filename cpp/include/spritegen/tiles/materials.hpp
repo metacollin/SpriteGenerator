@@ -14,6 +14,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -37,7 +38,8 @@ struct Where {
     // Nonzero where the material shows, on a grid of the layout's size; null:
     // everywhere. The ground is drawn in full either way. What stands on it
     // (tufts, flowers, glints) is drawn only where its foot is on the
-    // material, and may then reach over the material's border.
+    // material, and may then reach over the material's border. A built
+    // thing may dress its edges: the band of a rug, the ridge of a roof.
     const Grid* cover = nullptr;
     // Side view: nonzero where there is open air, on a grid of the layout's
     // size; null: nowhere. A material dresses what faces the air: turf on
@@ -46,6 +48,9 @@ struct Where {
     // For a material that moves: the frame of its loop, from 0 to
     // Material::frames - 1.
     int frame = 0;
+    // For a material that comes in several designs (the carpet): which one.
+    // Any number will do.
+    uint64_t design = 0;
 };
 
 // top-down
@@ -70,6 +75,28 @@ Canvas draw_cobble(Layout& layout, const Where& where = {});
 Stones cobble_pieces(Layout& layout);
 Inks planks_inks(const Tint& t);
 Canvas draw_planks(Layout& layout, const Where& where = {});
+// Dry clay, shrunk into plates.
+Inks cracked_inks(const Tint& t);
+Canvas draw_cracked(Layout& layout, const Where& where = {});
+// Lava glows in a loop of kLavaFrames frames: bright fronts travel through
+// it in rings and spirals. lava_phase gives the step of the loop (0 to
+// kLavaFrames - 1; the front passes at the last) that the lava at a pixel of
+// the world is in; it repeats every 32 pixels each way.
+constexpr int kLavaFrames = 8;
+int lava_phase(int wx, int wy, int frame);
+Inks lava_inks(const Tint& t);  // ramps: 0 the crust, 1 the glow, 2 crust in the light of the glow
+Canvas draw_lava(Layout& layout, const Where& where = {});
+// A roof of straw in courses; rule 30 frays the lower edge of each.
+Inks thatch_inks(const Tint& t);
+Canvas draw_thatch(Layout& layout, const Where& where = {});
+// A woven rug: a field of diamonds, and a band of figures along the edge of
+// where it shows. One-dimensional automata draw both (rule 90 and its kin).
+// It comes in kCarpetDesigns designs (see Where::design); carpet_design says
+// which automata draw one of them: "border: rule 150; field: code 420".
+extern const int kCarpetDesigns;
+std::string carpet_design(int design);
+Inks carpet_inks(const Tint& t);  // ramps: 0 red, 1 yellow, 2 undyed wool, 3 blue, 4 green
+Canvas draw_carpet(Layout& layout, const Where& where = {});
 
 // side view
 Inks air_inks(const Tint& t);  // one ramp without colour: transparent
@@ -107,8 +134,9 @@ struct Material {
 };
 
 // All materials, and one by name; null if there is none of that name.
-// Top-down: "grass", "dirt", "sand", "water", "cobble", "planks". Side view:
-// "air", "soil", "deep", "rock", "brick", "wall", "platform".
+// Top-down: "grass", "dirt", "sand", "water", "cobble", "planks", "cracked",
+// "lava", "thatch", "carpet".
+// Side view: "air", "soil", "deep", "rock", "brick", "wall", "platform".
 const std::vector<Material>& materials();
 const Material* find_material(std::string_view name);
 

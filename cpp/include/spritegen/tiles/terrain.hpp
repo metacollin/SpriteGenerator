@@ -30,7 +30,11 @@
 //   * water is shallow along its banks, in two bands, and laps at them: the
 //     foam comes in and goes out with the wave that its ripples ride on
 //     (see water_phase in materials.hpp), in a loop of a few frames; sand
-//     and earth are wet beside it.
+//     and earth are wet beside it;
+//   * molten rock has cooled to a line of crust along its banks, and the
+//     ground beside it is scorched;
+//   * a roof stands on a wall, which shows along its south side in the
+//     shadow of the eaves; a rug has a fringe at either end.
 //
 // In side view the lowest ground is open air. Tiles are transparent there,
 // and the outline of what stands against the air is smoothed with partial
@@ -64,6 +68,7 @@ enum class Face : uint8_t {
     cut,    // a cut through a side-view material (earth, rock, brickwork), lit along its top and dark at its foot
     front,  // the fronts of what the ground is made of: its own last rows, darker (cobbles, blocks)
     board,  // the edge of a deck: a board in shadow
+    wall,   // the wall that a roof stands on: any material, in the shadow of the eaves along its top
 };
 
 // One layer of a stack. Where two grounds meet, the higher one (later in the
@@ -77,6 +82,9 @@ struct Ground {
     // material's name.
     int tone = 0;
     const char* label = nullptr;
+    // Which of its material's designs it shows, for a material that has
+    // several (the carpet); below 0: the tile set's seed chooses.
+    int design = -1;
     // The border against lower ground: straight along the middle of the tiles
     // (built things), or winding, with bays and bulges of up to this many
     // pixels on top of its course (0 to 4).
@@ -90,10 +98,17 @@ struct Ground {
     bool water = false;    // lies below its banks: they shade it, and it laps at them
     int foam_ramp = -1;    // water: the ramp of its material that the foam is drawn in
     int shallow_ramp = -1; // water: the ramp of its material for the pixels along the banks, where the ground shows through
-    // Tone steps on its pixels beside water: twice this at the water's edge
-    // (in place of the rim), once in a band of two more pixels behind it,
-    // whose far side is broken.
+    // Molten rock: nothing shades what glows. Where it meets other ground it
+    // has cooled, to a line of crust in ramp `crust_ramp` of its material.
+    bool molten = false;
+    int crust_ramp = 0;
+    // Tone steps on its pixels beside water or molten rock (wet, or
+    // scorched): twice this at the edge (in place of the rim), once in a
+    // band of two more pixels behind it, whose far side is broken.
     int damp = 0;
+    // A rug: threads of this ramp of its material lie on the lower ground
+    // above and below it, two pixels long, in every other column. -1: none.
+    int fringe = -1;
     // Top-down: ground that stands this many pixels above the rest (0: none;
     // at most 2 * band - 7 of the staging, 9 for 32-pixel tiles; fronts: at
     // most band - 3). Along its south side it shows a face of that height:
@@ -101,8 +116,9 @@ struct Ground {
     // the ground there, and the rest covers the ground's own last rows.
     // Blades of grass hang over the top of a cut and stand in front of its
     // foot. The shadow of raised ground falls down and to the right, in
-    // place of `shadow`. A cut is one through the material `cut`; a board
-    // is drawn in ramp `face_ramp` of the ground's own inks.
+    // place of `shadow`. A cut is one through the material `cut`, and a
+    // wall is built of it; a board is drawn in ramp `face_ramp` of the
+    // ground's own inks.
     int raised = 0;
     Face face = Face::cut;
     const Material* cut = nullptr;
@@ -193,6 +209,13 @@ std::vector<Ground> top_grounds();
 // The same with raised ground: the cobbles are a terrace, the planks a deck,
 // and 7 is a plateau: grass that stands higher, on a bank of earth.
 std::vector<Ground> raised_grounds();
+// A village: 0 water, 1 dirt, 2 grass, 3 cobbles, 4 planks, 5 and 6 rugs
+// (of two designs that the seed chooses), 7 a roof of thatch on a wall of
+// boards.
+std::vector<Ground> village_grounds();
+// Badlands: 0 lava, 1 dirt, 2 cracked earth, 3 cobbles, 4 a mesa: lighter
+// dirt that stands higher, on a cut through the earth.
+std::vector<Ground> badlands_grounds();
 // What a ground is called: its label, or the name of its material.
 const char* name_of(const Ground& ground);
 

@@ -20,6 +20,9 @@ int top_of(uint8_t bits) {
 
 double smoothstep(double t) { return t <= 0 ? 0.0 : (t >= 1 ? 1.0 : t * t * (3 - 2 * t)); }
 
+// A face that shows a material of its own: Ground::cut.
+bool shows_cut(Face face) { return face == Face::cut || face == Face::wall; }
+
 // How far (a, b) lies outside the quarter of the plane where both are
 // negative, when a quarter of an ellipse with half-axes ra and rb rounds the
 // quarter's corner off (negative inside; measured along the ray from the
@@ -304,11 +307,11 @@ struct Tiler::Impl {
         }
         for (std::size_t k = 0; k < stack.size(); ++k) {
             Ground& ground = stack[k];
-            if (ground.face == Face::cut && !ground.cut) ground.raised = 0;
+            if (shows_cut(ground.face) && !ground.cut) ground.raised = 0;
             ground.raised = std::clamp(ground.raised, 0, ground.face == Face::front ? g.band - 3 : 2 * g.band - 7);
             rise = std::max(rise, ground.raised);
             int first = first_ramp[k] + ground.face_ramp;
-            if (ground.raised && ground.face == Face::cut) {
+            if (ground.raised && shows_cut(ground.face)) {
                 first = static_cast<int>(inks.ramps.size());
                 for (const Ramp& r : ground.cut->inks(tint).ramps) inks.add(r);
             }
@@ -546,7 +549,7 @@ struct Tiler::Impl {
             out.flat = top;
             for (int k = 0; k < n; ++k) {
                 const Ground& ground = stack[static_cast<std::size_t>(k)];
-                if (used(k) && ground.raised && ground.face == Face::cut)
+                if (used(k) && ground.raised && shows_cut(ground.face))
                     out.cut[static_cast<std::size_t>(k)] = std::make_unique<StagedLayout>(source, salt(ground.cut->name), m.codes);
             }
         }
@@ -621,6 +624,9 @@ struct Tiler::Impl {
             where.cover = &cover;
             if (any_air) where.air = &air;
             where.frame = frame % stack[static_cast<std::size_t>(k)].material->frames;
+            const int design = stack[static_cast<std::size_t>(k)].design;
+            // (left to the seed, two grounds of one material that follow each other in the stack differ)
+            where.design = design >= 0 ? static_cast<uint64_t>(design) : (mix64(seed ^ 0x64657369676EULL) >> 8) + static_cast<uint64_t>(k);
             drawn[static_cast<std::size_t>(k)] = stack[static_cast<std::size_t>(k)].material->draw(*laid.layout[static_cast<std::size_t>(k)], where);
         }
         Canvas c(w, h, Ink{}, false);
@@ -656,16 +662,24 @@ struct Tiler::Impl {
                     else if (ground.foam_ramp >= 0 && (chance.open(x, y) & 3) < share) foam.push_back(i);
                     else if (first && out) tone -= 1;
                     else if (bank <= 18) tone += 1;  // the shallows
+                } else if (ground.molten) {
+                    // Cooled where it meets other ground: a line of crust, of a kind of its own.
+                    bool cooled = false;
+                    for (int dy = -1; dy <= 1; ++dy)
+                        for (int dx = -1; dx <= 1; ++dx) cooled = cooled || !stack[static_cast<std::size_t>(at(x + dx, y + dy))].molten;
+                    if (cooled) ink = Ink{static_cast<uint8_t>(first_ramp[static_cast<std::size_t>(k)] + ground.crust_ramp), 3, static_cast<uint8_t>(k * 8 + 7)};
                 } else {
-                    // Wet ground beside water: a dark line at the water's
-                    // edge and a damp band of two more pixels behind it,
-                    // whose far side is broken.
+                    // Wet ground beside water, scorched ground beside
+                    // molten rock: a dark line at the edge and a band of two
+                    // more pixels behind it, whose far side is broken.
                     int wet = 0;
                     if (ground.damp) {
                         int near = 99;
                         for (int dy = -3; dy <= 3; ++dy)
-                            for (int dx = -3; dx <= 3; ++dx)
-                                if (dx * dx + dy * dy < near && stack[static_cast<std::size_t>(at(x + dx, y + dy))].water) near = dx * dx + dy * dy;
+                            for (int dx = -3; dx <= 3; ++dx) {
+                                const Ground& other = stack[static_cast<std::size_t>(at(x + dx, y + dy))];
+                                if (dx * dx + dy * dy < near && (other.water || other.molten)) near = dx * dx + dy * dy;
+                            }
                         wet = near <= 2 ? 2 : (near <= 5 || (near <= 10 && kept(x, y)) ? 1 : 0);
                     }
                     tone += wet * ground.damp;
@@ -700,6 +714,20 @@ struct Tiler::Impl {
                 if (!nook.empty()) ink.tone = Canvas::moved(ink.tone, nook[i]);
                 c.set_at(i, ink);
             }
+        }
+        // The fringe of a rug: threads on the lower ground above and below it.
+        for (int k = 0; k < n; ++k) {
+            const Ground& ground = stack[static_cast<std::size_t>(k)];
+            if (!used(k) || ground.fringe < 0) continue;
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; x += 2) {
+                    if (at(x, y) >= k) continue;
+                    const bool first = at(x, y - 1) == k || at(x, y + 1) == k;
+                    const bool second = !first && ((at(x, y - 2) == k && at(x, y - 1) < k) || (at(x, y + 2) == k && at(x, y + 1) < k));
+                    if (!first && !second) continue;
+                    c.set_at(static_cast<std::size_t>(y) * w + x,
+                             Ink{static_cast<uint8_t>(first_ramp[static_cast<std::size_t>(k)] + ground.fringe), static_cast<uint8_t>(first ? 5 : 4), kCrisp});
+                }
         }
         for (const std::size_t i : foam) {
             const int k = top.v[i];
@@ -794,7 +822,7 @@ struct Tiler::Impl {
                     if (level_at(x - 1, y - 1) > own) shade = 2;
                     else if (level_at(x - 2, y - 2) > own) shade = whole || level_at(x - 2, y - 2) >= own + 6 ? 1 : 0;
                     else if (level_at(x - 3, y - 3) >= own + 6) shade = rough && whole ? 1 : 0;
-                    if (!shade) continue;
+                    if (!shade || stack[top.v[i]].molten) continue;
                     Ink ink = c.px[i];
                     ink.tone = Canvas::moved(ink.tone, -shade);
                     ink.kind = kCrisp;
@@ -805,7 +833,15 @@ struct Tiler::Impl {
                 const int d = f.depth, height = f.height;
                 const bool ends = hang_at(x + 1, y).height == 0 && level_at(x + 1, y) < raised(f.ground);  // the face ends to the right of this pixel
                 Ink ink;
-                if (ground.face == Face::cut) {
+                if (ground.face == Face::wall) {
+                    // blades of the ground below stand before its foot
+                    if (f.border < 0 && stack[top.v[i]].teeth && d >= height - 1 && blade(x, y + height - d + 1) && (d == height || (chance.open(x, y) & 1))) continue;
+                    ink = cut[f.ground].px[i];
+                    ink.ramp = static_cast<uint8_t>(ink.ramp + face_ramp[f.ground]);
+                    // in the shadow of the eaves at its top, in two steps; dark where it stands on the ground, and where it ends
+                    const int tone = d == 1 ? -3 : (d == 2 ? -2 : (d == 3 || d == height || ends ? -1 : 0));
+                    ink.tone = Canvas::moved(ink.tone, tone);
+                } else if (ground.face == Face::cut) {
                     // blades: of the ground above over the first rows (they are its own pixels), of the ground below before the last
                     if (f.border >= 0 && ground.teeth && d <= 2 && blade(x, y - d + 1) && (d == 1 || (chance.open(x, y) & 1))) continue;
                     if (f.border < 0 && stack[top.v[i]].teeth && d >= height - 1 && blade(x, y + height - d + 1) && (d == height || (chance.open(x, y) & 1))) continue;
@@ -959,6 +995,69 @@ std::vector<Ground> raised_grounds() {
     plateau.cut = find_material("deep");
     plateau.rim_lit = -1;
     s.push_back(plateau);
+    return s;
+}
+
+std::vector<Ground> village_grounds() {
+    std::vector<Ground> s(8);
+    s[0].material = find_material("water");
+    s[0].water = true;
+    s[0].foam_ramp = 2;
+    s[0].shallow_ramp = 3;
+    s[1].material = find_material("dirt");
+    s[1].wander = 3.2;
+    s[1].rim_dark = -1;
+    s[1].damp = -1;
+    s[2].material = find_material("grass");
+    s[2].wander = 3.6;
+    s[2].teeth = true;
+    s[2].rim_lit = -1;
+    s[2].rim_dark = -2;
+    s[2].shadow = 1;
+    s[3].material = find_material("cobble");
+    s[3].straight = true;
+    s[4].material = find_material("planks");
+    s[4].straight = true;
+    s[4].rim_dark = -2;
+    s[4].shadow = 2;
+    for (int k = 5; k <= 6; ++k) {
+        Ground& rug = s[static_cast<std::size_t>(k)];
+        rug.material = find_material("carpet");
+        rug.label = k == 5 ? "rug" : "second rug";
+        rug.straight = true;
+        rug.rim_dark = -1;
+        rug.shadow = 1;
+        rug.fringe = 2;  // undyed wool
+    }
+    s[7].material = find_material("thatch");
+    s[7].label = "roof";
+    s[7].straight = true;
+    s[7].raised = 9;
+    s[7].face = Face::wall;
+    s[7].cut = find_material("planks");
+    return s;
+}
+
+std::vector<Ground> badlands_grounds() {
+    std::vector<Ground> s(5);
+    s[0].material = find_material("lava");
+    s[0].molten = true;
+    s[0].crust_ramp = 0;
+    s[1].material = find_material("dirt");
+    s[1].wander = 3.2;
+    s[1].rim_dark = -1;
+    s[1].damp = -1;
+    s[2].material = find_material("cracked");
+    s[2].wander = 3.4;
+    s[2].damp = -1;
+    s[3].material = find_material("cobble");
+    s[3].straight = true;
+    s[4] = s[1];
+    s[4].label = "mesa";
+    s[4].tone = 1;
+    s[4].raised = 9;
+    s[4].face = Face::cut;
+    s[4].cut = find_material("deep");
     return s;
 }
 

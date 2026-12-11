@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
+#include <vector>
 
 namespace spritegen::tiles {
 
@@ -173,6 +175,104 @@ TileMap raised_map(uint64_t seed, const Staging& g, bool raised) {
         }
     }
     fit_codes(m, raised ? raised_grounds() : top_grounds(), g);
+    return m;
+}
+
+namespace {
+
+// How far (x, y) is from the line through the points given, in corners.
+double path_distance(double x, double y, const std::vector<std::pair<double, double>>& path) {
+    double best = 1e9;
+    for (std::size_t k = 0; k + 1 < path.size(); ++k) {
+        const double ax = path[k].first, ay = path[k].second;
+        const double vx = path[k + 1].first - ax, vy = path[k + 1].second - ay;
+        const double t = std::clamp(((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy), 0.0, 1.0);
+        const double ex = x - ax - t * vx, ey = y - ay - t * vy;
+        best = std::min(best, std::sqrt(ex * ex + ey * ey));
+    }
+    return best;
+}
+
+double in_ellipse(double x, double y, double cx, double cy, double rx, double ry) {
+    return std::sqrt(((x - cx) / rx) * ((x - cx) / rx) + ((y - cy) / ry) * ((y - cy) / ry));
+}
+
+}  // namespace
+
+TileMap village_map(uint64_t seed, const Staging& g) {
+    enum : uint8_t { kWater, kDirt, kGrass, kCobble, kPlanks, kRug, kRug2, kRoof };
+    TileMap m(22, 14, g, seed);
+    FeatureRng r(seed, salt("village_map"));
+    const int qx = 9 + r.below(2), qy = 6 + r.below(2);  // the square: 5 x 4 corners
+    const int fx = 8 + r.below(2), fy = 1;               // the floor: 7 x 4
+    const int ax = 1 + r.below(2), ay = 2 + r.below(2);  // huts
+    const int bx = 17 + r.below(2), by = 1 + r.below(2);
+    const int cx = 15 + r.below(3), cy = 9 + r.below(2);
+    const double px = 3.6 + r.range(-0.4, 0.6);          // the pond
+    const double py = 10.6 + r.range(-0.3, 0.4);
+    const double prx = 2.5 + r.range(-0.2, 0.4);
+    const double pry = 1.9 + r.range(-0.2, 0.3);
+    // the road: in from the left, through the square, out to the right; a path up to the floor and one to the last hut
+    const std::vector<std::pair<double, double>> road = {{-1.0, 6.4 + r.range(-0.6, 0.6)}, {5.0, 6.8 + r.range(-0.5, 0.5)}, {qx + 2.0, qy + 1.5},
+                                                         {17.0, 6.6 + r.range(-0.6, 0.6)}, {23.0, 7.2 + r.range(-0.8, 0.8)}};
+    const std::vector<std::pair<double, double>> lane = {{qx + 2.0, qy + 1.5}, {fx + 3.0, fy + 3.0}};
+    const std::vector<std::pair<double, double>> yard = {{qx + 3.0, qy + 2.5}, {cx + 1.5, cy - 0.5}};
+    const auto box = [](int i, int j, int x, int y, int w, int h) { return i >= x && i < x + w && j >= y && j < y + h; };
+    for (int j = 0; j <= m.H; ++j)
+        for (int i = 0; i <= m.W; ++i) {
+            uint8_t t = kGrass;
+            if (path_distance(i, j, road) < 0.9 || path_distance(i, j, lane) < 0.6 || path_distance(i, j, yard) < 0.6) t = kDirt;
+            if (in_ellipse(i, j, px, py, prx, pry) < 1.0) t = kWater;
+            if (box(i, j, qx, qy, 5, 4)) t = kCobble;
+            if (box(i, j, fx, fy, 7, 4)) t = kPlanks;
+            if (box(i, j, fx + 1, fy + 1, 3, 2)) t = kRug;
+            if (box(i, j, fx + 5, fy + 1, 1, 2)) t = kRug2;
+            if (box(i, j, ax, ay, 4, 3) || box(i, j, bx, by, 4, 3) || box(i, j, cx, cy, 3, 3)) t = kRoof;
+            m.at(i, j) = t;
+        }
+    fit_codes(m, village_grounds(), g);
+    return m;
+}
+
+TileMap badlands_map(uint64_t seed, const Staging& g) {
+    enum : uint8_t { kLava, kDirt, kCracked, kCobble, kMesa };
+    TileMap m(22, 14, g, seed);
+    FeatureRng r(seed, salt("badlands_map"));
+    const double lx = 7.0 + r.range(-1.0, 1.0);  // the lake
+    const double ly = 8.2 + r.range(-0.5, 0.5);
+    const double lrx = 3.3 + r.range(-0.3, 0.5);
+    const double lry = 2.3 + r.range(-0.2, 0.4);
+    // the stream: down from the mesa on the right into the lake
+    const std::vector<std::pair<double, double>> stream = {{18.0 + r.range(-1.0, 1.0), 2.0}, {15.5 + r.range(-0.8, 0.8), 5.5 + r.range(-0.5, 0.5)},
+                                                           {12.0 + r.range(-0.5, 0.5), 7.0 + r.range(-0.5, 0.5)}, {lx, ly}};
+    // a basin that has dried out
+    const double bx = 16.5 + r.range(-1.0, 1.0), by = 10.8 + r.range(-0.5, 0.5);
+    const int road_x = 1 + r.below(2), road_y = 4 + r.below(2);  // what is left of a road: 6 x 2 corners, with a gap
+    const int gap = 2 + r.below(3);
+    const int butte_x = 1 + r.below(3), butte_y = 10 + r.below(2);
+    for (int j = 0; j <= m.H; ++j)
+        for (int i = 0; i <= m.W; ++i) {
+            uint8_t t = kDirt;
+            // the ground has cracked in the heat around the lava
+            if (in_ellipse(i, j, lx, ly, lrx + 2.4, lry + 2.0) < 1.0 || path_distance(i, j, stream) < 2.1 || in_ellipse(i, j, bx, by, 3.2, 1.9) < 1.0) t = kCracked;
+            if (i >= road_x && i < road_x + 6 && j >= road_y && j < road_y + 2 && i != road_x + gap) t = kCobble;
+            if (path_distance(i, j, stream) < 0.75 || in_ellipse(i, j, lx, ly, lrx, lry) < 1.0) t = kLava;
+            m.at(i, j) = t;
+        }
+    // the mesa along the top: two rows deep, and three in stretches; the stream comes out of it
+    int deep_left = 0;
+    for (int i = 0; i <= m.W; ++i) {
+        const bool dip = r.chance(0.3);
+        if (deep_left == 0 && dip) deep_left = 2 + r.below(3);
+        const int rows = deep_left > 0 ? 3 : 2;
+        if (deep_left > 0) --deep_left;
+        for (int j = 0; j < rows; ++j)
+            if (m.get(i, j) != kLava) m.at(i, j) = kMesa;
+    }
+    for (int j = butte_y; j < butte_y + 3; ++j)
+        for (int i = butte_x; i < butte_x + 3; ++i)
+            if (m.get(i, j) == kDirt && !((i == butte_x || i == butte_x + 2) && j == butte_y + 2)) m.at(i, j) = kMesa;
+    fit_codes(m, badlands_grounds(), g);
     return m;
 }
 

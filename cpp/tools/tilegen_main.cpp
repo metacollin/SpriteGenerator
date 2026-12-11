@@ -9,6 +9,9 @@
 //                                 platforms) over several backdrops, in two
 //                                 worlds; the layers by themselves; the
 //                                 tiles; close-ups; swatches
+//   tilegen more [--out DIR]      more top-down grounds: cracked earth, lava
+//                                 in motion, roofs of thatch, rugs; a village
+//                                 and badlands as scenes, close-ups, swatches
 //   tilegen hero [--out DIR]      the hero materials in full colour (32 px)
 //   tilegen lab [--out DIR]       the automata lab: every candidate rule at
 //                                 tile scale, on labelled sheets
@@ -46,11 +49,12 @@ void usage(FILE* f) {
                  "  top      the top-down grounds at 32 px with rich matching: scenes, tiles, swatches;\n"
                  "           the scene in motion; the scene with raised ground\n"
                  "  side     the side view at 32 px: a scene in three layers of tiles, close-ups, swatches\n"
+                 "  more     more top-down grounds: cracked earth, lava, thatch, rugs; a village and badlands\n"
                  "  hero     the hero materials in full colour (32 px)\n"
                  "  lab      the automata lab: every candidate rule on labelled sheets\n"
                  "  legacy   the first look prototype (16 px): scenes, swatches, corner sets\n"
                  "options:\n"
-                 "  --codes N   top, side: values a corner code can take (1 to 16; 1 gives classic sets)\n");
+                 "  --codes N   top, side, more: values a corner code can take (1 to 16; 1 gives classic sets)\n");
 }
 
 [[noreturn]] void die(const std::string& msg) {
@@ -354,6 +358,129 @@ void run_top(const Options& o) {
     }
 }
 
+// More top-down grounds: cracked earth, lava, thatch and rugs.
+void run_more(const Options& o) {
+    Staging rich;
+    if (o.codes > 0) rich.codes = o.codes;
+    Staging classic = rich;
+    classic.codes = 1;
+    const int T = rich.T;
+    const auto tag = [](uint64_t seed) { return "_s" + std::to_string(seed); };
+    // Two scenes, each in two worlds and in motion. Close-ups: the first
+    // tile with the given grounds at its corners (-1: any), and what is
+    // around it.
+    struct Spot {
+        const char* title;
+        const char* note;
+        int corner[4];
+    };
+    struct Sample {
+        const char* name;
+        std::vector<Ground> stack;
+        TileMap (*map)(uint64_t, const Staging&);
+        std::vector<Spot> spots;
+    };
+    const Sample samples[] = {
+        {"village", village_grounds(), village_map,
+         {{"a hut", "thatch on a wall of boards, under the eaves", {7, 7, 2, 2}},
+          {"the corner of a rug", "its band is mitred; a fringe at either end", {4, 4, 4, 5}},
+          {"the second rug", "another design, from the same yarns", {4, 4, 6, 4}}}},
+        {"badlands", badlands_grounds(), badlands_map,
+         {{"the bank of the lava", "a line of crust; the earth beside it is scorched", {0, 0, 2, 2}},
+          {"the mesa", "lighter dirt, standing on a cut through the earth", {4, 4, 1, 1}},
+          {"cracked earth", "plates from a growth race; the cracks gape in places", {2, 2, 2, 2}}}},
+    };
+    std::vector<SheetItem> close;
+    for (const Sample& sample : samples)
+        for (int world = 0; world < 2; ++world) {
+            const uint64_t seed = o.seed + static_cast<uint64_t>(world);
+            Tiler tiler(sample.stack, rich, Tint{world, seed}, seed);
+            const TileMap m = sample.map(seed, rich);
+            std::vector<Image> frames;
+            long diff = 0;
+            for (int f = 0; f < tiler.frames(); ++f) {
+                frames.push_back(tiler.assemble(m, f));
+                diff += differing_pixels(frames.back(), tiler.render(m, f));
+            }
+            std::printf("%s seed %llu, %d codes: %d frames, %zu tiles, %d colours, assembled vs whole: %ld pixels differ\n", sample.name,
+                        static_cast<unsigned long long>(seed), rich.codes, tiler.frames(), tiler.tiles_made(), count_colors(frames[0]), diff);
+            save(o.out + "/" + sample.name + tag(seed) + ".png", frames[0]);
+            if (world > 0) continue;
+            const int dropped = save_animation(o.out + "/" + sample.name + "_anim" + tag(seed), frames, 12);
+            std::printf("%s seed %llu in motion: the GIF does without %d rare colours\n", sample.name, static_cast<unsigned long long>(seed), dropped);
+            for (const Spot& spot : sample.spots) {
+                bool found = false;
+                for (int j = 1; j + 1 < m.H && !found; ++j)
+                    for (int i = 2; i + 2 < m.W && !found; ++i) {
+                        bool fits = true;
+                        for (int c = 0; c < 4; ++c) fits = fits && (spot.corner[c] < 0 || m.get(i + (c & 1), j + (c >> 1)) == spot.corner[c]);
+                        if (!fits) continue;
+                        const int w = 128, h = 80;
+                        const int x = std::clamp(i * T + T / 2 - w / 2, 0, frames[0].width - w), y = std::clamp(j * T + T / 2 - h / 2, 0, frames[0].height - h);
+                        close.push_back({crop(frames[0], x, y, w, h), {spot.title, spot.note}, 0});
+                        found = true;
+                    }
+            }
+            // the lava, larger
+            if (std::string(sample.name) == "badlands") {
+                int x0 = m.W, y0 = m.H, x1 = 0, y1 = 0;
+                for (int j = 0; j <= m.H; ++j)
+                    for (int i = 0; i <= m.W; ++i)
+                        if (sample.stack[m.get(i, j)].molten) x0 = std::min(x0, i), y0 = std::min(y0, j), x1 = std::max(x1, i), y1 = std::max(y1, j);
+                if (x0 <= x1) {
+                    const int left = std::max(0, x0 * T - T), top = std::max(0, y0 * T - T);
+                    const int right = std::min(m.W * T, x1 * T + T), bottom = std::min(m.H * T, y1 * T + T);
+                    std::vector<Image> lake;
+                    for (const Image& f : frames) lake.push_back(upscale(crop(f, left, top, right - left, bottom - top), 2));
+                    save_animation(o.out + "/badlands_lava" + tag(seed), lake, 12);
+                }
+            }
+        }
+    SheetOptions so;
+    so.columns = 3;
+    so.zoom = 4;
+    save(o.out + "/more_closeups.png", make_sheet("New grounds, four times enlarged", close, so));
+
+    // Every design of the rug on a floor of boards, in both worlds.
+    std::vector<SheetItem> rugs;
+    for (int world = 0; world < 2; ++world)
+        for (int design = 0; design < kCarpetDesigns; ++design) {
+            std::vector<Ground> stack(2);
+            stack[0].material = find_material("planks");
+            stack[1].material = find_material("carpet");
+            stack[1].design = design;
+            stack[1].straight = true;
+            stack[1].rim_dark = -1;
+            stack[1].shadow = 1;
+            stack[1].fringe = 2;
+            const uint64_t seed = o.seed + static_cast<uint64_t>(world);
+            Tiler tiler(stack, rich, Tint{world, seed}, seed);
+            TileMap m(4, 3, rich, seed);
+            for (int j = 1; j <= 2; ++j)
+                for (int i = 1; i <= 3; ++i) m.at(i, j) = 1;
+            rugs.push_back({tiler.assemble(m), {"design " + std::to_string(design) + (world ? ", the other world" : ""), carpet_design(design)}, 0});
+        }
+    so.columns = 3;
+    so.zoom = 3;
+    save(o.out + "/more_rugs.png", make_sheet("Rugs: one-dimensional automata draw the border and the field", rugs, so));
+
+    // Every new ground over 8 x 8 tiles, classic and rich.
+    std::vector<SheetItem> swatches;
+    for (const char* name : {"cracked", "lava", "thatch", "carpet"})
+        for (const Staging* g : {&classic, &rich}) {
+            std::vector<Ground> stack(1);
+            stack[0].material = find_material(name);
+            Tiler tiler(stack, *g, Tint{0, o.seed}, o.seed);
+            const TileMap m(8, 8, *g, o.seed);
+            const Image img = tiler.assemble(m);
+            if (g == &rich) save(o.out + "/swatch_" + name + ".png", img);
+            swatches.push_back({img, {std::string(name) + (g == &rich ? ": rich" : ": classic"), std::to_string(tiler.tiles_made()) + " tiles, " + std::to_string(count_colors(img)) + " colours"}, 0});
+        }
+    so.columns = 4;
+    so.zoom = 1;
+    save(o.out + "/more_swatches.png", make_sheet("The new grounds over 8 x 8 tiles: classic and rich", swatches, so));
+}
+
 // A backdrop to put tiles over: bands of colour from `top` down to `bottom`.
 Image backdrop(int w, int h, uint32_t top, uint32_t bottom, int bands) {
     Image img;
@@ -614,6 +741,7 @@ int main(int argc, char** argv) {
     const Options o = parse(argc, argv);
     if (o.command == "top") run_top(o);
     else if (o.command == "side") run_side(o);
+    else if (o.command == "more") run_more(o);
     else if (o.command == "lab") run_lab(o);
     else if (o.command == "hero") run_hero(o);
     else if (o.command == "legacy") run_legacy(o);

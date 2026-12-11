@@ -50,6 +50,14 @@ TileMap top_map(uint64_t seed, const Staging& g);
 // top_grounds(): the same map as it looks without raised ground.
 TileMap raised_map(uint64_t seed, const Staging& g, bool raised = true);
 
+// A village for village_grounds(): huts under thatch, a dirt road to a
+// cobbled square, a pond, and a floor of boards with two rugs on it.
+TileMap village_map(uint64_t seed, const Staging& g);
+// Badlands for badlands_grounds(): a lake of lava and the stream that feeds
+// it, the earth cracked around them; a mesa along the top and a butte; what
+// is left of a paved road.
+TileMap badlands_map(uint64_t seed, const Staging& g);
+
 // Side-view sample map: rolling ground with a chasm, rock below and an
 // outcrop, a floating island, a brick ruin with a doorway in front of a
 // background wall, and thin wooden platforms. Main layers: 0 air, 1 soil,
