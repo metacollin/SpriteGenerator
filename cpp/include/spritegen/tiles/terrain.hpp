@@ -29,7 +29,8 @@
 //     falls down and to the right;
 //   * water is shallow along its banks, in two bands, and laps at them: the
 //     foam comes in and goes out with the wave that its ripples ride on
-//     (see water_phase in materials.hpp), in a loop of a few frames.
+//     (see water_phase in materials.hpp), in a loop of a few frames; sand
+//     and earth are wet beside it.
 //
 // In side view the lowest ground is open air. Tiles are transparent there,
 // and the outline of what stands against the air is smoothed with partial
@@ -89,7 +90,10 @@ struct Ground {
     bool water = false;    // lies below its banks: they shade it, and it laps at them
     int foam_ramp = -1;    // water: the ramp of its material that the foam is drawn in
     int shallow_ramp = -1; // water: the ramp of its material for the pixels along the banks, where the ground shows through
-    int damp = 0;          // tone steps on its pixels next to water
+    // Tone steps on its pixels beside water: twice this at the water's edge
+    // (in place of the rim), once in a band of two more pixels behind it,
+    // whose far side is broken.
+    int damp = 0;
     // Top-down: ground that stands this many pixels above the rest (0: none;
     // at most 2 * band - 7 of the staging, 9 for 32-pixel tiles; fronts: at
     // most band - 3). Along its south side it shows a face of that height:

@@ -166,6 +166,38 @@ TEST_SUITE(depth_water) {
         CHECK(lighter == 0, "deep water is lighter than shallow in %ld pixels", lighter);
         CHECK(darker > a.width * a.height / 2, "deep water is darker than shallow in only %ld pixels", darker);
     }
+    // Sand is wet beside the water: darker at its edge and in a band behind
+    // it, whose far side is broken; further off it is as dry as ever.
+    {
+        TileMap pool(5, 4, g, 55);
+        for (int j = 0; j <= pool.H; ++j)
+            for (int i = 0; i <= pool.W; ++i) pool.at(i, j) = static_cast<uint8_t>(i >= 2 && i <= 3 && j >= 1 && j <= 2 ? 1 : 2);
+        fit_codes(pool, stack, g);
+        TileMap dry = pool;
+        for (uint8_t& t : dry.ground) t = 2;
+        const Image a = tiler.render(pool, 0), b = tiler.render(dry, 0);
+        const Grid lies = tiler.grounds(pool);
+        long edge = 0, edge_darker = 0, band = 0, band_darker = 0, fringe = 0, fringe_darker = 0, lighter = 0, far_changed = 0;
+        for (int y = 0; y < a.height; ++y)
+            for (int x = 0; x < a.width; ++x) {
+                if (lies.get(x, y) != 2) continue;
+                int near = 999;  // the nearest water, squared
+                for (int dy = -9; dy <= 9; ++dy)
+                    for (int dx = -9; dx <= 9; ++dx)
+                        if (dx * dx + dy * dy < near && stack[lies.open(x + dx, y + dy, 2)].water) near = dx * dx + dy * dy;
+                const double d = lightness(a, x, y) - lightness(b, x, y);
+                lighter += d > 1e-9;
+                if (near <= 2) ++edge, edge_darker += d < -1e-9;
+                else if (near <= 5) ++band, band_darker += d < -1e-9;
+                else if (near <= 10) ++fringe, fringe_darker += d < -1e-9;
+                else if (near > 81) far_changed += a.get(x, y) != b.get(x, y);
+            }
+        CHECK(edge > 100 && edge_darker * 100 >= edge * 95, "sand at the water's edge is darker in only %ld of %ld pixels", edge_darker, edge);
+        CHECK(band_darker * 100 >= band * 95, "sand behind the water's edge is darker in only %ld of %ld pixels", band_darker, band);
+        CHECK(fringe_darker * 100 >= fringe * 50 && fringe_darker * 100 <= fringe * 95, "the far side of the wet band: %ld of %ld pixels are darker", fringe_darker, fringe);
+        CHECK(lighter == 0, "sand is lighter beside the water in %ld pixels", lighter);
+        CHECK(far_changed == 0, "sand far from the water differs in %ld pixels", far_changed);
+    }
     // a stack without water has one frame
     CHECK(Tiler(side_grounds(), g, Tint{0, 54}, 54).frames() == 1, "the side view has more than one frame");
 }

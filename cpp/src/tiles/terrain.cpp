@@ -657,8 +657,22 @@ struct Tiler::Impl {
                     else if (first && out) tone -= 1;
                     else if (bank <= 18) tone += 1;  // the shallows
                 } else {
+                    // Wet ground beside water: a dark line at the water's
+                    // edge and a damp band of two more pixels behind it,
+                    // whose far side is broken.
+                    int wet = 0;
+                    if (ground.damp) {
+                        int near = 99;
+                        for (int dy = -3; dy <= 3; ++dy)
+                            for (int dx = -3; dx <= 3; ++dx)
+                                if (dx * dx + dy * dy < near && stack[static_cast<std::size_t>(at(x + dx, y + dy))].water) near = dx * dx + dy * dy;
+                        wet = near <= 2 ? 2 : (near <= 5 || (near <= 10 && kept(x, y)) ? 1 : 0);
+                    }
+                    tone += wet * ground.damp;
                     const auto lower = [&](int dx, int dy) { return at(x + dx, y + dy) < k; };
-                    if (ground.rim_dark && (lower(0, 1) || lower(1, 0))) tone += ground.rim_dark;
+                    if (wet == 2) {
+                        // the wet line stands in for the rim
+                    } else if (ground.rim_dark && (lower(0, 1) || lower(1, 0))) tone += ground.rim_dark;
                     else if (ground.rim_lit && (lower(0, -1) || lower(-1, 0))) tone += ground.rim_lit;
                     // the shadow of higher ground above and to the left: two steps for tall things
                     // (what stands higher than this ground casts its shadow from the foot of its face: see below)
@@ -670,12 +684,6 @@ struct Tiler::Impl {
                     const int beyond = std::max(std::max(shade(0, -2), shade(-2, 0)), std::max(shade(-1, -2), std::max(shade(-2, -1), shade(-2, -2))));
                     if (beside) tone -= beside;
                     else if (beyond >= 2 && (ground.straight || kept(x, y))) tone -= 1;
-                    if (ground.damp) {
-                        bool wet = false;
-                        for (int dy = -2; dy <= 2 && !wet; ++dy)
-                            for (int dx = -2; dx <= 2 && !wet; ++dx) wet = dx * dx + dy * dy <= 5 && stack[static_cast<std::size_t>(at(x + dx, y + dy))].water;
-                        if (wet) tone += ground.damp;
-                    }
                 }
                 if (!nook.empty()) tone += nook[i];
                 ink.tone = Canvas::moved(ink.tone, tone);
