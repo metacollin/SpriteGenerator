@@ -3,6 +3,7 @@
 //  * side_alpha: the air is clear, the ground opaque, only its outline lies in between; layers are mixed by their alpha
 //  * side_faces: what a material shows to the air depends on the air nearby alone
 //  * side_fit: level ground comes out level, and no two corners side by side alike
+//  * side_nooks: where a floor meets a wall it is darker than in the open
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "check.hpp"
+#include "spritegen/palette.hpp"
 #include "spritegen/tiles.hpp"
 
 using namespace spritegen;
@@ -321,4 +323,38 @@ TEST_SUITE(side_fit) {
     CHECK(leaning == 0, "%ld edges under level ground still lean", leaning);
     CHECK(fitted_off * 10 < hashed_off * 8, "level ground strays %ld pixels when fitted, %ld as hashed", fitted_off, hashed_off);
     CHECK(alike * 5 < pairs, "%ld of %ld pairs of corners side by side have the same code", alike, pairs);
+}
+
+TEST_SUITE(side_nooks) {
+    // A floor of brick, and the same floor with a wall standing on its left
+    // end. In the corner between the two the floor sees little open air: its
+    // first pixels beside the wall are darker than in the open, none is
+    // lighter, and further along the floor nothing has changed.
+    Staging g;
+    const std::vector<Ground> stack = side_grounds();
+    const uint8_t brick = 4;
+    const int T = g.T;
+    TileMap open(6, 4, g, 81), nook(6, 4, g, 81);
+    for (int j = 0; j <= 4; ++j)
+        for (int i = 0; i <= 6; ++i) {
+            open.at(i, j) = j >= 3 ? brick : 0;
+            nook.at(i, j) = j >= 3 || i <= 1 ? brick : 0;
+        }
+    Tiler tiler(stack, g, Tint{0, 81}, 81);
+    const Image a = tiler.render(open), b = tiler.render(nook);
+    const int top = 2 * T + T / 2, wall = T + T / 2;  // the first row of the floor, the first column right of the wall
+    CHECK((a.get(wall, top - 1) >> 24) == 0 && (a.get(wall, top) >> 24) == 255, "the floor does not begin in row %d", top);
+    CHECK((b.get(wall, top - 1) >> 24) == 0 && (b.get(wall - 1, top - 1) >> 24) == 255, "the wall does not end in column %d", wall - 1);
+    long darker = 0, lighter = 0, far = 0;
+    for (int y = top; y < top + 2; ++y)
+        for (int x = wall; x < wall + 4; ++x) {
+            const double d = rgba_to_oklab(b.get(x, y)).L - rgba_to_oklab(a.get(x, y)).L;
+            darker += d < -1e-9;
+            lighter += d > 1e-9;
+        }
+    for (int y = 0; y < a.height; ++y)
+        for (int x = wall + T / 2; x < a.width; ++x) far += a.get(x, y) != b.get(x, y);
+    CHECK(darker >= 4, "only %ld of 8 pixels of the floor beside the wall are darker than in the open", darker);
+    CHECK(lighter == 0, "%ld pixels of the floor beside the wall are lighter than in the open", lighter);
+    CHECK(far == 0, "the wall changes %ld pixels of the floor far from it", far);
 }

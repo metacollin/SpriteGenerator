@@ -107,11 +107,72 @@ Scene top_scene(uint64_t seed) {
     return sc;
 }
 
+namespace {
+
+// The ground of the terrain stack at a corner of the scene, or at the nearest
+// one if (i, j) lies outside it. The stack has deep water below the scene's
+// grounds: where a corner has water all around it.
+uint8_t terrain_ground(const Scene& sc, int i, int j) {
+    const auto scene = [&](int x, int y) { return sc.get(std::clamp(x, 0, sc.W), std::clamp(y, 0, sc.H)); };
+    bool deep = true;
+    for (int dj = -1; dj <= 1 && deep; ++dj)
+        for (int di = -1; di <= 1 && deep; ++di) deep = scene(i + di, j + dj) == 0;
+    return static_cast<uint8_t>(deep ? 0 : scene(i, j) + 1);
+}
+
+}  // namespace
+
 TileMap top_map(uint64_t seed, const Staging& g) {
     const Scene sc = top_scene(seed);
     TileMap m(sc.W, sc.H, g, seed);
-    m.ground = sc.s;
+    for (int j = 0; j <= sc.H; ++j)
+        for (int i = 0; i <= sc.W; ++i) m.at(i, j) = terrain_ground(sc, i, j);
     fit_codes(m, top_grounds(), g);
+    return m;
+}
+
+TileMap raised_map(uint64_t seed, const Staging& g, bool raised) {
+    const Scene sc = top_scene(seed);
+    const int up = 2;  // the rows added at the top: they are grass, like the scene's first row
+    TileMap m(sc.W, sc.H + up, g, seed);
+    for (int j = 0; j <= m.H; ++j)
+        for (int i = 0; i <= m.W; ++i) m.at(i, j) = terrain_ground(sc, i, j - up);
+    if (raised) {
+        const uint8_t grass = 4, plateau = 7;
+        FeatureRng r(seed, salt("raised_map"));
+        // along the top: two rows deep, and three in stretches
+        int deep_left = 0;
+        for (int i = 0; i <= m.W; ++i) {
+            const bool dip = r.chance(0.3);
+            if (deep_left == 0 && dip) deep_left = 2 + r.below(3);
+            const int rows = deep_left > 0 ? 3 : 2;
+            if (deep_left > 0) --deep_left;
+            for (int j = 0; j < rows; ++j)
+                if (m.get(i, j) == grass) m.at(i, j) = plateau;
+        }
+        // a mound: where the lawn has room for it and a row of grass around it
+        const auto lawn = [&](double cx, double cy, double rx, double ry, double more) {
+            for (int j = 0; j <= m.H; ++j)
+                for (int i = 0; i <= m.W; ++i) {
+                    const double e = std::sqrt(((i - cx) / (rx + more)) * ((i - cx) / (rx + more)) + ((j - cy) / (ry + more)) * ((j - cy) / (ry + more)));
+                    if (e < 1.0 && m.get(i, j) != grass) return false;
+                }
+            return true;
+        };
+        const double rx = 1.7 + r.range(0.0, 0.5);
+        const double ry = 1.2 + r.range(0.0, 0.3);
+        std::vector<std::pair<double, double>> places;
+        for (int j = 2 * (up + 3); j <= 2 * (m.H - 1); ++j)
+            for (int i = 4; i <= 2 * (m.W - 2); ++i)
+                if (lawn(i / 2.0, j / 2.0, rx, ry, 1.0)) places.push_back({i / 2.0, j / 2.0});
+        if (!places.empty()) {
+            const auto [cx, cy] = places[static_cast<std::size_t>(r.below(static_cast<int>(places.size())))];
+            for (int j = 0; j <= m.H; ++j)
+                for (int i = 0; i <= m.W; ++i)
+                    if (std::sqrt(((i - cx) / rx) * ((i - cx) / rx) + ((j - cy) / ry) * ((j - cy) / ry)) < 1.0) m.at(i, j) = plateau;
+        }
+    }
+    fit_codes(m, raised ? raised_grounds() : top_grounds(), g);
     return m;
 }
 

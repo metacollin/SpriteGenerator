@@ -40,8 +40,15 @@ void over(Image& dst, const Image& src);
 Scene top_scene(uint64_t seed);
 std::vector<LayerDef> top_stack();
 // The same map for the terrain tiles (see terrain.hpp), with the grounds of
-// top_grounds() and codes fitted to its borders.
+// top_grounds() (the middle of the pond is deep water) and codes fitted to
+// its borders.
 TileMap top_map(uint64_t seed, const Staging& g);
+// The same scene with two more rows of tiles at the top, for raised ground:
+// a plateau (ground 7 of raised_grounds()) runs along the top, and a mound of
+// it stands in the lawn. The codes are fitted for raised_grounds(). Without
+// `raised` the plateau is plain grass and the codes are fitted for
+// top_grounds(): the same map as it looks without raised ground.
+TileMap raised_map(uint64_t seed, const Staging& g, bool raised = true);
 
 // Side-view sample map: rolling ground with a chasm, rock below and an
 // outcrop, a floating island, a brick ruin with a doorway in front of a

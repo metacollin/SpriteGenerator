@@ -261,9 +261,15 @@ Canvas draw_cobble(Layout& L, const Where&) {
 // ================================================================= water ==
 
 namespace water {
-enum Ramps { kMain, kLight, kFoam };
+enum Ramps { kMain, kLight, kFoam, kShallow };
 enum Kinds : uint8_t { kLens = 0, kSurface = 1, kLine = 2, kGlint = kCrisp };
+const int kWave = 32;  // the wave repeats every so many pixels sideways, and every half of that down
 }  // namespace water
+
+int water_phase(int wx, int wy, int frame) {
+    const int step = frame - floor_div(wx + 2 * wy, water::kWave / kWaterFrames);
+    return ((step % kWaterFrames) + kWaterFrames) % kWaterFrames;
+}
 
 Inks water_inks(const Tint& t) {
     const double j = hue_jitter(t, "water_hue", 8.0);
@@ -276,6 +282,9 @@ Inks water_inks(const Tint& t) {
         k.add(make_ramp(0.720, 0.075, 200 + j));
     }
     k.add(make_ramp(0.93, 0.030, 205));
+    // the shallows: the ground shows through
+    if (t.biome == 0) k.add(make_ramp(0.720, 0.085, 205 + j, 0.9));
+    else k.add(make_ramp(0.660, 0.070, 185 + j, 0.9));
     return k;
 }
 
@@ -307,7 +316,8 @@ Canvas draw_water(Layout& L, const Where& where) {
     // A crest is a level stretch along the top of a dash, at least three
     // pixels long: 2 in its middle, 1 at its two ends, 0 elsewhere. Ruffled
     // water shows every crest; calm water only those just above a lens.
-    const auto crest = [&](int x, int y, bool rough) -> int {
+    const auto crest = [&](int x, int y) -> int {
+        const bool rough = on(ruffled, x, y);
         const auto top = [&](int xx) {
             return on(dash, xx, y) && !on(dash, xx, y - 1) && on(ruffled, xx, y) == rough && (rough || on(lens, xx, y + 2));
         };
@@ -315,30 +325,48 @@ Canvas draw_water(Layout& L, const Where& where) {
         if (top(x - 1) && top(x + 1)) return 2;
         return (top(x - 1) && top(x - 2)) || (top(x + 1) && top(x + 2)) ? 1 : 0;
     };
+    // The crests ride on the wave: each lies in its own row for half of the
+    // loop and a row lower for the other half, and draws in its ends just
+    // before it moves. What shows at (x, y) in this frame: 0, or the crest's
+    // 1 or 2, and whether it is one of ruffled water.
+    const auto step_at = [&](int x, int y) { return water_phase(x + L.ox(), y + L.oy(), where.frame); };
+    const auto shown = [&](int x, int y, bool* rough) -> int {
+        for (int lower = 0; lower < 2; ++lower) {
+            const int home = y - lower, level = crest(x, home);
+            if (!level) continue;
+            const int step = step_at(x, home);
+            if ((step >= kWaterFrames / 2) != (lower == 1)) continue;
+            if (step % (kWaterFrames / 2) == kWaterFrames / 2 - 1 && level != 2) continue;
+            *rough = on(ruffled, x, home);
+            return level;
+        }
+        return 0;
+    };
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             Ink ink = on(lens, x, y) ? Ink{kMain, kMidTone - 1, kLens} : Ink{kMain, kMidTone, kSurface};
-            const bool rough = on(ruffled, x, y);
-            const int here = crest(x, y, rough);
-            if (rough) {
+            bool rough = false, rough_above = false;
+            const int here = shown(x, y, &rough);
+            if (here && rough) {
                 // brightest in the middle of the dash, fading toward its ends
-                if (here) ink = Ink{kLight, static_cast<uint8_t>(here == 2 ? 6 : 5), kLine};
-                // the trough in front of the crest: a darker line under its middle
-                else if (crest(x, y - 1, true) == 2) ink.tone = static_cast<uint8_t>(ink.tone - 1);
+                ink = Ink{kLight, static_cast<uint8_t>(here == 2 ? 6 : 5), kLine};
             } else if (here) {
                 ink = Ink{kMain, kMidTone + 1, kLine};  // a short, faint line
+            } else if (shown(x, y - 1, &rough_above) == 2 && rough_above) {
+                // the trough in front of the crest: a darker line under its middle
+                ink.tone = static_cast<uint8_t>(ink.tone - 1);
             }
             c.set(x, y, ink);
         }
-    // Small scale: glints on a few crests.
+    // Small scale: glints on a few crests, while they are up.
     for (const Spot& s : L.spots(4, 7.0, 2, 3)) {
         // the spot's column, a little way down: the first bright crest pixel pair it meets
         for (int dy = 0; dy < 3; ++dy) {
-            const Ink a = c.base(s.x, s.y + dy), b = c.base(s.x + 1, s.y + dy);
-            if (a.ramp != kLight || b.ramp != kLight || a.tone != 6 || b.tone != 6) continue;
-            if (!covered(s.x, s.y + dy) || !covered(s.x + 1, s.y + dy)) break;
-            c.set(s.x, s.y + dy, Ink{kFoam, 6, kGlint});
-            c.set(s.x + 1, s.y + dy, Ink{kFoam, 7, kGlint});
+            const int y = s.y + dy;
+            if (crest(s.x, y) != 2 || crest(s.x + 1, y) != 2 || !on(ruffled, s.x, y)) continue;
+            if (!covered(s.x, y) || !covered(s.x + 1, y) || step_at(s.x, y) > 1) break;
+            c.set(s.x, y, Ink{kFoam, 6, kGlint});
+            c.set(s.x + 1, y, Ink{kFoam, 7, kGlint});
             break;
         }
     }
@@ -643,7 +671,7 @@ Canvas draw_planks(Layout& L, const Where&) {
 const std::vector<Material>& materials() {
     static const std::vector<Material> all = {
         {"grass", grass_inks, draw_grass, nullptr, 1, 1},   {"dirt", dirt_inks, draw_dirt, nullptr, 1, 1},
-        {"sand", sand_inks, draw_sand, nullptr, 1, 1},      {"water", water_inks, draw_water, nullptr, 1, 1},
+        {"sand", sand_inks, draw_sand, nullptr, 1, 1},      {"water", water_inks, draw_water, nullptr, water::kWave, water::kWave / 2, false, kWaterFrames},
         {"cobble", cobble_inks, draw_cobble, cobble_pieces, 1, 1},
         {"planks", planks_inks, draw_planks, nullptr, planks::kLen, 4 * planks::kRowH},
         {"air", air_inks, draw_air, nullptr, 1, 1, true},

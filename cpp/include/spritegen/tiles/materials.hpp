@@ -43,6 +43,9 @@ struct Where {
     // size; null: nowhere. A material dresses what faces the air: turf on
     // top of the soil, lit ledges, dark undersides.
     const Grid* air = nullptr;
+    // For a material that moves: the frame of its loop, from 0 to
+    // Material::frames - 1.
+    int frame = 0;
 };
 
 // top-down
@@ -52,7 +55,14 @@ Inks dirt_inks(const Tint& t);
 Canvas draw_dirt(Layout& layout, const Where& where = {});
 Inks sand_inks(const Tint& t);
 Canvas draw_sand(Layout& layout, const Where& where = {});
-Inks water_inks(const Tint& t);
+// Water moves in a loop of kWaterFrames frames: its ripples ride on a wave
+// that travels down and to the right. water_phase gives the step of the loop
+// (0 to kWaterFrames - 1) that the water at a pixel of the world is in; it
+// repeats every 32 pixels sideways and every 16 down, so that a tile of water
+// is in step with every other.
+constexpr int kWaterFrames = 8;
+int water_phase(int wx, int wy, int frame);
+Inks water_inks(const Tint& t);  // ramps: 0 the water, 1 the light on its ripples, 2 foam, 3 the shallows
 Canvas draw_water(Layout& layout, const Where& where = {});
 Inks cobble_inks(const Tint& t);
 Canvas draw_cobble(Layout& layout, const Where& where = {});
@@ -92,6 +102,8 @@ struct Material {
     int period_x, period_y;
     // Some of its pixels have no colour: the air, the space under a platform.
     bool open = false;
+    // How many frames its loop has: 1 if it does not move.
+    int frames = 1;
 };
 
 // All materials, and one by name; null if there is none of that name.

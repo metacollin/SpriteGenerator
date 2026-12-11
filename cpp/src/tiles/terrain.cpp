@@ -288,7 +288,10 @@ struct Tiler::Impl {
     StagedSource source;
     Inks inks;                   // the ramps of all grounds, one after the other
     std::vector<int> first_ramp; // per ground
+    std::vector<int> face_ramp;  // per ground, if it is raised: the first ramp of the material of its face, or the ramp of its board
+    int rise = 0;                // how high the highest ground stands
     SmoothOptions smooth;
+    int frames = 1;              // the longest loop of a ground that moves
     std::map<uint64_t, Image> tiles;
     std::map<uint64_t, Grid> strips, interiors;
 
@@ -297,6 +300,19 @@ struct Tiler::Impl {
         for (const Ground& ground : stack) {
             first_ramp.push_back(static_cast<int>(inks.ramps.size()));
             for (const Ramp& r : ground.material->inks(tint).ramps) inks.add(r);
+            frames = std::max(frames, ground.material->frames);
+        }
+        for (std::size_t k = 0; k < stack.size(); ++k) {
+            Ground& ground = stack[k];
+            if (ground.face == Face::cut && !ground.cut) ground.raised = 0;
+            ground.raised = std::clamp(ground.raised, 0, ground.face == Face::front ? g.band - 3 : 2 * g.band - 7);
+            rise = std::max(rise, ground.raised);
+            int first = first_ramp[k] + ground.face_ramp;
+            if (ground.raised && ground.face == Face::cut) {
+                first = static_cast<int>(inks.ramps.size());
+                for (const Ramp& r : ground.cut->inks(tint).ramps) inks.add(r);
+            }
+            face_ramp.push_back(first);
         }
         // the reach of the smoothing is one more than the runs it measures
         smooth.max_run = g.smooth - 1;
@@ -475,7 +491,9 @@ struct Tiler::Impl {
     // margin, and the layouts of the grounds in use.
     struct Laid {
         Grid top;
+        Grid flat;                                          // with raised ground: the top ground before the blades
         std::vector<std::unique_ptr<StagedLayout>> layout;  // per ground; none for those not in use
+        std::vector<std::unique_ptr<StagedLayout>> cut;     // per ground: of the material of its face, if it has one
         Grid chance;                                        // noise that the rules share
     };
 
@@ -519,11 +537,22 @@ struct Tiler::Impl {
         // Blades: wherever lower ground lies above grass, single pixels of
         // grass reach one or two pixels up into it, never two side by side;
         // and here and there one hangs a pixel down over lower ground below.
+        // (Raised ground ends in a face there: see relief().)
         StagedLayout shared(source, salt("tile_terrain"), m.codes);
         out.chance = shared.noise(1);
         const Grid& chance = out.chance;
+        out.cut.resize(static_cast<std::size_t>(n));
+        if (rise) {
+            out.flat = top;
+            for (int k = 0; k < n; ++k) {
+                const Ground& ground = stack[static_cast<std::size_t>(k)];
+                if (used(k) && ground.raised && ground.face == Face::cut)
+                    out.cut[static_cast<std::size_t>(k)] = std::make_unique<StagedLayout>(source, salt(ground.cut->name), m.codes);
+            }
+        }
         for (int k = 0; k < n; ++k) {
             if (!used(k) || !stack[static_cast<std::size_t>(k)].teeth) continue;
+            const bool high = stack[static_cast<std::size_t>(k)].raised > 0;
             const Grid before = top;
             const auto was = [&](int x, int y) -> int { return before.v[static_cast<std::size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)]; };
             for (int y = 2; y + 1 < h; ++y)
@@ -534,20 +563,24 @@ struct Tiler::Impl {
                         top.at(x, y - 1) = static_cast<uint8_t>(k);
                         if ((chance.open(x, y - 1) & 1) && was(x, y - 2) < k) top.at(x, y - 2) = static_cast<uint8_t>(k);
                     }
-                    if (was(x, y + 1) < k && r < chance.open(x - 1, y) && r < chance.open(x + 1, y) && (r & 1)) top.at(x, y + 1) = static_cast<uint8_t>(k);
+                    if (!high && was(x, y + 1) < k && r < chance.open(x - 1, y) && r < chance.open(x + 1, y) && (r & 1)) top.at(x, y + 1) = static_cast<uint8_t>(k);
                 }
         }
         return out;
     }
 
     // The map and its margin, in the inks of all grounds.
-    Canvas paint(const TileMap& m, const Laid& laid) {
+    Canvas paint(const TileMap& m, const Laid& laid, int frame) {
         const int w = m.W * g.T + 2 * g.band, h = m.H * g.T + 2 * g.band;
         const int n = static_cast<int>(stack.size());
         const Grid& top = laid.top;
         const Grid& chance = laid.chance;
         const auto used = [&](int k) { return laid.layout[static_cast<std::size_t>(k)] != nullptr; };
         const auto at = [&](int x, int y) -> int { return top.v[static_cast<std::size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)]; };
+
+        // The outer step of a shadow is broken where it falls on rough
+        // ground: it is kept in three of four pairs of pixels.
+        const auto kept = [&](int x, int y) { return (chance.open(x & ~1, y & ~1) & 3) != 0; };
 
         // Every ground is drawn over the whole map; a pixel takes the ink of
         // the ground that lies there.
@@ -557,6 +590,28 @@ struct Tiler::Impl {
             air.v[i] = stack[top.v[i]].air;
             any_air = any_air || air.v[i];
         }
+        // Side view: a pixel at the surface that sees little open air lies
+        // in a crevice, in an inner corner or under an overhang, and is a
+        // tone or two darker. (Of the 81 pixels around it, a pixel of a
+        // level surface sees 36, and the one behind it 27.)
+        std::vector<int8_t> nook;
+        if (any_air) {
+            nook.assign(air.v.size(), 0);
+            const auto open = [&](int x, int y) { return air.v[static_cast<std::size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)] != 0; };
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    if (open(x, y)) continue;
+                    int seen = 0, depth = 3;
+                    for (int dy = -4; dy <= 4; ++dy)
+                        for (int dx = -4; dx <= 4; ++dx) {
+                            if (!open(x + dx, y + dy)) continue;
+                            ++seen;
+                            depth = std::min(depth, std::max(dx < 0 ? -dx : dx, dy < 0 ? -dy : dy));
+                        }
+                    if (depth == 1) nook[static_cast<std::size_t>(y) * w + x] = static_cast<int8_t>(seen <= 16 ? -2 : (seen <= 28 ? -1 : 0));
+                    else if (depth == 2) nook[static_cast<std::size_t>(y) * w + x] = static_cast<int8_t>(seen <= 10 ? -2 : (seen <= 20 ? -1 : 0));
+                }
+        }
         std::vector<Canvas> drawn(static_cast<std::size_t>(n));
         for (int k = 0; k < n; ++k) {
             if (!used(k)) continue;
@@ -565,6 +620,7 @@ struct Tiler::Impl {
             Where where;
             where.cover = &cover;
             if (any_air) where.air = &air;
+            where.frame = frame % stack[static_cast<std::size_t>(k)].material->frames;
             drawn[static_cast<std::size_t>(k)] = stack[static_cast<std::size_t>(k)].material->draw(*laid.layout[static_cast<std::size_t>(k)], where);
         }
         Canvas c(w, h, Ink{}, false);
@@ -577,30 +633,43 @@ struct Tiler::Impl {
                 Ink ink = drawn[static_cast<std::size_t>(k)].base_at(i);
                 ink.ramp = static_cast<uint8_t>(ink.ramp + first_ramp[static_cast<std::size_t>(k)]);
                 ink.kind = static_cast<uint8_t>(k * 8 + std::min<int>(ink.kind, 7));
-                int tone = 0;
+                int tone = ground.tone;
                 if (ground.water) {
                     const auto land = [&](int dx, int dy) { return !stack[static_cast<std::size_t>(at(x + dx, y + dy))].water; };
-                    // within three pixels of the bank?
-                    bool near = false;
-                    for (int dy = -3; dy <= 3 && !near; ++dy)
-                        for (int dx = -3; dx <= 3 && !near; ++dx) near = dx * dx + dy * dy <= 10 && land(dx, dy);
-                    if (land(0, -1) || land(-1, 0) || land(-1, -1)) tone = -2;  // the bank's shadow, in two steps
-                    else if (land(0, -2) || land(-2, 0) || land(-1, -2) || land(-2, -1) || land(-2, -2)) tone = -1;
-                    else if ((land(0, 1) || land(1, 0)) && ground.foam_ramp >= 0 && (chance.open(x, y) & 3) != 0) foam.push_back(i);
-                    else if (near) tone = 1;  // the shallows
+                    // How far the bank is, squared: the water is shallow
+                    // along it, in two bands.
+                    int bank = 99;
+                    for (int dy = -4; dy <= 4; ++dy)
+                        for (int dx = -4; dx <= 4; ++dx)
+                            if (dx * dx + dy * dy < bank && land(dx, dy)) bank = dx * dx + dy * dy;
+                    if (bank <= 8 && ground.shallow_ramp >= 0 && ink.ramp == first_ramp[static_cast<std::size_t>(k)])
+                        ink.ramp = static_cast<uint8_t>(first_ramp[static_cast<std::size_t>(k)] + ground.shallow_ramp);
+                    // The foam comes in and goes out with the wave: one row
+                    // of it at the bank, broken; then two rows, the first
+                    // unbroken; then hardly any, and a dark wet line.
+                    const int step = water_phase(x - g.band, y - g.band, frame % kWaterFrames);
+                    const bool in = step >= 2 && step <= 4, out = step >= 6;
+                    const bool first = land(0, 1) || land(1, 0), second = !first && (land(0, 2) || land(2, 0) || land(1, 1));
+                    const int share = first ? (in ? 4 : (out ? 1 : 3)) : (second && in ? 3 : 0);  // of four pixels
+                    if (land(0, -1) || land(-1, 0) || land(-1, -1)) tone -= 2;  // the bank's shadow, in two steps
+                    else if (land(0, -2) || land(-2, 0) || land(-1, -2) || land(-2, -1) || land(-2, -2)) tone -= 1;
+                    else if (ground.foam_ramp >= 0 && (chance.open(x, y) & 3) < share) foam.push_back(i);
+                    else if (first && out) tone -= 1;
+                    else if (bank <= 18) tone += 1;  // the shallows
                 } else {
                     const auto lower = [&](int dx, int dy) { return at(x + dx, y + dy) < k; };
                     if (ground.rim_dark && (lower(0, 1) || lower(1, 0))) tone += ground.rim_dark;
                     else if (ground.rim_lit && (lower(0, -1) || lower(-1, 0))) tone += ground.rim_lit;
                     // the shadow of higher ground above and to the left: two steps for tall things
+                    // (what stands higher than this ground casts its shadow from the foot of its face: see below)
                     const auto shade = [&](int dx, int dy) {
                         const int other = at(x + dx, y + dy);
-                        return other > k ? stack[static_cast<std::size_t>(other)].shadow : 0;
+                        return other > k && stack[static_cast<std::size_t>(other)].raised <= ground.raised ? stack[static_cast<std::size_t>(other)].shadow : 0;
                     };
                     const int beside = std::max(shade(0, -1), std::max(shade(-1, 0), shade(-1, -1)));
                     const int beyond = std::max(std::max(shade(0, -2), shade(-2, 0)), std::max(shade(-1, -2), std::max(shade(-2, -1), shade(-2, -2))));
                     if (beside) tone -= beside;
-                    else if (beyond >= 2) tone -= 1;
+                    else if (beyond >= 2 && (ground.straight || kept(x, y))) tone -= 1;
                     if (ground.damp) {
                         bool wet = false;
                         for (int dy = -2; dy <= 2 && !wet; ++dy)
@@ -608,6 +677,7 @@ struct Tiler::Impl {
                         if (wet) tone += ground.damp;
                     }
                 }
+                if (!nook.empty()) tone += nook[i];
                 ink.tone = Canvas::moved(ink.tone, tone);
                 c.px[i] = ink;
             }
@@ -619,6 +689,7 @@ struct Tiler::Impl {
                 if (d.px[i].kind != kCrisp) continue;
                 Ink ink = d.px[i];
                 ink.ramp = static_cast<uint8_t>(ink.ramp + first_ramp[static_cast<std::size_t>(k)]);
+                if (!nook.empty()) ink.tone = Canvas::moved(ink.tone, nook[i]);
                 c.set_at(i, ink);
             }
         }
@@ -627,7 +698,140 @@ struct Tiler::Impl {
             if (c.px[i].kind == kCrisp) continue;  // something stands in the water here
             c.set_at(i, Ink{static_cast<uint8_t>(first_ramp[static_cast<std::size_t>(k)] + stack[static_cast<std::size_t>(k)].foam_ramp), 7, kCrisp});
         }
+        if (rise) relief(c, laid);
         return c;
+    }
+
+    // Raised ground: its faces, and the shadows that it casts.
+    //
+    // A face hangs from the border of its ground as it ran before the blades
+    // were added: its lower rows over whatever lies below the border, the
+    // rest over the ground's own last rows. A cut shows the pixels of its
+    // material, drawn over the whole map: a tone lighter along the top,
+    // darker along the foot, under a notch of the border and where the face
+    // ends. Blades of the ground above hang over its top, and blades of the
+    // ground below stand in front of its foot. Fronts are the ground's own
+    // pixels, two tones darker under a lit edge.
+    //
+    // The shadow is what stands higher (ground and face) moved down and to
+    // the right: by one pixel, two tones darker; by two, one tone darker;
+    // and, on rough ground under what stands six pixels high or more, by
+    // three. The last step is broken on rough ground. Faces and shadows are
+    // exact pixels on top of the picture: they read the grounds too far
+    // away to be smoothed with it.
+    void relief(Canvas& c, const Laid& laid) const {
+        const int w = c.w, h = c.h, n = static_cast<int>(stack.size());
+        const int below = g.band - 4;  // how far a face hangs below the border
+        const Grid& top = laid.top;
+        const Grid& flat = laid.flat;
+        const Grid& chance = laid.chance;
+        const auto raised = [&](int ground) { return stack[static_cast<std::size_t>(ground)].raised; };
+        const auto flat_at = [&](int x, int y) -> int { return flat.v[static_cast<std::size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)]; };
+        // the rows of a face of this height that hang below the border
+        const auto hanging = [&](int ground, int height) { return stack[static_cast<std::size_t>(ground)].face == Face::front ? 0 : std::min(height, below); };
+        std::vector<Canvas> cut(static_cast<std::size_t>(n));
+        for (int k = 0; k < n; ++k)
+            if (laid.cut[static_cast<std::size_t>(k)]) cut[static_cast<std::size_t>(k)] = stack[static_cast<std::size_t>(k)].cut->draw(*laid.cut[static_cast<std::size_t>(k)], Where{});
+        struct Hang {
+            uint8_t ground = 0;  // whose face
+            uint8_t depth = 0;   // rows from its top: 1 to height
+            uint8_t height = 0;  // 0: no face here
+            int8_t border = 0;   // rows down to the last row of the ground in this column (up, if negative)
+        };
+        std::vector<Hang> hang(static_cast<std::size_t>(w) * h);
+        Grid level(w, h);  // how high what shows at a pixel stands
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const std::size_t i = static_cast<std::size_t>(y) * w + x;
+                const int here = flat.v[i], own = raised(here);
+                level.v[i] = static_cast<uint8_t>(own);
+                Hang f;
+                // below the border of higher ground
+                for (int d = 1; d <= below && d <= y; ++d) {
+                    const int above = flat_at(x, y - d);
+                    const int height = raised(above) - own;
+                    if (height <= 0) continue;
+                    const int under = hanging(above, height);
+                    if (d <= under) f = Hang{static_cast<uint8_t>(above), static_cast<uint8_t>(height - under + d), static_cast<uint8_t>(height), static_cast<int8_t>(-d)};
+                    break;
+                }
+                // the last rows of raised ground above its border
+                for (int e = 1; !f.height && e <= g.band - 3 && e <= own && y + e < h; ++e) {
+                    const int height = own - raised(flat_at(x, y + e));
+                    if (height == 0) continue;
+                    const int over = height - hanging(here, height);
+                    if (e <= over) f = Hang{static_cast<uint8_t>(here), static_cast<uint8_t>(over - e + 1), static_cast<uint8_t>(height), static_cast<int8_t>(e - 1)};
+                    break;
+                }
+                if (f.height) level.v[i] = static_cast<uint8_t>(raised(f.ground));
+                hang[i] = f;
+            }
+        const auto hang_at = [&](int x, int y) { return x < 0 || y < 0 || x >= w || y >= h ? Hang{} : hang[static_cast<std::size_t>(y) * w + x]; };
+        const auto level_at = [&](int x, int y) -> int { return level.v[static_cast<std::size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)]; };
+        // a blade in column x of this row: never two side by side
+        const auto blade = [&](int x, int y) {
+            const uint8_t r = chance.open(x, y);
+            return r > chance.open(x - 1, y) && r > chance.open(x + 1, y);
+        };
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const std::size_t i = static_cast<std::size_t>(y) * w + x;
+                const Hang f = hang[i];
+                if (!f.height) {
+                    // the outermost step is broken on rough ground: the second, or the third of what stands high
+                    const int own = level.v[i];
+                    const bool rough = !stack[top.v[i]].straight;
+                    const bool whole = !rough || (chance.open(x & ~1, y & ~1) & 3) != 0;
+                    int shade = 0;
+                    if (level_at(x - 1, y - 1) > own) shade = 2;
+                    else if (level_at(x - 2, y - 2) > own) shade = whole || level_at(x - 2, y - 2) >= own + 6 ? 1 : 0;
+                    else if (level_at(x - 3, y - 3) >= own + 6) shade = rough && whole ? 1 : 0;
+                    if (!shade) continue;
+                    Ink ink = c.px[i];
+                    ink.tone = Canvas::moved(ink.tone, -shade);
+                    ink.kind = kCrisp;
+                    c.set_at(i, ink);
+                    continue;
+                }
+                const Ground& ground = stack[f.ground];
+                const int d = f.depth, height = f.height;
+                const bool ends = hang_at(x + 1, y).height == 0 && level_at(x + 1, y) < raised(f.ground);  // the face ends to the right of this pixel
+                Ink ink;
+                if (ground.face == Face::cut) {
+                    // blades: of the ground above over the first rows (they are its own pixels), of the ground below before the last
+                    if (f.border >= 0 && ground.teeth && d <= 2 && blade(x, y - d + 1) && (d == 1 || (chance.open(x, y) & 1))) continue;
+                    if (f.border < 0 && stack[top.v[i]].teeth && d >= height - 1 && blade(x, y + height - d + 1) && (d == height || (chance.open(x, y) & 1))) continue;
+                    // the border above this column, and how it runs in the columns beside it
+                    const int edge = y + f.border;
+                    const auto up = [&](int dx, int dy) { return raised(flat_at(x + dx, edge + dy)) >= raised(f.ground); };
+                    const bool notch = (up(-1, 1) && up(1, 1)) || (up(-1, 1) && up(-1, 2)) || (up(1, 1) && up(1, 2));
+                    ink = cut[f.ground].px[i];
+                    ink.ramp = static_cast<uint8_t>(ink.ramp + face_ramp[f.ground]);
+                    // in bands: lit along the top, darker towards the foot
+                    int tone = 0;
+                    if (d == 1) tone = 2;
+                    else if (d == 2 && height >= 6) tone = 1;
+                    else if (d == height) tone = -3;
+                    else if (d == height - 1 && height >= 4) tone = -2;
+                    else if (2 * d > height + 1) tone = -1;
+                    // gullies: under a notch of the border, and here and there; lit on their right
+                    const auto gully = [&](int cx) {
+                        const uint8_t r = chance.open(cx, edge);
+                        return (r & 3) == 0 && r > chance.open(cx - 2, edge) && r > chance.open(cx + 2, edge);
+                    };
+                    if (d > 1 && (notch || ends || gully(x))) tone -= 1;
+                    else if (d > 1 && d < height - 1 && gully(x - 1)) tone += 1;
+                    ink.tone = Canvas::moved(ink.tone, tone);
+                } else if (ground.face == Face::front) {
+                    ink = c.px[i];
+                    ink.tone = Canvas::moved(ink.tone, d == 1 ? 1 : (d == height ? -3 : -2));
+                } else {
+                    const bool joint = ((x % 16) + 16) % 16 == 5;
+                    ink = Ink{static_cast<uint8_t>(face_ramp[f.ground]), static_cast<uint8_t>(joint ? 1 : (d == height ? 2 : 3)), kCrisp};
+                }
+                ink.kind = kCrisp;
+                c.set_at(i, ink);
+            }
     }
 
     Image cropped(const Image& img, int x0, int y0, int w, int h) const {
@@ -638,9 +842,16 @@ struct Tiler::Impl {
         return out;
     }
 
-    Image picture(const TileMap& m) {
+    Image picture(const TileMap& m, int frame) {
         const Laid laid = lay_out(m);
-        return cropped(spritegen::tiles::render(paint(m, laid), inks, smooth), g.band, g.band, m.W * g.T, m.H * g.T);
+        return cropped(spritegen::tiles::render(paint(m, laid, frame), inks, smooth), g.band, g.band, m.W * g.T, m.H * g.T);
+    }
+
+    // The frame of the loop that `frame` stands for, for a tile with these grounds at its corners: 0 if none of them moves.
+    int frame_of(const TileId& id, int frame) const {
+        int loop = 1;
+        for (const uint8_t t : id.ground) loop = std::max(loop, stack[t].material->frames);
+        return ((frame % loop) + loop) % loop;
     }
 };
 
@@ -650,10 +861,14 @@ Tiler::~Tiler() = default;
 
 const Staging& Tiler::staging() const { return impl_->g; }
 
+int Tiler::frames() const { return impl_->frames; }
+
 std::size_t Tiler::tiles_made() const { return impl_->tiles.size(); }
 
-const Image& Tiler::tile(const TileId& id) {
-    const auto it = impl_->tiles.find(id.key());
+const Image& Tiler::tile(const TileId& id, int frame) {
+    frame = impl_->frame_of(id, frame);
+    const uint64_t key = id.key() * 64 + static_cast<uint64_t>(frame);
+    const auto it = impl_->tiles.find(key);
     if (it != impl_->tiles.end()) return it->second;
     // a map of this one tile
     TileMap m;
@@ -662,19 +877,19 @@ const Image& Tiler::tile(const TileId& id) {
     m.codes = CodeMap(1, 1, false);
     m.codes.code.assign(id.code, id.code + 4);
     m.codes.variant = {id.variant};
-    return impl_->tiles.emplace(id.key(), impl_->picture(m)).first->second;
+    return impl_->tiles.emplace(key, impl_->picture(m, frame)).first->second;
 }
 
-Image Tiler::assemble(const TileMap& m) {
+Image Tiler::assemble(const TileMap& m, int frame) {
     const int T = impl_->g.T;
     Image img;
     img.resize(m.W * T, m.H * T);
     for (int j = 0; j < m.H; ++j)
-        for (int i = 0; i < m.W; ++i) blit(img, tile(tile_id(m, i, j)), i * T, j * T);
+        for (int i = 0; i < m.W; ++i) blit(img, tile(tile_id(m, i, j), frame), i * T, j * T);
     return img;
 }
 
-Image Tiler::render(const TileMap& m) { return impl_->picture(m); }
+Image Tiler::render(const TileMap& m, int frame) { return impl_->picture(m, ((frame % impl_->frames) + impl_->frames) % impl_->frames); }
 
 Grid Tiler::grounds(const TileMap& m) {
     const Grid all = impl_->lay_out(m).top;
@@ -688,32 +903,58 @@ Grid Tiler::grounds(const TileMap& m) {
 // ============================================================ the stack ==
 
 std::vector<Ground> top_grounds() {
-    std::vector<Ground> s(6);
-    s[0].material = find_material("water");
-    s[0].water = true;
-    s[0].foam_ramp = 2;
-    s[1].material = find_material("sand");
+    std::vector<Ground> s(7);
+    // deep water is the same water, a tone darker: the ripples run on from one into the other
+    for (int k = 0; k < 2; ++k) {
+        s[static_cast<std::size_t>(k)].material = find_material("water");
+        s[static_cast<std::size_t>(k)].water = true;
+        s[static_cast<std::size_t>(k)].foam_ramp = 2;
+        s[static_cast<std::size_t>(k)].shallow_ramp = 3;
+    }
+    s[0].tone = -1;
+    s[0].label = "deep water";
     s[1].wander = 3.0;
-    s[1].rim_dark = -1;
-    s[1].damp = -1;
-    s[2].material = find_material("dirt");
-    s[2].wander = 3.2;
+    s[2].material = find_material("sand");
+    s[2].wander = 3.0;
     s[2].rim_dark = -1;
     s[2].damp = -1;
-    s[3].material = find_material("grass");
-    s[3].wander = 3.6;
-    s[3].teeth = true;
-    s[3].rim_lit = -1;
-    s[3].rim_dark = -2;
-    s[3].shadow = 1;
-    s[4].material = find_material("cobble");
-    s[4].straight = true;
-    s[5].material = find_material("planks");
+    s[3].material = find_material("dirt");
+    s[3].wander = 3.2;
+    s[3].rim_dark = -1;
+    s[3].damp = -1;
+    s[4].material = find_material("grass");
+    s[4].wander = 3.6;
+    s[4].teeth = true;
+    s[4].rim_lit = -1;
+    s[4].rim_dark = -2;
+    s[4].shadow = 1;
+    s[5].material = find_material("cobble");
     s[5].straight = true;
-    s[5].rim_dark = -2;
-    s[5].shadow = 2;
+    s[6].material = find_material("planks");
+    s[6].straight = true;
+    s[6].rim_dark = -2;
+    s[6].shadow = 2;
     return s;
 }
+
+std::vector<Ground> raised_grounds() {
+    std::vector<Ground> s = top_grounds();
+    s[5].raised = 5;  // the cobbles: a terrace
+    s[5].face = Face::front;
+    s[6].raised = 4;  // the planks: a deck
+    s[6].face = Face::board;
+    s[6].face_ramp = 0;
+    Ground plateau = s[4];
+    plateau.label = "plateau";
+    plateau.raised = 9;
+    plateau.face = Face::cut;
+    plateau.cut = find_material("deep");
+    plateau.rim_lit = -1;
+    s.push_back(plateau);
+    return s;
+}
+
+const char* name_of(const Ground& ground) { return ground.label ? ground.label : ground.material->name; }
 
 std::vector<Ground> side_grounds() {
     std::vector<Ground> s(5);

@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -42,7 +43,8 @@ void usage(FILE* f) {
     std::fprintf(f,
                  "usage: tilegen <command> [--out DIR] [--seed N] [--codes N]\n"
                  "commands:\n"
-                 "  top      the top-down grounds at 32 px with rich matching: scenes, tiles, swatches\n"
+                 "  top      the top-down grounds at 32 px with rich matching: scenes, tiles, swatches;\n"
+                 "           the scene in motion; the scene with raised ground\n"
                  "  side     the side view at 32 px: a scene in three layers of tiles, close-ups, swatches\n"
                  "  hero     the hero materials in full colour (32 px)\n"
                  "  lab      the automata lab: every candidate rule on labelled sheets\n"
@@ -92,14 +94,35 @@ long differing_pixels(const Image& a, const Image& b) {
     return diff;
 }
 
-// Writes frames as an animated PNG (exact colours) and, when they have few
-// enough colours, as a GIF.
-void save_animation(const std::string& base, const std::vector<Image>& frames, int centiseconds) {
+// Writes frames as an animated PNG (exact colours) and as a GIF. A GIF holds
+// 255 colours: of more it keeps the commonest, and every other pixel gets
+// the nearest of them. Returns how many colours the GIF had to do without.
+int save_animation(const std::string& base, const std::vector<Image>& frames, int centiseconds) {
     std::vector<ApngFrame> apng;
     for (const Image& f : frames) apng.push_back({&f, static_cast<uint16_t>(centiseconds), 100});
     if (!write_file(base + ".png", encode_apng(apng))) die("cannot write " + base + ".png");
-    const std::vector<uint8_t> gif = encode_gif(frames, std::vector<uint16_t>(frames.size(), static_cast<uint16_t>(centiseconds)));
-    if (!gif.empty() && !write_file(base + ".gif", gif)) die("cannot write " + base + ".gif");
+    const std::vector<uint16_t> delays(frames.size(), static_cast<uint16_t>(centiseconds));
+    std::vector<uint8_t> gif = encode_gif(frames, delays);
+    int dropped = 0;
+    if (gif.empty()) {
+        std::map<uint32_t, long> uses;
+        for (const Image& f : frames)
+            for (int y = 0; y < f.height; ++y)
+                for (int x = 0; x < f.width; ++x) ++uses[f.get(x, y)];
+        std::vector<std::pair<long, uint32_t>> order;
+        for (const auto& [colour, n] : uses) order.push_back({-n, colour});
+        std::sort(order.begin(), order.end());
+        std::vector<uint32_t> keep;
+        for (std::size_t k = 0; k < order.size() && k < 255; ++k) keep.push_back(order[k].second);
+        dropped = static_cast<int>(order.size() - keep.size());
+        PaletteMap palette;
+        if (!palette.set(keep)) die("cannot build a palette for " + base + ".gif");
+        std::vector<std::vector<uint8_t>> indices;
+        for (const Image& f : frames) indices.push_back(palette.indices(f));
+        gif = encode_gif(frames[0].width, frames[0].height, palette, indices, delays);
+    }
+    if (!write_file(base + ".gif", gif)) die("cannot write " + base + ".gif");
+    return dropped;
 }
 
 void run_lab(const Options& o) {
@@ -202,6 +225,30 @@ void run_top(const Options& o) {
                     differing_pixels(scene, tiler.render(m)));
         save(o.out + "/top" + tag(seed) + ".png", scene);
         if (world > 0) continue;
+        // The scene in motion: every frame put together from tiles. And the pond, larger.
+        {
+            std::vector<Image> frames{scene};
+            long diff = 0;
+            for (int f = 1; f < tiler.frames(); ++f) {
+                frames.push_back(tiler.assemble(m, f));
+                diff += differing_pixels(frames.back(), tiler.render(m, f));
+            }
+            const int dropped = save_animation(o.out + "/top_anim" + tag(seed), frames, 12);
+            std::printf("top seed %llu in motion: %d frames, %zu tiles, assembled vs whole: %ld pixels differ; the GIF does without %d rare colours\n",
+                        static_cast<unsigned long long>(seed), tiler.frames(), tiler.tiles_made(), diff, dropped);
+            int x0 = m.W, y0 = m.H, x1 = 0, y1 = 0;  // the corners that are water
+            for (int j = 0; j <= m.H; ++j)
+                for (int i = 0; i <= m.W; ++i)
+                    if (stack[m.get(i, j)].water) x0 = std::min(x0, i), y0 = std::min(y0, j), x1 = std::max(x1, i), y1 = std::max(y1, j);
+            if (x0 <= x1) {
+                const int T = rich.T;
+                const int left = std::max(0, x0 * T - T), top = std::max(0, y0 * T - T);
+                const int right = std::min(m.W * T, x1 * T + T), bottom = std::min(m.H * T, y1 * T + T);
+                std::vector<Image> pond;
+                for (const Image& f : frames) pond.push_back(upscale(crop(f, left, top, right - left, bottom - top), 3));
+                save_animation(o.out + "/top_pond" + tag(seed), pond, 12);
+            }
+        }
         // the tiles it is made of, sorted by the grounds at their corners
         std::vector<TileId> order;
         for (int j = 0; j < m.H; ++j)
@@ -245,13 +292,66 @@ void run_top(const Options& o) {
             TileMap m(N, N, *g, o.seed);
             for (uint8_t& t : m.ground) t = static_cast<uint8_t>(k);
             const Image img = tiler.assemble(m);
-            const std::string name = stack[k].material->name;
-            if (g == &rich) save(o.out + "/swatch_" + name + ".png", img);
+            const std::string name = name_of(stack[k]);
+            std::string file = name;
+            std::replace(file.begin(), file.end(), ' ', '_');
+            if (g == &rich) save(o.out + "/swatch_" + file + ".png", img);
             swatches.push_back({img, {name + (g == &rich ? ": rich" : ": classic"), std::to_string(tiler.tiles_made()) + " tiles, " + std::to_string(count_colors(img)) + " colours"}, 0});
         }
     so.columns = 4;
     so.zoom = 1;
     save(o.out + "/top_swatches.png", make_sheet("Every ground over 8 x 8 tiles: classic and rich", swatches, so));
+
+    // Raised ground: the scene without it and with it, and close-ups.
+    {
+        const std::vector<Ground> raised = raised_grounds();
+        const Tint tint{0, o.seed};
+        const int T = rich.T;
+        Tiler level(stack, rich, tint, o.seed), high(raised, rich, tint, o.seed);
+        const TileMap lm = raised_map(o.seed, rich, false), hm = raised_map(o.seed, rich, true);
+        const Image without = level.assemble(lm), with = high.assemble(hm);
+        std::printf("top seed %llu with raised ground: %zu tiles, assembled vs whole: %ld pixels differ\n", static_cast<unsigned long long>(o.seed),
+                    high.tiles_made(), differing_pixels(with, high.render(hm)));
+        save(o.out + "/top_raised" + tag(o.seed) + ".png", with);
+        std::vector<SheetItem> both;
+        both.push_back({without, {"without: all ground on one level", "higher ground has a rim and a shadow of a pixel or two"}, 0});
+        both.push_back({with, {"with: a plateau and a mound on banks of earth, a terrace of stones, a deck",
+                               "faces along the south side; shadows fall down and to the right"}, 0});
+        so.columns = 1;
+        so.zoom = 2;
+        save(o.out + "/top_raised_compare.png", make_sheet("Raised ground: the same map without and with it (32 px tiles)", both, so));
+        // close-ups: the first tile of each kind, with what is around it
+        struct Spot {
+            const char* title;
+            const char* note;
+            int upper, lower;  // the grounds at the tile's upper and lower corners; -1: any but the upper one
+            int from_row;
+            bool side;         // the grounds at its left and right corners instead
+        };
+        const Spot spots[] = {{"the bank of the plateau", "a cut through earth", 7, 4, 0, false},
+                              {"the mound", "blades hang over its bank and stand before it", 7, 4, 5, false},
+                              {"the side of the mound", "no face east or west: a rim and the shadow", 7, 4, 5, true},
+                              {"the terrace", "the fronts of its last stones", 5, -1, 0, false},
+                              {"the deck", "a board in shadow under its edge", 6, -1, 0, false}};
+        std::vector<SheetItem> close;
+        for (const Spot& spot : spots) {
+            bool found = false;
+            for (int j = spot.from_row; j < hm.H && !found; ++j)
+                for (int i = 2; i + 2 < hm.W && !found; ++i) {
+                    const int a = hm.get(i, j), b = spot.side ? hm.get(i, j + 1) : hm.get(i + 1, j);
+                    const int c = spot.side ? hm.get(i + 1, j) : hm.get(i, j + 1), d = hm.get(i + 1, j + 1);
+                    if (a != spot.upper || b != spot.upper) continue;
+                    if (spot.lower >= 0 ? (c != spot.lower || d != spot.lower) : (c == spot.upper || d == spot.upper)) continue;
+                    const int w = 128, h = 80;
+                    const int x = std::clamp(i * T + T / 2 - w / 2, 0, with.width - w), y = std::clamp(j * T + T / 2 - h / 2, 0, with.height - h);
+                    close.push_back({crop(with, x, y, w, h), {spot.title, spot.note}, 0});
+                    found = true;
+                }
+        }
+        so.columns = 3;
+        so.zoom = 4;
+        save(o.out + "/top_raised_closeups.png", make_sheet("Raised ground, four times enlarged", close, so));
+    }
 }
 
 // A backdrop to put tiles over: bands of colour from `top` down to `bottom`.

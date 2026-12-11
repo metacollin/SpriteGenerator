@@ -21,19 +21,31 @@
 //     on the ground under its home;
 //   * blades of grass reach over its border;
 //   * light comes from the top left: higher ground has a lit and a shaded
-//     rim and casts a shadow on what lies lower; banks shade the water, and
-//     the water laps at them.
+//     rim and casts a shadow on what lies lower, in two steps, the outer
+//     one broken where it falls on rough ground; banks shade the water;
+//   * raised ground stands a few pixels above the rest: along its south
+//     side it shows a face of that height (a cut through earth or rock,
+//     the fronts of its stones, or the edge of a deck), and its shadow
+//     falls down and to the right;
+//   * water is shallow along its banks, in two bands, and laps at them: the
+//     foam comes in and goes out with the wave that its ripples ride on
+//     (see water_phase in materials.hpp), in a loop of a few frames.
 //
 // In side view the lowest ground is open air. Tiles are transparent there,
 // and the outline of what stands against the air is smoothed with partial
-// alpha, so that the tiles can be put over any background.
+// alpha, so that the tiles can be put over any background. A pixel at the
+// surface that sees little open air (in a crevice, in the corner between a
+// floor and a wall, under an overhang) is a tone or two darker.
 //
 // The picture of a tile is that of a map of one tile, drawn with a margin
 // that covers what the tile knows of its neighbours, so that a map drawn in
 // one piece and the same map put together from tiles are the same picture.
 // The rules above read the grounds up to five pixels away and the picture is
 // then smoothed: the staging must leave them that room (band - smooth >= 5,
-// as for 32-pixel tiles).
+// as for 32-pixel tiles). Faces and their shadows are not smoothed and read
+// one pixel less far than the margin is wide: a face may hang band - 4 pixels
+// below the border of its ground, with a shadow of three pixels below that,
+// and cover band - 3 of the ground's own rows.
 #pragma once
 
 #include <cstdint>
@@ -46,10 +58,24 @@
 
 namespace spritegen::tiles {
 
+// What raised ground shows along its south side.
+enum class Face : uint8_t {
+    cut,    // a cut through a side-view material (earth, rock, brickwork), lit along its top and dark at its foot
+    front,  // the fronts of what the ground is made of: its own last rows, darker (cobbles, blocks)
+    board,  // the edge of a deck: a board in shadow
+};
+
 // One layer of a stack. Where two grounds meet, the higher one (later in the
 // stack) lies on the lower one and decides how the border runs.
 struct Ground {
     const Material* material = nullptr;
+    // A variety of its material: all of its ground this many tones lighter
+    // (darker below 0). Two grounds of one material are laid out alike, so
+    // that what is drawn on one runs on into the other (deep water and
+    // shallow: the same ripples). `label` names the variety; null: the
+    // material's name.
+    int tone = 0;
+    const char* label = nullptr;
     // The border against lower ground: straight along the middle of the tiles
     // (built things), or winding, with bays and bulges of up to this many
     // pixels on top of its course (0 to 4).
@@ -62,7 +88,21 @@ struct Ground {
     int shadow = 0;        // pixels of lower ground that lie in its shadow: 0, 1 or 2
     bool water = false;    // lies below its banks: they shade it, and it laps at them
     int foam_ramp = -1;    // water: the ramp of its material that the foam is drawn in
+    int shallow_ramp = -1; // water: the ramp of its material for the pixels along the banks, where the ground shows through
     int damp = 0;          // tone steps on its pixels next to water
+    // Top-down: ground that stands this many pixels above the rest (0: none;
+    // at most 2 * band - 7 of the staging, 9 for 32-pixel tiles; fronts: at
+    // most band - 3). Along its south side it shows a face of that height:
+    // up to band - 4 rows of a cut or a board hang below the border, over
+    // the ground there, and the rest covers the ground's own last rows.
+    // Blades of grass hang over the top of a cut and stand in front of its
+    // foot. The shadow of raised ground falls down and to the right, in
+    // place of `shadow`. A cut is one through the material `cut`; a board
+    // is drawn in ramp `face_ramp` of the ground's own inks.
+    int raised = 0;
+    Face face = Face::cut;
+    const Material* cut = nullptr;
+    int face_ramp = 0;
     // Side view. Open air is the lowest ground of a stack: its tiles are
     // transparent there, and every material is told where it is, to dress
     // what faces it (see Where::air).
@@ -125,12 +165,16 @@ public:
     Tiler& operator=(const Tiler&) = delete;
 
     const Staging& staging() const;
-    const Image& tile(const TileId& id);
-    std::size_t tiles_made() const;
+    // How many frames the tiles have: 1, or the length of the loop of the
+    // grounds that move (water). Frame numbers count around the loop. A tile
+    // without such a ground at any corner is the same picture in every frame.
+    int frames() const;
+    const Image& tile(const TileId& id, int frame = 0);
+    std::size_t tiles_made() const;  // counting every frame of a tile that moves
     // The map put together from its tiles, as a game would do it.
-    Image assemble(const TileMap& m);
+    Image assemble(const TileMap& m, int frame = 0);
     // The map drawn in one piece. The same picture as assemble().
-    Image render(const TileMap& m);
+    Image render(const TileMap& m, int frame = 0);
     // The ground of every pixel of the map.
     Grid grounds(const TileMap& m);
 
@@ -139,8 +183,14 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-// The top-down stack: 0 water, 1 sand, 2 dirt, 3 grass, 4 cobbles, 5 planks.
+// The top-down stack: 0 deep water, 1 water, 2 sand, 3 dirt, 4 grass,
+// 5 cobbles, 6 planks.
 std::vector<Ground> top_grounds();
+// The same with raised ground: the cobbles are a terrace, the planks a deck,
+// and 7 is a plateau: grass that stands higher, on a bank of earth.
+std::vector<Ground> raised_grounds();
+// What a ground is called: its label, or the name of its material.
+const char* name_of(const Ground& ground);
 
 // Side view. The terrain: 0 air, 1 soil with turf, 2 deep soil, 3 rock,
 // 4 brick. Two more layers are tile sets of their own, to be drawn behind and

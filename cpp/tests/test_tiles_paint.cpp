@@ -519,16 +519,18 @@ TEST_SUITE(tiles_materials) {
             if (mat.open && !air) CHECK(clear > size * size / 4 && clear < size * size, "%s: %d of %d pixels are clear", mat.name, clear, size * size);
             if (size == 64 && !air) CHECK(count_colors(img) >= 8 && count_colors(img) < 400, "%s: %d colours", mat.name, count_colors(img));
         }
-        // Drawing is local: the layout's content moved gives the same picture, moved.
-        {
+        // Drawing is local: the layout's content moved gives the same picture, moved. In every frame, if the material moves.
+        for (int frame = 0; frame < mat.frames; ++frame) {
             const int w = 64, h = 64, dx = 13 * mat.period_x, dy = 7 * mat.period_y;
             TorusLayout base(w, h, 9), same(w, h, 9);
             MovedLayout moved(same, dx, dy);
-            const Canvas a = mat.draw(base, {}), b = mat.draw(moved, {});
+            Where where;
+            where.frame = frame;
+            const Canvas a = mat.draw(base, where), b = mat.draw(moved, where);
             long diff = 0;
             for (int y = 0; y < h; ++y)
                 for (int x = 0; x < w; ++x) diff += !(a.get(x, y) == b.get(x + dx, y + dy)) || !(a.base(x, y) == b.base(x + dx, y + dy));
-            CHECK(diff == 0, "%s: moving the layout by %d, %d changes %ld pixels", mat.name, dx, dy, diff);
+            CHECK(diff == 0, "%s, frame %d: moving the layout by %d, %d changes %ld pixels", mat.name, frame, dx, dy, diff);
         }
         // What stands on a material is left out where the material does not
         // show; the ground is drawn all the same. (Grass and the platform

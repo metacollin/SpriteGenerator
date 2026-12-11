@@ -57,13 +57,13 @@ TEST_SUITE(terrain_seams) {
         bool fit;
         int biome;
     };
-    // all six grounds, with four codes (fitted and as hashed), two, and one
+    // all seven grounds, with four codes (fitted and as hashed), two, and one
     const Case cases[] = {{4, 3, 4, 11, true, 0}, {3, 3, 4, 12, false, 1}, {3, 2, 2, 13, true, 0}, {4, 4, 1, 14, true, 1}};
     for (const Case& c : cases) {
         Staging g;
         g.codes = c.codes;
         const std::vector<Ground> stack = top_grounds();
-        TileMap m = country(c.W, c.H, g, c.seed, 0, 5);
+        TileMap m = country(c.W, c.H, g, c.seed, 0, 6);
         if (c.fit) fit_codes(m, stack, g);
         std::set<int> used(m.ground.begin(), m.ground.end());
         CHECK(used.size() >= 4, "case %d codes: only %zu grounds in the map", c.codes, used.size());
@@ -91,7 +91,7 @@ TEST_SUITE(terrain_tiles) {
     {
         // the same picture every time, and another one for another seed
         Staging g;
-        const TileMap m = country(3, 2, g, 21, 0, 3);
+        const TileMap m = country(3, 2, g, 21, 1, 4);
         Tiler a(stack, g, Tint{0, 21}, 21), b(stack, g, Tint{0, 21}, 21), c(stack, g, Tint{0, 22}, 22);
         const uint64_t ha = image_hash(a.render(m)), hb = image_hash(b.assemble(m)), hc = image_hash(c.render(m));
         CHECK(ha == hb, "two tilers of one seed draw different maps");
@@ -102,7 +102,7 @@ TEST_SUITE(terrain_tiles) {
         // put the grounds at the corners, times the variants.
         Staging g;
         g.codes = 1;
-        const TileMap m = country(12, 12, g, 23, 0, 1);
+        const TileMap m = country(12, 12, g, 23, 1, 2);
         Tiler tiler(stack, g, Tint{0, 23}, 23);
         tiler.assemble(m);
         CHECK(tiler.tiles_made() <= static_cast<std::size_t>(16 * g.variants), "a classic set of two grounds has %zu tiles", tiler.tiles_made());
@@ -110,8 +110,8 @@ TEST_SUITE(terrain_tiles) {
     }
     {
         // Around a corner lies its ground. Along an edge between two grounds
-        // the border crosses once, clear of the two corners. (Water, sand
-        // and dirt: no blades, no pieces.)
+        // the border crosses once, clear of the two corners. (Water, deep
+        // and shallow, and sand: no blades, no pieces.)
         Staging g;
         const int T = g.T, b = g.band;
         TileMap m = country(6, 5, g, 24, 0, 2);
@@ -150,11 +150,11 @@ TEST_SUITE(terrain_tiles) {
         // a map of one ground is all that ground
         Staging g;
         TileMap m(3, 3, g, 25);
-        for (uint8_t& t : m.ground) t = 3;
+        for (uint8_t& t : m.ground) t = 4;
         Tiler tiler(stack, g, Tint{0, 25}, 25);
         const Grid gr = tiler.grounds(m);
         long other = 0;
-        for (const uint8_t t : gr.v) other += t != 3;
+        for (const uint8_t t : gr.v) other += t != 4;
         CHECK(other == 0, "%ld pixels of a map of grass are not grass", other);
     }
 }
@@ -163,7 +163,7 @@ TEST_SUITE(terrain_fit) {
     const std::vector<Ground> stack = top_grounds();
     Staging g;
     const int T = g.T, N = 8;
-    // Sand above a coast that runs at a slant across the map, water below.
+    // Shallow water above a line that runs at a slant across the map, deep water below.
     // Fitted, the coast keeps closer to the straight line than as hashed.
     const auto coast = [&](uint64_t seed, bool fit, long* changed) {
         TileMap m(N, N, g, seed);
@@ -194,13 +194,13 @@ TEST_SUITE(terrain_fit) {
     {
         // nothing to fit: no borders, straight borders only, or one code
         TileMap flat(4, 4, g, 35);
-        for (uint8_t& t : flat.ground) t = 3;
+        for (uint8_t& t : flat.ground) t = 4;
         std::vector<uint8_t> before = flat.codes.code;
         fit_codes(flat, stack, g);
         CHECK(before == flat.codes.code, "fitting changed the codes of a map of one ground");
         TileMap built(4, 4, g, 36);
         for (int j = 0; j <= 4; ++j)
-            for (int i = 0; i <= 4; ++i) built.at(i, j) = i + j <= 3 ? 5 : 3;  // planks on grass
+            for (int i = 0; i <= 4; ++i) built.at(i, j) = i + j <= 3 ? 6 : 4;  // planks on grass
         before = built.codes.code;
         fit_codes(built, stack, g);
         CHECK(before == built.codes.code, "fitting changed the codes along a straight border");
@@ -222,7 +222,7 @@ TEST_SUITE(terrain_pieces) {
     const uint64_t seed = 41;
     TileMap m(5, 4, g, seed);
     for (int j = 0; j <= m.H; ++j)
-        for (int i = 0; i <= m.W; ++i) m.at(i, j) = hashed(seed, i / 2, j / 2) < 0.5 ? 3 : 4;
+        for (int i = 0; i <= m.W; ++i) m.at(i, j) = hashed(seed, i / 2, j / 2) < 0.5 ? 4 : 5;
     Tiler tiler(stack, g, Tint{0, seed}, seed);
     const Grid gr = tiler.grounds(m);
     StagedSource source(g, seed);
@@ -235,8 +235,8 @@ TEST_SUITE(terrain_pieces) {
         for (int x = 0; x < gr.w; ++x) {
             const uint16_t stone = st.labels.get(x + g.band, y + g.band);
             if (!Labels::region(stone)) continue;
-            (gr.get(x, y) == 4 ? shown : hidden)[stone]++;
-            cobble += gr.get(x, y) == 4;
+            (gr.get(x, y) == 5 ? shown : hidden)[stone]++;
+            cobble += gr.get(x, y) == 5;
         }
     long cut = 0, stones = 0;
     for (std::size_t k = 1; k < shown.size(); ++k) {
