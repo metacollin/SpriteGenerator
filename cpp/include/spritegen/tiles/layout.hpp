@@ -28,6 +28,14 @@ struct Spot {
 struct Stones {
     Labels labels;
     std::vector<uint64_t> id;  // per label: a random value that belongs to the stone
+    // Per label: the pixel whose ground decides what the stone belongs to (where
+    // one material ends, its stones are whole: each lies on the ground under
+    // this pixel). It need not be a pixel of the stone.
+    std::vector<int> home_x, home_y;
+    // Cells of stones that lie at the limit of what their seed may claim: a
+    // staged layout confines seeds, and where a stone would have grown further
+    // its outline follows the limit. Few is good; a torus has none.
+    int confined = 0;
 };
 
 class Layout {
@@ -36,6 +44,11 @@ public:
     int w() const { return w_; }
     int h() const { return h_; }
     bool wrap() const { return wrap_; }
+    // Where pixel (0, 0) lies in the world. Materials with a lattice (bricks,
+    // boards) count from the world's origin, so that the lattice does not
+    // depend on which piece of the world a layout shows.
+    int ox() const { return ox_; }
+    int oy() const { return oy_; }
 
     // A two-state 2D rule run from noise of the given density.
     virtual Grid blobs(uint64_t key, const LifeRule& rule, double density, int steps) = 0;
@@ -45,10 +58,10 @@ public:
     Grid pattern(uint64_t key, const TuringParams& p) { return pattern(key, p, 0.5, 40); }
     // Stones from a growth race.
     virtual Stones stones(uint64_t key, const SeedParams& s, const RaceParams& r) = 0;
-    // Anchors for elements with a footprint of fw x fh pixels, at least
-    // min_dist apart (measured between anchors), in ascending order of id:
-    // where two elements overlap, the order in which they are drawn must not
-    // depend on which tile is being drawn.
+    // Anchors for elements with a footprint of fw x fh pixels, about min_dist
+    // apart (measured between anchors) and never closer than half of that, in
+    // ascending order of id: where two elements overlap, the order in which
+    // they are drawn must not depend on which tile is being drawn.
     virtual std::vector<Spot> spots(uint64_t key, double min_dist, int fw, int fh) = 0;
     // One random byte per pixel.
     virtual Grid noise(uint64_t key) = 0;
@@ -58,6 +71,7 @@ public:
 
 protected:
     int w_ = 0, h_ = 0;
+    int ox_ = 0, oy_ = 0;
     bool wrap_ = true;
 };
 

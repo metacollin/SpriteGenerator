@@ -108,6 +108,7 @@ add_library(spritetiles STATIC
   cpp/src/tiles/paint.cpp
   cpp/src/tiles/preview.cpp
   cpp/src/tiles/scenes.cpp
+  cpp/src/tiles/staged.cpp
 )
 target_link_libraries(spritetiles PUBLIC spritegen)
 
@@ -135,6 +136,7 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_tiles.cpp
     cpp/tests/test_automata.cpp
     cpp/tests/test_tiles_paint.cpp
+    cpp/tests/test_tiles_staged.cpp
   )
   target_link_libraries(spritegen_tests PRIVATE spritegen spritetiles Threads::Threads)
   foreach(suite core golden classic_invariants detmath feature_rng model_identity model_relations genhooks model_reuse
@@ -147,7 +149,8 @@ if(SPRITEGEN_BUILD_TESTS)
                 rig_fk rig_build rig_anim golden_rig rig_hd rig_texture golden_rig_hd rig_variety
                 tiles_seams tiles_determinism tiles_fills
                 automata_1d automata_2d automata_growth automata_ornament
-                tiles_paint tiles_antialias tiles_layout tiles_draw tiles_materials tiles_lab)
+                tiles_paint tiles_antialias tiles_layout tiles_draw tiles_materials tiles_lab
+                staged_fields staged_stones staged_spots)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
 

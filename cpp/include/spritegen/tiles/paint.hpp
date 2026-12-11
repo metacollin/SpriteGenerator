@@ -57,10 +57,15 @@ struct Inks {
 
 // A picture in ink. With wrap it is a torus; without, reads beyond the edge
 // give the nearest edge pixel and writes beyond it are dropped.
+//
+// Crisp details lie on top of the picture: the canvas remembers what was
+// under them. Smoothing works on the picture underneath, so a blade or a
+// petal never changes how the edge behind it is smoothed.
 struct Canvas {
     int w = 0, h = 0;
     bool wrap = true;
     std::vector<Ink> px;
+    std::vector<Ink> under;  // under each crisp pixel; empty until the first one is drawn
     Canvas() = default;
     Canvas(int w_, int h_, Ink fill, bool wrap_ = true) : w(w_), h(h_), wrap(wrap_), px(static_cast<std::size_t>(w_) * h_, fill) {}
     bool has(int x, int y) const { return wrap || (x >= 0 && y >= 0 && x < w && y < h); }
@@ -77,18 +82,36 @@ struct Canvas {
         return static_cast<std::size_t>(y) * w + x;
     }
     Ink get(int x, int y) const { return px[idx(x, y)]; }
-    void set(int x, int y, Ink i) {
-        if (has(x, y)) px[idx(x, y)] = i;
+    // the pixel without the crisp detail on it
+    Ink base_at(std::size_t i) const { return px[i].kind == kCrisp && !under.empty() ? under[i] : px[i]; }
+    Ink base(int x, int y) const { return base_at(idx(x, y)); }
+    // Crisp ink goes on top of what is there; any other ink replaces it.
+    void set_at(std::size_t i, Ink ink) {
+        if (ink.kind == kCrisp && px[i].kind != kCrisp) keep_under(i);
+        px[i] = ink;
+    }
+    void set(int x, int y, Ink ink) {
+        if (has(x, y)) set_at(idx(x, y), ink);
     }
     // moves the pixel along its own ramp
     void tone(int x, int y, int delta) {
+        if (has(x, y)) px[idx(x, y)].tone = moved(px[idx(x, y)].tone, delta);
+    }
+    // ... and what lies under it too: light and shadow fall on both
+    void shade(int x, int y, int delta) {
         if (!has(x, y)) return;
-        Ink& i = px[idx(x, y)];
-        const int t = i.tone + delta;
-        i.tone = static_cast<uint8_t>(t < 0 ? 0 : (t >= kTones ? kTones - 1 : t));
+        const std::size_t i = idx(x, y);
+        if (px[i].kind == kCrisp && !under.empty()) under[i].tone = moved(under[i].tone, delta);
+        px[i].tone = moved(px[i].tone, delta);
+    }
+    void keep_under(std::size_t i);  // remembers pixel i before a crisp detail goes on it
+    static uint8_t moved(int tone, int delta) {
+        const int t = tone + delta;
+        return static_cast<uint8_t>(t < 0 ? 0 : (t >= kTones ? kTones - 1 : t));
     }
 };
 
+// every pixel in the colour of its ink
 Image resolve(const Canvas& c, const Inks& inks);
 
 // a mixed with b: t = 0 gives a, t = 1 gives b (in OKLab; alpha taken from a)
@@ -112,5 +135,9 @@ struct SmoothOptions {
     double strength = 1.0;       // scales the in-between weights
 };
 void antialias(Image& img, const Canvas& c, const SmoothOptions& o = {});
+
+// The finished picture of a canvas: the ink under the crisp details in
+// colour and smoothed, then the crisp details on top in their own colours.
+Image render(const Canvas& c, const Inks& inks, const SmoothOptions& o = {});
 
 }  // namespace spritegen::tiles

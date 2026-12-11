@@ -27,8 +27,14 @@ Stones TorusLayout::stones(uint64_t key, const SeedParams& s, const RaceParams& 
     const FeatureRng base = rng(key);
     const int next = scatter_seeds(seeds, s, 1, base.fork(1), true);
     out.id.assign(static_cast<std::size_t>(next), 0);
+    out.home_x.assign(static_cast<std::size_t>(next), 0);
+    out.home_y.assign(static_cast<std::size_t>(next), 0);
     for (std::size_t i = 0; i < seeds.v.size(); ++i)
-        if (seeds.v[i]) out.id[seeds.v[i]] = base.fork(1000 + i).next();
+        if (seeds.v[i]) {
+            out.id[seeds.v[i]] = base.fork(1000 + i).next();
+            out.home_x[seeds.v[i]] = static_cast<int>(i % static_cast<std::size_t>(w_));
+            out.home_y[seeds.v[i]] = static_cast<int>(i / static_cast<std::size_t>(w_));
+        }
     out.labels = growth_race(std::move(seeds), r, base.fork(2), true);
     return out;
 }

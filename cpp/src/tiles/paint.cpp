@@ -28,6 +28,11 @@ Ramp make_ramp(double L, double C, double hue_deg, double contrast, double drift
     return out;
 }
 
+void Canvas::keep_under(std::size_t i) {
+    if (under.size() != px.size()) under.assign(px.size(), Ink{});
+    under[i] = px[i];
+}
+
 Image resolve(const Canvas& c, const Inks& inks) {
     Image img;
     img.resize(c.w, c.h);
@@ -150,6 +155,26 @@ void antialias(Image& img, const Canvas& c, const SmoothOptions& o) {
         const int x = static_cast<int>(i % static_cast<std::size_t>(w)), y = static_cast<int>(i / static_cast<std::size_t>(w));
         img.set(x, y, from_lab(out, img.get(x, y)));
     }
+}
+
+Image render(const Canvas& c, const Inks& inks, const SmoothOptions& o) {
+    Canvas base = c;
+    base.under.clear();
+    bool crisp = false;
+    for (std::size_t i = 0; i < c.px.size(); ++i)
+        if (c.px[i].kind == kCrisp && !c.under.empty()) {
+            base.px[i] = c.under[i];
+            crisp = true;
+        }
+    Image img = resolve(base, inks);
+    antialias(img, base, o);
+    if (crisp)
+        for (int y = 0; y < c.h; ++y)
+            for (int x = 0; x < c.w; ++x) {
+                const std::size_t i = static_cast<std::size_t>(y) * c.w + x;
+                if (c.px[i].kind == kCrisp && !c.under.empty()) img.set(x, y, inks.colour(c.px[i]));
+            }
+    return img;
 }
 
 }  // namespace spritegen::tiles

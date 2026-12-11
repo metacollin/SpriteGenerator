@@ -152,6 +152,57 @@ TEST_SUITE(tiles_paint) {
         open.tone(3, 2, -20);
         CHECK(open.get(3, 2).tone == 0, "tone steps are not clamped at the dark end");
     }
+    // crisp details lie on top: the canvas keeps what was under them
+    {
+        const Ink ground{0, kMidTone, 0}, figure{1, 6, 1}, blade{1, 7, kCrisp}, tip{1, 8, kCrisp};
+        Canvas c(5, 4, ground, false);
+        CHECK(c.under.empty() && c.base(2, 2) == ground, "a fresh canvas has something under its pixels");
+        c.set(2, 2, blade);
+        CHECK(c.get(2, 2) == blade && c.base(2, 2) == ground, "a crisp pixel did not keep the ink under it");
+        c.set(2, 2, tip);
+        CHECK(c.get(2, 2) == tip && c.base(2, 2) == ground, "a second crisp pixel replaced the ink under the first");
+        CHECK(c.base(1, 2) == ground && c.base(9, 9) == c.get(9, 9), "base of a plain pixel is not the pixel");
+        // light and shadow fall on the detail and on the ground under it; a tone step moves the detail only
+        c.shade(2, 2, -2);
+        CHECK(c.get(2, 2).tone == 6 && c.base(2, 2).tone == kMidTone - 2, "shade did not move both layers");
+        c.tone(2, 2, 1);
+        CHECK(c.get(2, 2).tone == 7 && c.base(2, 2).tone == kMidTone - 2, "tone moved the ink under a crisp pixel");
+        c.shade(0, 0, -1);
+        CHECK(c.get(0, 0).tone == kMidTone - 1, "shade did not move a plain pixel");
+        // any other ink replaces both
+        c.set(2, 2, figure);
+        CHECK(c.get(2, 2) == figure && c.base(2, 2) == figure, "plain ink did not replace a crisp pixel");
+    }
+    // render: the picture under the details is smoothed as if they were not there; they go on top unchanged
+    {
+        const Inks inks = two_inks();
+        const Canvas plain = staircase(4);
+        Canvas dressed = plain;
+        const Ink blade{1, 8, kCrisp};
+        int details = 0;
+        for (int y = 0; y < dressed.h; ++y)
+            for (int x = 0; x < dressed.w; ++x)
+                if ((x * 7 + y * 3) % 11 == 0) {
+                    dressed.set(x, y, blade);
+                    ++details;
+                }
+        const Image a = render(plain, inks), b = render(dressed, inks);
+        Image smoothed = resolve(plain, inks);
+        antialias(smoothed, plain);
+        CHECK(differing(a, smoothed) == 0, "render without details is not resolve and antialias");
+        CHECK(differing(a, resolve(plain, inks)) > 0, "render did not smooth");
+        long wrong_detail = 0, wrong_rest = 0;
+        for (int y = 0; y < dressed.h; ++y)
+            for (int x = 0; x < dressed.w; ++x) {
+                if (dressed.get(x, y).kind == kCrisp) wrong_detail += b.get(x, y) != inks.ramps[1][8];
+                else wrong_rest += b.get(x, y) != a.get(x, y);
+            }
+        CHECK(details > 20 && wrong_detail == 0, "%ld of %d crisp pixels lost their colour", wrong_detail, details);
+        CHECK(wrong_rest == 0, "%ld pixels were smoothed differently because of crisp details near them", wrong_rest);
+        SmoothOptions off;
+        off.mode = Smooth::none;
+        CHECK(differing(render(dressed, inks, off), resolve(dressed, inks)) == 0, "render without smoothing is not resolve");
+    }
     // resolve and mix
     {
         const Inks inks = two_inks();

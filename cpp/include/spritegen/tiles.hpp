@@ -11,3 +11,4 @@
 #include "spritegen/tiles/paint.hpp"
 #include "spritegen/tiles/preview.hpp"
 #include "spritegen/tiles/scenes.hpp"
+#include "spritegen/tiles/staged.hpp"
