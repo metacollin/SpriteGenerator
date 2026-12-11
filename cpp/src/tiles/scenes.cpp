@@ -97,6 +97,14 @@ Scene top_scene(uint64_t seed) {
     return sc;
 }
 
+TileMap top_map(uint64_t seed, const Staging& g) {
+    const Scene sc = top_scene(seed);
+    TileMap m(sc.W, sc.H, g, seed);
+    m.ground = sc.s;
+    fit_codes(m, top_grounds(), g);
+    return m;
+}
+
 std::vector<LayerDef> top_stack() {
     std::vector<LayerDef> st(6);
     st[0].mat = kWater;

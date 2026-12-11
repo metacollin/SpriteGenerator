@@ -300,6 +300,15 @@ struct StagedSource::Impl {
                                 : activator_inhibitor(std::move(g), f.turing, f.steps, true, fixed);
     }
 
+    // What a later stage starts from, before the blocks it must meet are put
+    // in. A pattern settles on its own first: beside blocks that have already
+    // thinned out, fresh noise would be inhibited less than it is elsewhere
+    // and leave a crowd of spots along their border.
+    Grid start(const Field& f, int w, int h, uint64_t id) const {
+        Grid g = random_grid(w, h, f.density, rng(f.material, f.key, id));
+        return f.type == kPattern ? run(f, std::move(g), nullptr) : g;
+    }
+
     // A patch is the middle of a torus twice its size.
     const Grid& patch(const Field& f, uint8_t code) {
         const uint64_t id = pack(f.type, kPatch, &code, 1, 0);
@@ -323,11 +332,11 @@ struct StagedSource::Impl {
         const Grid& B = patch(f, c2);
         const int b2 = 2 * g.band, m = g.band, along = g.T + b2, across = b2 + 2 * m, len = g.T - b2;
         const int w = vertical ? across : along, h = vertical ? along : across;
-        Grid start = random_grid(w, h, f.density, rng(f.material, f.key, id));
+        Grid from = start(f, w, h, id);
         Grid fixed(w, h);
-        paste(start, A, vertical ? m : 0, vertical ? 0 : m, fixed);
-        paste(start, B, vertical ? m : g.T, vertical ? g.T : m, fixed);
-        const Grid grown = run(f, std::move(start), &fixed);
+        paste(from, A, vertical ? m : 0, vertical ? 0 : m, fixed);
+        paste(from, B, vertical ? m : g.T, vertical ? g.T : m, fixed);
+        const Grid grown = run(f, std::move(from), &fixed);
         return grids.emplace(k, vertical ? crop(grown, m, b2, b2, len) : crop(grown, b2, m, len, b2)).first->second;
     }
 
@@ -338,17 +347,17 @@ struct StagedSource::Impl {
         const auto it = grids.find(k);
         if (it != grids.end()) return it->second;
         const int b2 = 2 * g.band, n = g.T + b2, len = g.T - b2;
-        Grid start = random_grid(n, n, f.density, rng(f.material, f.key, id));
+        Grid from = start(f, n, n, id);
         Grid fixed(n, n);
-        paste(start, patch(f, c[0]), 0, 0, fixed);
-        paste(start, patch(f, c[1]), g.T, 0, fixed);
-        paste(start, patch(f, c[2]), 0, g.T, fixed);
-        paste(start, patch(f, c[3]), g.T, g.T, fixed);
-        paste(start, strip(f, false, c[0], c[1]), b2, 0, fixed);
-        paste(start, strip(f, false, c[2], c[3]), b2, g.T, fixed);
-        paste(start, strip(f, true, c[0], c[2]), 0, b2, fixed);
-        paste(start, strip(f, true, c[1], c[3]), g.T, b2, fixed);
-        const Grid grown = run(f, std::move(start), &fixed);
+        paste(from, patch(f, c[0]), 0, 0, fixed);
+        paste(from, patch(f, c[1]), g.T, 0, fixed);
+        paste(from, patch(f, c[2]), 0, g.T, fixed);
+        paste(from, patch(f, c[3]), g.T, g.T, fixed);
+        paste(from, strip(f, false, c[0], c[1]), b2, 0, fixed);
+        paste(from, strip(f, false, c[2], c[3]), b2, g.T, fixed);
+        paste(from, strip(f, true, c[0], c[2]), 0, b2, fixed);
+        paste(from, strip(f, true, c[1], c[3]), g.T, b2, fixed);
+        const Grid grown = run(f, std::move(from), &fixed);
         return grids.emplace(k, crop(grown, b2, b2, len, len)).first->second;
     }
 
@@ -668,7 +677,7 @@ std::vector<Spot> StagedLayout::spots(uint64_t key, double min_dist, int fw, int
             } else if (x + fw <= 0 || y + fh <= 0 || x >= w_ || y >= h_) {
                 continue;  // nothing of it shows
             }
-            out.push_back({x, y, p.id});
+            out.push_back({x, y, p.id, o == kByCorner ? 0 : (o == kByTile ? 2 : 1)});
         }
     });
     std::sort(out.begin(), out.end(), [](const Spot& a, const Spot& b) {

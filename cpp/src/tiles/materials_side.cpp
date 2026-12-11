@@ -32,7 +32,7 @@ Inks brick_inks(const Tint& t) {
     return k;
 }
 
-Canvas draw_brick(Layout& L) {
+Canvas draw_brick(Layout& L, const Where&) {
     using namespace brick;
     const int w = L.w(), h = L.h();
     const Grid noise = L.noise(2);

@@ -23,6 +23,11 @@ namespace spritegen::tiles {
 struct Spot {
     int x = 0, y = 0;
     uint64_t id = 0;  // a random value that belongs to this spot
+    // How often the spot comes back in a staged map: 0 at every corner that
+    // has its code, 1 at every edge that has its two codes, 2 hardly ever (it
+    // belongs to one tile, or the layout is all of one piece). What catches
+    // the eye should be kept for the higher ranks.
+    int rank = 2;
 };
 
 struct Stones {

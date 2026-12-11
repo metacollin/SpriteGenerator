@@ -2,6 +2,8 @@
 #include "spritegen/tiles/materials.hpp"
 
 #include <algorithm>
+#include <map>
+#include <utility>
 
 #include "spritegen/tiles/draw.hpp"
 
@@ -11,6 +13,25 @@ namespace {
 
 double hue_jitter(const Tint& t, const char* name, double degrees) {
     return FeatureRng(t.seed, salt(name)).range(-degrees, degrees);
+}
+
+// Reads a grid of a layout: around the torus, or 0 beyond the edge of an open one.
+struct Read {
+    bool wrap;
+    uint8_t operator()(const Grid& g, int x, int y) const { return wrap ? g.get(x, y) : g.open(x, y); }
+};
+
+// Does the material show at (x, y)?
+struct Cover {
+    const Grid* grid;
+    bool wrap;
+    bool operator()(int x, int y) const { return !grid || (wrap ? grid->get(x, y) : grid->open(x, y)) != 0; }
+};
+
+// one tone lighter or darker, on the same ramp
+Ink toned(Ink ink, int delta) {
+    ink.tone = Canvas::moved(ink.tone, delta);
+    return ink;
 }
 
 }  // namespace
@@ -88,9 +109,11 @@ Inks grass_inks(const Tint& t) {
     return k;
 }
 
-Canvas draw_grass(Layout& L) {
+Canvas draw_grass(Layout& L, const Where& where) {
     using namespace grass;
     const int w = L.w(), h = L.h();
+    const Read at{L.wrap()};
+    const Cover covered{where.cover, L.wrap()};
     // Large scale: two fields of blobs make three tones. Where both are on the
     // grass is sunlit, where both are off it is in cool shade.
     const LifeRule vote = life_rule("B5678/S45678");
@@ -106,26 +129,26 @@ Canvas draw_grass(Layout& L) {
     // Medium scale: tufts, gathered in drifts so that stretches of grass stay calm.
     const Grid drift = L.blobs(4, vote, 0.44, 8);
     for (const Spot& s : L.spots(5, 6.0, 7, 6)) {
-        const bool in_drift = drift.get(s.x + 3, s.y + 4) != 0;
-        if (!in_drift && (s.id & 7) > 1) continue;
+        if (!covered(s.x + 3, s.y + 5)) continue;  // its root is not on grass
+        const bool in_drift = at(drift, s.x + 3, s.y + 4) != 0;
+        if (!in_drift && (s.id & 15) > 1) continue;
         const int size = static_cast<int>((s.id >> 8) % 10);
         if (size < 3) tuft(c, s, 2, 3);
-        else if (size < 8) tuft(c, s, 3, 4);
-        else tuft(c, s, 4, 5);
+        else if (size < 8 || s.rank == 0) tuft(c, s, 3, 4);
+        else tuft(c, s, 4, 5);  // the big ones stand out: not where they would come back all the time
     }
-    // Accents: flowers in a few patches, one kind per patch.
-    TuringParams sparse;
-    sparse.ratio = 1.9;
-    const Grid patch = L.pattern(7, sparse);
+    // Accents: flowers, a few together in small patches, one kind per patch,
+    // and patches only here and there: most of the grass has none. (A flower
+    // may stand in front of a tuft.)
+    const Grid meadow = L.blobs(10, vote, 0.42, 10);
     const Grid kind_field = L.blobs(8, vote, 0.5, 10);
     for (const Spot& s : L.spots(9, 4.2, 3, 4)) {
-        bool near = false, clear = true;
-        for (int dy = -2; dy <= 2 && !near; ++dy)
-            for (int dx = -2; dx <= 2 && !near; ++dx) near = patch.get(s.x + 1 + dx, s.y + 1 + dy) != 0;
+        if (s.rank == 0 || at(meadow, s.x + 1, s.y + 2) == 0 || (s.id >> 24) % 4 == 0) continue;
+        bool on_grass = true;
         for (int dy = 0; dy < 4; ++dy)
-            for (int dx = 0; dx < 3; ++dx) clear = clear && c.get(s.x + dx, s.y + dy).kind == kGround;
-        if (!near || !clear) continue;
-        const bool pink = kind_field.get(s.x, s.y) != 0;
+            for (int dx = 0; dx < 3; ++dx) on_grass = on_grass && covered(s.x + dx, s.y + dy);
+        if (!on_grass) continue;
+        const bool pink = at(kind_field, s.x + 1, s.y + 1) != 0;
         const int size = static_cast<int>((s.id >> 8) % 3);  // 0 large, 1 small, 2 bud
         const int which = pink ? (size == 0 ? 2 : (size == 1 ? 3 : 4)) : (size == 0 ? 0 : (size == 1 ? 1 : 5));
         stamp(c, kFlowers[which], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
@@ -141,11 +164,12 @@ enum Kinds { kJoint, kStone };
 
 // Marks on a stone's flat top: d one tone darker, a one tone lighter.
 const Motif kMarks[] = {
-    {3, 2, {"d..", "add"}},
     {2, 2, {"d.", "ad"}},
-    {3, 2, {".dd", "da."}},
     {2, 1, {"dd"}},
+    {2, 2, {".d", "da"}},
+    {1, 1, {"d"}},
     {2, 2, {"aa", ".a"}},
+    {3, 1, {"dda"}},
 };
 }  // namespace cobble
 
@@ -168,19 +192,36 @@ Inks cobble_inks(const Tint& t) {
     return k;
 }
 
-Canvas draw_cobble(Layout& L) {
-    using namespace cobble;
-    const int w = L.w(), h = L.h();
+Stones cobble_pieces(Layout& L) {
     SeedParams sp;
     sp.min_dist = 8.0;
     sp.max_dist = 11.5;
     sp.clear = 4.0;
     RaceParams rp;
     rp.jitter = 500;
-    Stones st = L.stones(1, sp, rp);
-    Labels& lab = st.labels;
+    rp.joints = false;
+    return L.stones(1, sp, rp);
+}
+
+Canvas draw_cobble(Layout& L, const Where&) {
+    using namespace cobble;
+    const int w = L.w(), h = L.h();
+    const bool wrap = L.wrap();
+    const Stones st = cobble_pieces(L);
+    const Labels& piece = st.labels;
+    // Joints: a pixel whose right or lower neighbour belongs to another stone.
+    // (Reach, in all: 1 for the joints, 1 for the worn corners, 2 for the
+    // depth and 1 for the relief.)
+    Labels lab = piece;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const uint16_t me = piece.v[static_cast<std::size_t>(y) * w + x];
+            const bool right = (wrap || x + 1 < w) && piece.get(x + 1, y) != me;
+            const bool below = (wrap || y + 1 < h) && piece.get(x, y + 1) != me;
+            if (right || below) lab.v[static_cast<std::size_t>(y) * w + x] = Labels::kWall;
+        }
     const auto at = [&](const Labels& l, int x, int y) -> uint16_t {
-        if (!L.wrap() && !l.inside(x, y)) return Labels::kWall;
+        if (!wrap && !l.inside(x, y)) return Labels::kWall;
         return l.get(x, y);
     };
     // Worn corners: the tip pixel of a corner goes to the joint. A tip has
@@ -200,8 +241,8 @@ Canvas draw_cobble(Layout& L) {
                 if (tip) lab.at(x, y) = Labels::kWall;
             }
     }
-    const Grid depth = depth_in_region(lab, 3, L.wrap());
-    Canvas c(w, h, Ink{kEarth, 2, kJoint}, L.wrap());
+    const Grid depth = depth_in_region(lab, 3, wrap);
+    Canvas c(w, h, Ink{kEarth, 2, kJoint}, wrap);
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const uint16_t me = lab.get(x, y);
@@ -219,23 +260,26 @@ Canvas draw_cobble(Layout& L) {
             const int pick = static_cast<int>(id % 100);
             const uint8_t ramp = pick < 46 ? kCoolGrey : (pick < 74 ? kWarmGrey : (pick < 92 ? kSlate : kSandstone));
             const int base = kMidTone + static_cast<int>((id >> 8) % 4 == 0 ? -1 : ((id >> 8) % 4 == 3 ? 1 : 0));
-            const int tone = std::clamp(base + relief_tone(depth, x, y, L.wrap()), 0, kTones - 1);
+            const int tone = std::clamp(base + relief_tone(depth, x, y, wrap), 0, kTones - 1);
             c.set(x, y, Ink{ramp, static_cast<uint8_t>(tone), kStone});
         }
-    // small pits and scratches on the flat tops
-    for (const Spot& s : L.spots(2, 7.0, 3, 2)) {
+    // Small pits and scratches on the flat tops. Every pixel of a mark is
+    // tested by itself, so that a mark needs to know no more of the stones
+    // than the pixel under it does.
+    const auto flat = [&](int x, int y) {
+        return (wrap ? depth.get(x, y) : depth.open(x, y)) >= 2 && relief_tone(depth, x, y, wrap) == 0;
+    };
+    for (const Spot& s : L.spots(2, 5.0, 3, 2)) {
         if ((s.id & 3) == 0) continue;
         const Motif& m = kMarks[(s.id >> 8) % (sizeof kMarks / sizeof kMarks[0])];
-        bool flat = true;
-        for (int dy = -1; dy <= m.h; ++dy)
-            for (int dx = -1; dx <= m.w; ++dx)
-                flat = flat && (L.wrap() ? depth.get(s.x + dx, s.y + dy) : depth.open(s.x + dx, s.y + dy)) >= 2 &&
-                       relief_tone(depth, s.x + dx, s.y + dy, L.wrap()) == 0;
-        if (!flat) continue;
-        stamp(c, m, s.x, s.y, ((s.id >> 16) & 1) != 0, [](char ch, Ink under) {
-            under.tone = static_cast<uint8_t>(std::clamp(static_cast<int>(under.tone) + (ch == 'a' ? 1 : -1), 0, kTones - 1));
-            return under;
-        });
+        const bool flip = ((s.id >> 16) & 1) != 0;
+        for (int j = 0; j < m.h; ++j)
+            for (int i = 0; i < m.w; ++i) {
+                const char ch = m.rows[j][flip ? m.w - 1 - i : i];
+                const int x = s.x + i, y = s.y + j;
+                if (ch == '.' || !c.has(x, y) || !flat(x, y)) continue;
+                c.tone(x, y, ch == 'a' ? 1 : -1);
+            }
     }
     return c;
 }
@@ -261,9 +305,10 @@ Inks water_inks(const Tint& t) {
     return k;
 }
 
-Canvas draw_water(Layout& L) {
+Canvas draw_water(Layout& L, const Where& where) {
     using namespace water;
     const int w = L.w(), h = L.h();
+    const Cover covered{where.cover, L.wrap()};
     const LifeRule vote = life_rule("B5678/S45678");
     // Large scale: the swell. Long dark lenses, laid out at even spacing by an
     // activator-inhibitor automaton with a long sideways reach.
@@ -315,14 +360,329 @@ Canvas draw_water(Layout& L) {
     for (const Spot& s : L.spots(4, 7.0, 2, 3)) {
         // the spot's column, a little way down: the first bright crest pixel pair it meets
         for (int dy = 0; dy < 3; ++dy) {
-            const Ink a = c.get(s.x, s.y + dy), b = c.get(s.x + 1, s.y + dy);
+            const Ink a = c.base(s.x, s.y + dy), b = c.base(s.x + 1, s.y + dy);
             if (a.ramp != kLight || b.ramp != kLight || a.tone != 6 || b.tone != 6) continue;
+            if (!covered(s.x, s.y + dy) || !covered(s.x + 1, s.y + dy)) break;
             c.set(s.x, s.y + dy, Ink{kFoam, 6, kGlint});
             c.set(s.x + 1, s.y + dy, Ink{kFoam, 7, kGlint});
             break;
         }
     }
     return c;
+}
+
+// ================================================================== dirt ==
+
+namespace dirt {
+enum Ramps { kEarth, kDry, kDamp, kPebble };
+enum Kinds : uint8_t { kGround = 0, kStone = 1 };
+
+// Pebbles, lit from the top left: h light, s stone, d its shaded side, e the
+// shadow on the ground beside it.
+const Motif kPebbles[] = {
+    {4, 4, {".hs.", "hssd", "sssd", ".dde"}},
+    {4, 3, {"hhs.", "ssdd", ".dee"}},
+    {3, 3, {"hs.", "sdd", ".de"}},
+    {3, 2, {"hsd", ".de"}},
+    {2, 2, {"hd", ".e"}},
+    {2, 2, {"hs", "de"}},
+};
+// Grit: d a darker grain, a a lighter one.
+const Motif kGrit[] = {
+    {1, 1, {"d"}}, {2, 1, {"dd"}}, {2, 2, {"d.", ".d"}}, {1, 1, {"a"}}, {2, 2, {".a", "d."}}, {3, 2, {"d..", "..d"}}, {2, 1, {"da"}},
+};
+
+Ink mark(char ch, Ink under) {
+    switch (ch) {
+        case 'h': return Ink{kPebble, 7, kStone};
+        case 's': return Ink{kPebble, 5, kStone};
+        case 'd': return under.kind == kStone ? Ink{kPebble, 3, kStone} : toned(under, -1);
+        case 'e': return under.kind == kStone ? under : toned(under, -2);
+        case 'a': return toned(under, 1);
+        default: return under;
+    }
+}
+}  // namespace dirt
+
+Inks dirt_inks(const Tint& t) {
+    const double j = hue_jitter(t, "dirt_hue", 5.0);
+    Inks k;
+    if (t.biome == 0) {
+        k.add(make_ramp(0.560, 0.075, 55 + j, 0.85));
+        k.add(make_ramp(0.600, 0.078, 62 + j, 0.85));  // dry: lighter and yellower
+        k.add(make_ramp(0.520, 0.070, 48 + j, 0.85));  // damp: darker and redder
+        k.add(make_ramp(0.640, 0.030, 70 + j));        // pebbles
+    } else {
+        k.add(make_ramp(0.500, 0.060, 42 + j, 0.85));
+        k.add(make_ramp(0.540, 0.064, 50 + j, 0.85));
+        k.add(make_ramp(0.460, 0.056, 34 + j, 0.85));
+        k.add(make_ramp(0.600, 0.028, 250 + j));
+    }
+    return k;
+}
+
+Canvas draw_dirt(Layout& L, const Where&) {
+    using namespace dirt;
+    const int w = L.w(), h = L.h();
+    const Read at{L.wrap()};
+    // Large scale: dry and damp patches around the plain earth.
+    const LifeRule vote = life_rule("B5678/S45678");
+    const Grid a = L.blobs(1, vote, 0.5, 10), b = L.blobs(2, vote, 0.5, 10);
+    static const uint8_t kMassRamp[3] = {kDamp, kEarth, kDry};
+    Canvas c(w, h, Ink{}, L.wrap());
+    for (std::size_t i = 0; i < c.px.size(); ++i) c.px[i] = Ink{kMassRamp[a.v[i] + b.v[i]], kMidTone, kGround};
+    // Small scale: grit, thick in some places and thin in others.
+    const Grid gritty = L.blobs(3, vote, 0.47, 8);
+    for (const Spot& s : L.spots(4, 3.4, 3, 2)) {
+        const bool thick = at(gritty, s.x + 1, s.y) != 0;
+        if ((s.id & 15) >= (thick ? 8u : 2u)) continue;
+        stamp(c, kGrit[(s.id >> 8) % (sizeof kGrit / sizeof kGrit[0])], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
+    }
+    // Medium scale: pebbles, a few together where the ground is stony, and
+    // hardly any elsewhere.
+    const Grid stony = L.blobs(5, vote, 0.44, 10);
+    for (const Spot& s : L.spots(6, 6.0, 4, 4)) {
+        const bool bed = at(stony, s.x + 2, s.y + 2) != 0;
+        if (s.rank == 0 || (s.id & 31) >= (bed ? 22u : 1u)) continue;
+        const int size = static_cast<int>((s.id >> 8) % 12);
+        const int which = size < 1 ? 0 : (size < 3 ? 1 : (size < 6 ? 2 : (size < 8 ? 3 : (size < 10 ? 4 : 5))));
+        stamp(c, kPebbles[which], s.x, s.y, false, mark);
+    }
+    return c;
+}
+
+// ================================================================== sand ==
+
+namespace sand {
+enum Ramps { kPlain, kPale, kShell, kPebble };
+enum Kinds : uint8_t { kGround = 0, kThing = 1 };
+
+// Shells and stones: w shell, p its shaded side; h, s, d a stone; e shadow.
+const Motif kThings[] = {
+    {3, 3, {".w.", "wpw", ".e."}},
+    {2, 2, {"wp", ".e"}},
+    {3, 2, {"hsd", ".de"}},
+    {2, 2, {"hd", ".e"}},
+    {2, 2, {"wp", "pe"}},
+};
+const Motif kGrains[] = {
+    {1, 1, {"d"}}, {2, 2, {"d.", ".d"}}, {1, 1, {"a"}}, {2, 1, {"dd"}}, {2, 2, {".d", "a."}},
+};
+
+Ink mark(char ch, Ink under) {
+    switch (ch) {
+        case 'w': return Ink{kShell, 7, kThing};
+        case 'p': return Ink{kShell, 4, kThing};
+        case 'h': return Ink{kPebble, 7, kThing};
+        case 's': return Ink{kPebble, 5, kThing};
+        case 'd': return under.kind == kThing ? Ink{kPebble, 3, kThing} : toned(under, -1);
+        case 'e': return under.kind == kThing ? under : toned(under, -2);
+        case 'a': return toned(under, 1);
+        default: return under;
+    }
+}
+}  // namespace sand
+
+Inks sand_inks(const Tint& t) {
+    const double j = hue_jitter(t, "sand_hue", 4.0);
+    Inks k;
+    if (t.biome == 0) {
+        k.add(make_ramp(0.840, 0.075, 88 + j, 0.75));
+        k.add(make_ramp(0.870, 0.062, 92 + j, 0.75));  // bleached
+        k.add(make_ramp(0.900, 0.035, 60));            // shells
+        k.add(make_ramp(0.660, 0.025, 255));           // stones
+    } else {
+        k.add(make_ramp(0.800, 0.065, 78 + j, 0.75));
+        k.add(make_ramp(0.830, 0.054, 84 + j, 0.75));
+        k.add(make_ramp(0.900, 0.030, 40));
+        k.add(make_ramp(0.600, 0.030, 280));
+    }
+    return k;
+}
+
+Canvas draw_sand(Layout& L, const Where&) {
+    using namespace sand;
+    const int w = L.w(), h = L.h();
+    const Read at{L.wrap()};
+    const LifeRule vote = life_rule("B5678/S45678");
+    // Large scale: bleached patches.
+    const Grid pale = L.blobs(1, vote, 0.48, 10);
+    // Medium scale: wind ripples. Long, level bands from an activator-inhibitor
+    // automaton; the upper edge of a band catches the light, the lower edge
+    // casts a thin shadow. Only where the sand is rippled, and only along
+    // stretches of at least three pixels.
+    TuringParams bands;
+    bands.r1 = 1.7;
+    bands.r2 = 3.8;
+    bands.ratio = 1.05;
+    bands.stretch_x = 3.2;
+    const Grid ripple = L.pattern(2, bands);
+    const Grid rippled = L.blobs(3, vote, 0.47, 10);
+    const auto on = [&](const Grid& g, int x, int y) { return at(g, x, y) != 0; };
+    // 1 along the top of a band, -1 just under it, 0 elsewhere
+    const auto line = [&](int x, int y) -> int {
+        const auto top = [&](int xx) { return on(rippled, xx, y) && on(ripple, xx, y) && !on(ripple, xx, y - 1); };
+        const auto foot = [&](int xx) { return on(rippled, xx, y) && !on(ripple, xx, y) && on(ripple, xx, y - 1); };
+        const auto run = [&](const auto& is) {
+            if (!is(x)) return false;
+            return (is(x - 1) && is(x + 1)) || (is(x - 1) && is(x - 2)) || (is(x + 1) && is(x + 2));
+        };
+        return run(top) ? 1 : (run(foot) ? -1 : 0);
+    };
+    Canvas c(w, h, Ink{}, L.wrap());
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) c.set(x, y, Ink{static_cast<uint8_t>(on(pale, x, y) ? kPale : kPlain), static_cast<uint8_t>(kMidTone + line(x, y)), kGround});
+    // Small scale: grains.
+    for (const Spot& s : L.spots(4, 3.6, 2, 2)) {
+        if ((s.id & 15) >= 4u) continue;
+        stamp(c, kGrains[(s.id >> 8) % (sizeof kGrains / sizeof kGrains[0])], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
+    }
+    // ... and now and then a shell or a stone.
+    for (const Spot& s : L.spots(5, 9.0, 3, 3)) {
+        if (s.rank == 0 || (s.id & 7) >= 3u) continue;
+        stamp(c, kThings[(s.id >> 8) % (sizeof kThings / sizeof kThings[0])], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
+    }
+    return c;
+}
+
+// ================================================================ planks ==
+
+namespace planks {
+enum Ramps { kGapRamp, kOak, kPaleWood, kDarkWood };
+enum Kinds : uint8_t { kGap = 0, kBoard = 1 };
+
+// Boards lie in rows of 8 pixels and are 32 pixels long: one board's length
+// per tile, so that the lattice repeats with the tiles. Where the boards of
+// a row meet depends on the row, four rows to a cycle. (A board starts 3 to
+// 29 pixels into a tile, so that it lies across one tile border, well clear
+// of the next.)
+const int kRowH = 8, kLen = 32;
+const int kOffset[4] = {5, 21, 12, 27};
+
+int floor_div(int a, int b) { return (a >= 0 ? a : a - b + 1) / b; }
+
+// What one board looks like.
+struct Board {
+    uint8_t ramp[2] = {kOak, kOak};
+    int8_t tone[2] = {0, 0};
+    int cut = -1;        // above 0: the board is two shorter ones, which meet here
+    int knot_x = -1;     // above 0: a knot, with its left end here ...
+    int knot_y = 0;      // ... in this row of the board
+    Grid grain;          // kLen x 5: the rows of the face between its two edges
+};
+
+uint8_t pick_ramp(uint64_t r) {
+    const int pick = static_cast<int>(r % 100);
+    return pick < 64 ? kOak : (pick < 84 ? kPaleWood : kDarkWood);
+}
+
+Board make_board(uint64_t id) {
+    FeatureRng r(id, salt("plank_board"));
+    Board b;
+    for (int part = 0; part < 2; ++part) {
+        b.ramp[part] = pick_ramp(r.next() >> 16);
+        const int t = r.below(10);
+        b.tone[part] = static_cast<int8_t>(t == 0 ? -1 : (t == 9 ? 1 : 0));
+    }
+    const bool cut = r.chance(0.18);
+    if (cut) b.cut = 9 + r.below(14);
+    if (r.chance(0.22)) {
+        b.knot_x = 4 + r.below(20);
+        b.knot_y = 2 + r.below(3);
+        if (b.cut >= 0 && b.knot_x <= b.cut + 2 && b.knot_x + 5 >= b.cut) b.knot_x = -1;  // not across the cut
+    }
+    // Grain: streaks that run the length of the board, time along the board.
+    StreakParams sp;
+    sp.start = 0.3;
+    sp.keep = 0.95;
+    sp.wander = 0.07;
+    sp.split = 0.015;
+    sp.birth = 0.006;
+    b.grain = transposed(streaks(5, kLen, sp, r.fork(1), false));
+    return b;
+}
+}  // namespace planks
+
+Inks planks_inks(const Tint& t) {
+    const double j = hue_jitter(t, "planks_hue", 5.0);
+    Inks k;
+    if (t.biome == 0) {
+        k.add(make_ramp(0.36, 0.050, 45 + j));          // the gaps between the boards
+        k.add(make_ramp(0.640, 0.095, 70 + j, 0.9));    // oak
+        k.add(make_ramp(0.668, 0.088, 75 + j, 0.9));    // a paler board
+        k.add(make_ramp(0.612, 0.094, 64 + j, 0.9));    // a darker one
+    } else {
+        k.add(make_ramp(0.30, 0.045, 30 + j));
+        k.add(make_ramp(0.550, 0.085, 46 + j, 0.9));
+        k.add(make_ramp(0.578, 0.078, 51 + j, 0.9));
+        k.add(make_ramp(0.522, 0.084, 41 + j, 0.9));
+    }
+    return k;
+}
+
+Canvas draw_planks(Layout& L, const Where&) {
+    using namespace planks;
+    const int w = L.w(), h = L.h();
+    Canvas c(w, h, Ink{kGapRamp, 2, kGap}, L.wrap());
+    std::map<std::pair<int, int>, Board> boards;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const int wx = x + L.ox(), wy = y + L.oy();
+            const int row = floor_div(wy, kRowH), offset = kOffset[row & 3];
+            const int col = floor_div(wx - offset, kLen);
+            const int lx = wx - offset - col * kLen, ly = wy - row * kRowH;  // position in the board
+            auto it = boards.find({row, col});
+            if (it == boards.end())
+                it = boards.emplace(std::make_pair(row, col), make_board(L.box_id(1, x - lx, y - ly, kLen, kRowH))).first;
+            const Board& b = it->second;
+            // the gap under the row, and the joint where two boards meet end to end
+            if (ly == kRowH - 1) {
+                c.set(x, y, Ink{kGapRamp, 2, kGap});
+                continue;
+            }
+            const int part = b.cut >= 0 && lx > b.cut ? 1 : 0;
+            if (lx == kLen - 1 || lx == b.cut) {
+                // a fine line in dark wood: the rows read as long planks
+                c.set(x, y, Ink{b.ramp[part], static_cast<uint8_t>(ly == 0 ? kMidTone - 1 : kMidTone - 3), kBoard});
+                continue;
+            }
+            const int first = part ? b.cut + 1 : 0, last = (part || b.cut < 0 ? kLen - 1 : b.cut) - 1;
+            int tone = kMidTone + b.tone[part];
+            // the face: lit along the top and the left end, shaded along the bottom and the right end
+            if (ly == 0 || (lx == first && ly < kRowH - 2)) tone += 1;
+            else if (ly == kRowH - 2 || lx == last) tone -= 1;
+            else if (b.knot_x >= 0 && lx >= b.knot_x && lx < b.knot_x + 4 && ly >= b.knot_y - 1 && ly <= b.knot_y + 1) {
+                // a knot: a dark eye with a ring around it
+                static const char* kKnot[3] = {".dd.", "dkkd", ".dd."};
+                const char ch = kKnot[ly - b.knot_y + 1][lx - b.knot_x];
+                tone -= ch == 'k' ? 3 : (ch == 'd' ? 1 : 0);
+            } else if (b.grain.get(lx, ly - 1) != 0) {
+                tone -= 1;
+            } else if ((lx == first + 2 || lx == last - 2) && (ly == 2 || ly == kRowH - 4)) {
+                tone -= 3;  // nails
+            }
+            c.set(x, y, Ink{b.ramp[part], static_cast<uint8_t>(std::clamp(tone, 0, kTones - 1)), kBoard});
+        }
+    return c;
+}
+
+// ============================================================= the list ==
+
+const std::vector<Material>& materials() {
+    static const std::vector<Material> all = {
+        {"grass", grass_inks, draw_grass, nullptr, 1, 1},   {"dirt", dirt_inks, draw_dirt, nullptr, 1, 1},
+        {"sand", sand_inks, draw_sand, nullptr, 1, 1},      {"water", water_inks, draw_water, nullptr, 1, 1},
+        {"cobble", cobble_inks, draw_cobble, cobble_pieces, 1, 1},
+        {"planks", planks_inks, draw_planks, nullptr, planks::kLen, 4 * planks::kRowH},
+        {"brick", brick_inks, draw_brick, nullptr, 16, 16},
+    };
+    return all;
+}
+
+const Material* find_material(std::string_view name) {
+    for (const Material& m : materials())
+        if (name == m.name) return &m;
+    return nullptr;
 }
 
 }  // namespace spritegen::tiles

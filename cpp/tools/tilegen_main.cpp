@@ -1,9 +1,15 @@
 // tilegen: connectable pixel-art tile sets.
 //
+//   tilegen top [--out DIR]       the top-down grounds at 32 px with rich
+//                                 matching: a scene in two worlds, the same
+//                                 scene as a classic set, the tiles it is
+//                                 made of, and swatches to judge repetition
+//   tilegen hero [--out DIR]      the hero materials in full colour (32 px)
 //   tilegen lab [--out DIR]       the automata lab: every candidate rule at
 //                                 tile scale, on labelled sheets
 //   tilegen legacy [--out DIR]    the first look prototype (16 px): scenes,
 //                                 material swatches and raw corner sets
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -23,15 +29,19 @@ struct Options {
     std::string command;
     std::string out = "tiles_out";
     uint64_t seed = 1;
+    int codes = 0;  // 0: as the staging has it
 };
 
 void usage(FILE* f) {
     std::fprintf(f,
-                 "usage: tilegen <command> [--out DIR] [--seed N]\n"
+                 "usage: tilegen <command> [--out DIR] [--seed N] [--codes N]\n"
                  "commands:\n"
-                 "  lab      the automata lab: every candidate rule on labelled sheets\n"
+                 "  top      the top-down grounds at 32 px with rich matching: scenes, tiles, swatches\n"
                  "  hero     the hero materials in full colour (32 px)\n"
-                 "  legacy   the first look prototype (16 px): scenes, swatches, corner sets\n");
+                 "  lab      the automata lab: every candidate rule on labelled sheets\n"
+                 "  legacy   the first look prototype (16 px): scenes, swatches, corner sets\n"
+                 "options:\n"
+                 "  --codes N   top: values a corner code can take (1 to 16; 1 gives classic sets)\n");
 }
 
 [[noreturn]] void die(const std::string& msg) {
@@ -50,6 +60,10 @@ Options parse(int argc, char** argv) {
         };
         if (a == "--out") o.out = value();
         else if (a == "--seed") o.seed = std::strtoull(value().c_str(), nullptr, 10);
+        else if (a == "--codes") {
+            o.codes = std::atoi(value().c_str());
+            if (o.codes < 1 || o.codes > 16) die("--codes takes 1 to 16");
+        }
         else if (a == "--help" || a == "-h") {
             usage(stdout);
             std::exit(0);
@@ -111,7 +125,7 @@ void run_hero(const Options& o) {
         const char* name;
         int legacy;  // the same material in the first prototype
         Inks (*inks)(const Tint&);
-        Canvas (*draw)(Layout&);
+        Canvas (*draw)(Layout&, const Where&);
     };
     const Hero heroes[] = {{"grass", kGrass, grass_inks, draw_grass},
                            {"cobble", kCobble, cobble_inks, draw_cobble},
@@ -133,12 +147,12 @@ void run_hero(const Options& o) {
             SmoothOptions so;
             so.mode = mode;
             TorusLayout wide(96, 96, o.seed);
-            const Canvas cw = hero.draw(wide);
+            const Canvas cw = hero.draw(wide, {});
             Image iw = resolve(cw, inks);
             antialias(iw, cw, so);
             save(o.out + "/hero_" + hero.name + "_wide_" + tag + ".png", iw);
             TorusLayout one(32, 32, o.seed);
-            const Canvas ct = hero.draw(one);
+            const Canvas ct = hero.draw(one, {});
             Image it = resolve(ct, inks);
             antialias(it, ct, so);
             save(o.out + "/hero_" + hero.name + "_tile_" + tag + ".png", repeat(it, 3, 3));
@@ -158,6 +172,79 @@ void run_hero(const Options& o) {
     so.columns = 3;
     so.zoom = 8;
     save(o.out + "/hero_antialias.png", make_sheet("Anti-aliasing at three strengths (8 x zoom)", smooth, so));
+}
+
+// The top-down grounds at 32 px with rich matching.
+void run_top(const Options& o) {
+    const std::vector<Ground> stack = top_grounds();
+    Staging rich;
+    if (o.codes > 0) rich.codes = o.codes;
+    Staging classic = rich;
+    classic.codes = 1;
+    const auto tag = [](uint64_t seed) { return "_s" + std::to_string(seed); };
+    // The scene in two worlds, put together from tiles and drawn in one piece.
+    std::vector<SheetItem> compare;
+    for (int world = 0; world < 2; ++world) {
+        const uint64_t seed = o.seed + static_cast<uint64_t>(world);
+        const Tint tint{world, seed};
+        Tiler tiler(stack, rich, tint, seed);
+        const TileMap m = top_map(seed, rich);
+        const Image scene = tiler.assemble(m);
+        std::printf("top seed %llu, %d codes: %zu tiles for %d places, %d colours, assembled vs whole: %ld pixels differ\n",
+                    static_cast<unsigned long long>(seed), rich.codes, tiler.tiles_made(), m.W * m.H, count_colors(scene),
+                    differing_pixels(scene, tiler.render(m)));
+        save(o.out + "/top" + tag(seed) + ".png", scene);
+        if (world > 0) continue;
+        // the tiles it is made of, sorted by the grounds at their corners
+        std::vector<TileId> order;
+        for (int j = 0; j < m.H; ++j)
+            for (int i = 0; i < m.W; ++i) order.push_back(tile_id(m, i, j));
+        const auto rank = [](const TileId& id) {
+            uint64_t r = 0;
+            for (int c = 0; c < 4; ++c) r = (r << 8) | id.ground[c];
+            for (int c = 0; c < 4; ++c) r = (r << 4) | id.code[c];
+            return (r << 4) | id.variant;
+        };
+        std::sort(order.begin(), order.end(), [&](const TileId& a, const TileId& b) { return rank(a) < rank(b); });
+        order.erase(std::unique(order.begin(), order.end()), order.end());
+        const int T = rich.T, columns = 24, rows = (static_cast<int>(order.size()) + columns - 1) / columns;
+        Image atlas;
+        atlas.resize(columns * (T + 1) + 1, rows * (T + 1) + 1);
+        fill_rect(atlas, 0, 0, atlas.width, atlas.height, 0xFF2A2320u);
+        for (std::size_t k = 0; k < order.size(); ++k)
+            blit(atlas, tiler.tile(order[k]), 1 + static_cast<int>(k % columns) * (T + 1), 1 + static_cast<int>(k / columns) * (T + 1));
+        save(o.out + "/top_tiles" + tag(seed) + ".png", atlas);
+        // the same scene as a classic set
+        Tiler plain(stack, classic, tint, seed);
+        const TileMap pm = top_map(seed, classic);
+        const Image plain_scene = plain.assemble(pm);
+        std::printf("top seed %llu, 1 code: %zu tiles, assembled vs whole: %ld pixels differ\n", static_cast<unsigned long long>(seed),
+                    plain.tiles_made(), differing_pixels(plain_scene, plain.render(pm)));
+        save(o.out + "/top_classic" + tag(seed) + ".png", plain_scene);
+        compare.push_back({plain_scene, {"classic: 1 code, " + std::to_string(plain.tiles_made()) + " tiles", "any two tiles of the set fit together"}, 0});
+        compare.push_back({scene, {"rich: " + std::to_string(rich.codes) + " codes, " + std::to_string(tiler.tiles_made()) + " tiles",
+                                   "stones, tufts and borders run on across the tile grid"}, 0});
+    }
+    SheetOptions so;
+    so.columns = 1;
+    so.zoom = 2;
+    save(o.out + "/top_compare.png", make_sheet("The same map from a classic set and with rich matching (32 px tiles)", compare, so));
+    // Every ground over 8 x 8 tiles, classic and rich.
+    std::vector<SheetItem> swatches;
+    const int N = 8;
+    for (std::size_t k = 0; k < stack.size(); ++k)
+        for (const Staging* g : {&classic, &rich}) {
+            Tiler tiler(stack, *g, Tint{0, o.seed}, o.seed);
+            TileMap m(N, N, *g, o.seed);
+            for (uint8_t& t : m.ground) t = static_cast<uint8_t>(k);
+            const Image img = tiler.assemble(m);
+            const std::string name = stack[k].material->name;
+            if (g == &rich) save(o.out + "/swatch_" + name + ".png", img);
+            swatches.push_back({img, {name + (g == &rich ? ": rich" : ": classic"), std::to_string(tiler.tiles_made()) + " tiles, " + std::to_string(count_colors(img)) + " colours"}, 0});
+        }
+    so.columns = 4;
+    so.zoom = 1;
+    save(o.out + "/top_swatches.png", make_sheet("Every ground over 8 x 8 tiles: classic and rich", swatches, so));
 }
 
 // The first look prototype, kept as the baseline that later rounds are compared with.
@@ -258,7 +345,8 @@ void run_legacy(const Options& o) {
 
 int main(int argc, char** argv) {
     const Options o = parse(argc, argv);
-    if (o.command == "lab") run_lab(o);
+    if (o.command == "top") run_top(o);
+    else if (o.command == "lab") run_lab(o);
     else if (o.command == "hero") run_hero(o);
     else if (o.command == "legacy") run_legacy(o);
     else die("unknown command " + o.command);

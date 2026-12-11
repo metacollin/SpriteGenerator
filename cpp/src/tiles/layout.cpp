@@ -48,7 +48,7 @@ std::vector<Spot> TorusLayout::spots(uint64_t key, double min_dist, int, int) {
     std::vector<Spot> out;
     for (std::size_t i = 0; i < seeds.v.size(); ++i)
         if (seeds.v[i])
-            out.push_back({static_cast<int>(i % static_cast<std::size_t>(w_)), static_cast<int>(i / static_cast<std::size_t>(w_)), base.fork(1000 + i).next()});
+            out.push_back({static_cast<int>(i % static_cast<std::size_t>(w_)), static_cast<int>(i / static_cast<std::size_t>(w_)), base.fork(1000 + i).next(), 2});
     std::sort(out.begin(), out.end(), [](const Spot& a, const Spot& b) { return a.id < b.id; });
     return out;
 }

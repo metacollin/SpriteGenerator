@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstring>
 #include <set>
+#include <string_view>
 #include <vector>
 
 #include "check.hpp"
@@ -93,17 +94,6 @@ private:
     Layout& base_;
     int dx_, dy_;
 };
-
-struct Material {
-    const char* name;
-    Inks (*inks)(const Tint&);
-    Canvas (*draw)(Layout&);
-    int step;  // the material's lattice: it may be moved by multiples of this only
-};
-const Material kMaterials[] = {{"grass", grass_inks, draw_grass, 1},
-                               {"cobble", cobble_inks, draw_cobble, 1},
-                               {"water", water_inks, draw_water, 1},
-                               {"brick", brick_inks, draw_brick, 16}};
 
 }  // namespace
 
@@ -489,20 +479,26 @@ TEST_SUITE(tiles_draw) {
 }
 
 TEST_SUITE(tiles_materials) {
-    for (const Material& mat : kMaterials) {
+    CHECK(materials().size() == 7 && find_material("cobble") && find_material("cobble")->pieces && !find_material("grass")->pieces &&
+              !find_material("lava"),
+          "the list of materials is wrong");
+    for (const Material& mat : materials()) {
         const Inks inks = mat.inks(Tint{0, 5});
         for (const int size : {32, 64}) {
             TorusLayout L(size, size, 5), L2(size, size, 5), L3(size, size, 6);
-            const Canvas c = mat.draw(L);
+            const Canvas c = mat.draw(L, {});
             CHECK(c.w == size && c.h == size && c.wrap, "%s: the canvas has the wrong shape", mat.name);
             int bad = 0;
-            for (const Ink& i : c.px) bad += i.ramp >= inks.ramps.size() || i.tone >= kTones;
+            for (std::size_t i = 0; i < c.px.size(); ++i) {
+                bad += c.px[i].ramp >= inks.ramps.size() || c.px[i].tone >= kTones;
+                const Ink under = c.base_at(i);
+                bad += under.ramp >= inks.ramps.size() || under.tone >= kTones || under.kind == kCrisp;
+            }
             CHECK(bad == 0, "%s: %d pixels use an ink that does not exist", mat.name, bad);
-            CHECK(c.px == mat.draw(L2).px, "%s is not repeatable at %d px", mat.name, size);
-            CHECK(!(c.px == mat.draw(L3).px), "%s does not depend on the seed", mat.name);
+            CHECK(c.px == mat.draw(L2, {}).px, "%s is not repeatable at %d px", mat.name, size);
+            CHECK(!(c.px == mat.draw(L3, {}).px), "%s does not depend on the seed", mat.name);
             // the finished picture: opaque, and richer than the old five shades
-            Image img = resolve(c, inks);
-            antialias(img, c);
+            const Image img = render(c, inks);
             int clear = 0;
             for (int y = 0; y < size; ++y)
                 for (int x = 0; x < size; ++x) clear += (img.get(x, y) >> 24) != 255;
@@ -511,20 +507,51 @@ TEST_SUITE(tiles_materials) {
         }
         // Drawing is local: the layout's content moved gives the same picture, moved.
         {
-            const int w = 64, h = 48, dx = 13 * mat.step, dy = 7 * mat.step;
+            const int w = 64, h = 64, dx = 13 * mat.period_x, dy = 7 * mat.period_y;
             TorusLayout base(w, h, 9), same(w, h, 9);
             MovedLayout moved(same, dx, dy);
-            const Canvas a = mat.draw(base), b = mat.draw(moved);
+            const Canvas a = mat.draw(base, {}), b = mat.draw(moved, {});
             long diff = 0;
             for (int y = 0; y < h; ++y)
-                for (int x = 0; x < w; ++x) diff += !(a.get(x, y) == b.get(x + dx, y + dy));
+                for (int x = 0; x < w; ++x) diff += !(a.get(x, y) == b.get(x + dx, y + dy)) || !(a.base(x, y) == b.base(x + dx, y + dy));
             CHECK(diff == 0, "%s: moving the layout by %d, %d changes %ld pixels", mat.name, dx, dy, diff);
+        }
+        // What stands on a material is left out where the material does not
+        // show; the ground is drawn all the same.
+        {
+            TorusLayout L(64, 64, 11), L2(64, 64, 11);
+            const Grid nowhere(64, 64, 0);
+            Where hidden;
+            hidden.cover = &nowhere;
+            const Canvas all = mat.draw(L, {}), none = mat.draw(L2, hidden);
+            long ground = 0, standing = 0;
+            for (std::size_t i = 0; i < all.px.size(); ++i) {
+                ground += !(all.base_at(i) == none.base_at(i)) && all.px[i].kind != kCrisp;
+                standing += none.px[i].kind == kCrisp;
+            }
+            CHECK(standing == 0, "%s: %ld crisp pixels where the material does not show", mat.name, standing);
+            if (std::string_view(mat.name) != "grass") CHECK(ground == 0, "%s: the ground changes in %ld pixels with the cover", mat.name, ground);
         }
     }
     // the two worlds differ in colour, not in drawing
-    for (const Material& mat : kMaterials) {
+    for (const Material& mat : materials()) {
         const Inks temperate = mat.inks(Tint{0, 5}), coast = mat.inks(Tint{1, 5});
         CHECK(temperate.ramps.size() == coast.ramps.size() && temperate.ramps[1] != coast.ramps[1], "%s: the worlds do not differ in colour", mat.name);
+    }
+    // the pieces of the cobbles: every pixel belongs to one, and the picture's joints lie between them
+    {
+        TorusLayout L(64, 64, 5), L2(64, 64, 5);
+        const Stones st = cobble_pieces(L);
+        const Canvas c = draw_cobble(L2);
+        long free_cells = 0, wrong = 0;
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 64; ++x) {
+                const uint16_t me = st.labels.get(x, y);
+                free_cells += !Labels::region(me);
+                const bool border = st.labels.get(x + 1, y) != me || st.labels.get(x, y + 1) != me;
+                wrong += border && c.get(x, y).kind != 0;
+            }
+        CHECK(free_cells == 0 && wrong == 0, "cobbles: %ld pixels without a stone, %ld borders that are not joints", free_cells, wrong);
     }
 }
 

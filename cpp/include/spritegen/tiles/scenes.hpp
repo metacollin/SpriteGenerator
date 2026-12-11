@@ -7,6 +7,7 @@
 
 #include "spritegen/image.hpp"
 #include "spritegen/tiles/engine.hpp"
+#include "spritegen/tiles/terrain.hpp"
 
 namespace spritegen::tiles {
 
@@ -36,6 +37,9 @@ void over(Image& dst, const Image& src);
 // 3 grass, 4 cobble, 5 planks.
 Scene top_scene(uint64_t seed);
 std::vector<LayerDef> top_stack();
+// The same map for the terrain tiles (see terrain.hpp), with the grounds of
+// top_grounds() and codes fitted to its borders.
+TileMap top_map(uint64_t seed, const Staging& g);
 
 // Side-view sample map: rolling ground with a chasm, rock below and an
 // outcrop, a floating island, a brick ruin with a doorway in front of a

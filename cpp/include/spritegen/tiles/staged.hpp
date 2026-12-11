@@ -69,7 +69,11 @@ struct Staging {
     // pixels of it (within band for crisp details, which are not smoothed);
     // one pixel less where it reads stones.
     int smooth = 3;
-    int codes = 3;     // values a corner code can take; 1 gives the classic sets
+    // Values a corner code can take. 1 gives the classic sets. With more, less
+    // comes back: a patch at one corner in `codes`, a strip at one edge in
+    // codes * codes. (Three is the least with which a map can make its borders
+    // lean either way; see fit_codes in terrain.hpp.)
+    int codes = 4;
     int variants = 4;  // interiors per combination of corner codes
 };
 

@@ -33,8 +33,8 @@ Staging staging_for(const Case& c) {
     return g;
 }
 
-// Where pixel (x, y) of tile (i, j)'s own layout lies in the layout of the map.
-struct Where {
+// InMap pixel (x, y) of tile (i, j)'s own layout lies in the layout of the map.
+struct InMap {
     const Staging& g;
     const CodeMap& m;
     int i, j;
@@ -59,7 +59,7 @@ long field_mismatches(const Case& c, Get get) {
         for (int i = 0; i < c.W; ++i) {
             StagedLayout one(source, 7, tile_codes(m, i, j));
             const Grid small = get(one);
-            const Where at{g, m, i, j};
+            const InMap at{g, m, i, j};
             for (int y = 0; y < small.h; ++y)
                 for (int x = 0; x < small.w; ++x) bad += small.get(x, y) != big.get(at.x(x, big.w), at.y(y, big.h));
         }
@@ -153,7 +153,7 @@ TEST_SUITE(staged_fields) {
                 }
             }
         CHECK(bad == 0, "box ids: %ld differ between a tile and the map", bad);
-        CHECK(ids.size() >= 4 && ids.size() <= 6, "box ids: %zu different ones for 3 codes and 2 boxes", ids.size());
+        CHECK(ids.size() >= 4 && ids.size() <= static_cast<std::size_t>(2 * g.codes), "box ids: %zu different ones for %d codes and 2 boxes", ids.size(), g.codes);
     }
 }
 
@@ -164,7 +164,7 @@ namespace {
 // last column and row of the tile's layout, where a joint cannot be told.
 // A stone that shows in the tile, or within reach of its smoothing, has the
 // same id in both; every stone has the same home.
-long stone_mismatches(const Stones& small, const Stones& big, const Where& at, const Staging& g) {
+long stone_mismatches(const Stones& small, const Stones& big, const InMap& at, const Staging& g) {
     long bad = 0;
     std::map<uint16_t, uint16_t> to_big, to_small;
     // a map that wraps after one tile shows a stone several times over in the layout of its tile
@@ -209,7 +209,7 @@ TEST_SUITE(staged_stones) {
         for (int j = 0; j < c.H; ++j)
             for (int i = 0; i < c.W; ++i) {
                 StagedLayout one(source, 3, tile_codes(m, i, j));
-                bad += stone_mismatches(one.stones(1, sp, rp), big, Where{g, m, i, j}, g);
+                bad += stone_mismatches(one.stones(1, sp, rp), big, InMap{g, m, i, j}, g);
             }
         CHECK(bad == 0, "stones: %ld mismatches between the tiles and the map (%dx%d)", bad, c.W, c.H);
 
@@ -341,7 +341,7 @@ TEST_SUITE(staged_spots) {
         for (int j = 0; j < c.H; ++j)
             for (int i = 0; i < c.W; ++i) {
                 StagedLayout one(source, 5, tile_codes(m, i, j));
-                const Where at{g, m, i, j};
+                const InMap at{g, m, i, j};
                 std::set<std::pair<int, int>> mine;
                 for (const Spot& s : one.spots(1, dist, fw, fh)) {
                     mine.insert({s.x, s.y});
