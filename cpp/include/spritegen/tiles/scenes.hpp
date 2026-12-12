@@ -75,6 +75,14 @@ TileMap town_map(uint64_t seed, const Staging& g);
 // middle, in a field of snow; a patch where the grass shows through, a path
 // and a little paving.
 TileMap winter_map(uint64_t seed, const Staging& g);
+// Works for works_grounds(): a yard of concrete with a canal across it and a
+// bridge of tread plate over the canal; sheds under sheet metal, a hall under
+// copper with an apron of riveted iron before it, a grating over a pit, and
+// rough ground beyond the canal.
+TileMap works_map(uint64_t seed, const Staging& g);
+// A station for station_grounds(): plating, two decks with lights that cross
+// it, bulkheads, two pits under gratings with walks of tread plate round them.
+TileMap station_map(uint64_t seed, const Staging& g);
 
 // Side-view sample map: rolling ground with a chasm, rock below and an
 // outcrop, a floating island, a brick ruin with a doorway in front of a

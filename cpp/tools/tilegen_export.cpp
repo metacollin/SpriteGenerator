@@ -445,6 +445,17 @@ void run_gallery(const Options& o) {
     // Built grounds, and winter: a walled town, a frozen pond.
     report("town.png", bake(sample("town", seed, "temperate")).picture(0), "a walled town: a rampart, roofs of shingles, a square of mosaic, glazed tiles");
     report("winter.png", bake(sample("winter", seed, "pine coast")).picture(0), "winter on the pine coast: a frozen pond, snow, pines under snow");
+    // The machine age: works, and a station in motion.
+    report("works.png", bake(sample("works", seed, "temperate")).picture(0), "works: concrete, a canal, sheds under sheet metal, a hall under copper");
+    {
+        const Baked station = bake(sample("station", seed, "temperate"));
+        std::vector<Image> frames;
+        for (int f = 0; f < station.frames; ++f) frames.push_back(crop(station.picture(f), 6 * 32, 0, 14 * 32, 9 * 32));
+        std::vector<ApngFrame> apng;
+        for (const Image& f : frames) apng.push_back({&f, static_cast<uint16_t>(kFrameMs), 1000});
+        if (!write_file(dir + "station.png", encode_apng(apng))) fail("cannot write " + dir + "station.png");
+        std::printf("%-22s %4d x %-4d %s\n", "station.png", frames[0].width, frames[0].height, "a piece of the station, in motion (animated PNG)");
+    }
     // The water in motion: a piece of the coast, all frames of the loop.
     {
         std::vector<Image> frames;

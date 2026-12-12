@@ -35,6 +35,8 @@ enum class Stuff {
     leaf,    // the foliage of trees, bushes and hedges: it turns with the seasons, and falls
     snow,    // snow that lies, and rime
     ice,
+    metal,   // steel, iron, sheet metal, the plating of a hull
+    rust,    // rust, copper, brass, verdigris
     count
 };
 
@@ -103,6 +105,26 @@ inline Ink toned(Ink ink, int delta) {
 }
 
 inline int floor_div(int a, int b) { return (a >= 0 ? a : a - b + 1) / b; }
+
+// The cell of the lattice of tiles moved by half a tile (cells centred on the
+// corners of the map) that pixel (x, y) of a layout lies in, and where in it:
+// (0, 0) is its top-left pixel. Its edges lie in the middle of tiles, where
+// a straight border runs: a built floor that ends there is made of whole
+// plates. The cell's own random value is that of its box (see
+// Layout::box_id), which the corner in its middle decides.
+struct CornerCell {
+    int cx, cy;  // which cell
+    int lx, ly;  // where in it: 0 to 31
+};
+inline CornerCell corner_cell(const Layout& L, int x, int y) {
+    const int wx = x + L.ox() + 16, wy = y + L.oy() + 16;
+    const int cx = floor_div(wx, 32), cy = floor_div(wy, 32);
+    return {cx, cy, wx - cx * 32, wy - cy * 32};
+}
+inline uint64_t corner_cell_id(Layout& L, uint64_t key, int x, int y) {
+    const CornerCell c = corner_cell(L, x, y);
+    return L.box_id(key, x - c.lx, y - c.ly, 32, 32);
+}
 
 // --------------------------------------------------------------- weather --
 //

@@ -1023,8 +1023,10 @@ std::vector<Ground> weathered(std::vector<Ground> stack, int level) {
     for (Ground& g : stack) {
         if (!g.material) continue;
         const std::string_view name = g.material->name;
-        if (name == "cobble" || name == "planks" || name == "brick" || name == "wall" || name == "mosaic" || name == "glazed" || name == "shingles" || name == "ashlar")
-            g.weather = std::clamp(level, 0, 2);
+        static const char* const kBuilt[] = {"cobble", "planks", "brick",  "wall", "mosaic", "glazed", "shingles", "ashlar", "concrete",
+                                             "tread",  "grating", "tin",   "iron", "copper", "hull",   "deck"};
+        for (const char* built : kBuilt)
+            if (name == built) g.weather = std::clamp(level, 0, 2);
     }
     return stack;
 }
@@ -1208,6 +1210,67 @@ std::vector<Ground> winter_grounds() {
     s[4].shadow = 1;
     s[5].material = find_material("cobble");
     s[5].straight = true;
+    return s;
+}
+
+std::vector<Ground> works_grounds() {
+    std::vector<Ground> s(8);
+    s[0].material = find_material("water");
+    s[0].water = true;
+    s[0].foam_ramp = 2;
+    s[0].shallow_ramp = 3;
+    s[0].straight = true;  // a canal
+    s[1].material = find_material("dirt");
+    s[1].wander = 3.2;
+    s[1].rim_dark = -1;
+    s[1].damp = -1;
+    s[2].material = find_material("concrete");
+    s[2].straight = true;
+    s[3].material = find_material("tread");
+    s[3].straight = true;
+    s[3].rim_dark = -1;
+    s[4].material = find_material("grating");
+    s[4].straight = true;
+    s[5].material = find_material("iron");
+    s[5].straight = true;
+    s[5].rim_dark = -1;
+    s[6].material = find_material("tin");
+    s[6].label = "shed";
+    s[6].straight = true;
+    s[6].raised = 9;
+    s[6].face = Face::wall;
+    s[6].cut = find_material("concrete");
+    s[7].material = find_material("copper");
+    s[7].label = "hall";
+    s[7].straight = true;
+    s[7].raised = 9;
+    s[7].face = Face::wall;
+    s[7].cut = find_material("iron");
+    return s;
+}
+
+std::vector<Ground> station_grounds() {
+    std::vector<Ground> s(5);
+    s[0].material = find_material("grating");
+    s[0].straight = true;
+    s[1].material = find_material("hull");
+    s[1].design = 0;
+    s[1].straight = true;
+    s[2].material = find_material("deck");
+    s[2].straight = true;
+    s[2].rim_dark = -1;
+    s[3].material = find_material("tread");
+    s[3].straight = true;
+    s[3].rim_dark = -1;
+    s[4].material = find_material("hull");
+    s[4].label = "bulkhead";
+    s[4].design = 1;
+    s[4].straight = true;
+    s[4].rim_lit = 1;
+    s[4].rim_dark = -2;
+    s[4].raised = 9;
+    s[4].face = Face::masonry;
+    s[4].cut = find_material("hull");
     return s;
 }
 

@@ -113,6 +113,8 @@ add_library(spritetiles STATIC
   cpp/src/tiles/materials_woods.cpp
   cpp/src/tiles/materials_built.cpp
   cpp/src/tiles/materials_winter.cpp
+  cpp/src/tiles/materials_metal.cpp
+  cpp/src/tiles/materials_scifi.cpp
   cpp/src/tiles/paint.cpp
   cpp/src/tiles/palettes.cpp
   cpp/src/tiles/preview.cpp
@@ -156,6 +158,7 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_tiles_details.cpp
     cpp/tests/test_tiles_woods.cpp
     cpp/tests/test_tiles_built.cpp
+    cpp/tests/test_tiles_machine.cpp
     cpp/tests/test_tiles_palettes.cpp
     cpp/tests/test_tiles_sheets.cpp
     cpp/tests/test_tiles_golden.cpp
@@ -170,7 +173,7 @@ if(SPRITEGEN_BUILD_TESTS)
                 clips clip_export golden_clips
                 rig_fk rig_build rig_anim golden_rig rig_hd rig_texture golden_rig_hd rig_variety
                 tiles_seams tiles_determinism tiles_fills
-                automata_1d automata_2d automata_growth automata_ornament
+                automata_1d automata_2d automata_growth automata_ornament automata_wireworld
                 tiles_paint tiles_antialias tiles_layout tiles_draw tiles_materials tiles_lab
                 staged_fields staged_stones staged_spots
                 terrain_seams terrain_tiles terrain_fit terrain_pieces
@@ -180,6 +183,7 @@ if(SPRITEGEN_BUILD_TESTS)
                 details_things details_scatter details_side details_biomes weather_materials weather_terrain
                 woods_materials woods_terrain woods_maze cave_scene
                 built_floors built_roofs built_walls built_terrain winter_grounds
+                machine_floors machine_sheets machine_scifi machine_terrain
                 palettes_list palettes_inks palettes_terrain
                 sheets_sets sheets_text sheets_bake golden_tiles)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})

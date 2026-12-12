@@ -635,6 +635,49 @@ Grid rotor_router(int w, int h, int particles) {
     return g;
 }
 
+Grid wireworld(Grid g, int steps, bool wrap) {
+    for (int s = 0; s < steps; ++s) {
+        Grid n = g;
+        for (int y = 0; y < g.h; ++y)
+            for (int x = 0; x < g.w; ++x) {
+                const uint8_t v = g.v[static_cast<std::size_t>(y) * g.w + x];
+                uint8_t& out = n.v[static_cast<std::size_t>(y) * g.w + x];
+                if (v == kWireHead) {
+                    out = kWireTail;
+                } else if (v == kWireTail) {
+                    out = kWireConductor;
+                } else if (v == kWireConductor) {
+                    int heads = 0;
+                    for (int k = 0; k < 8; ++k) heads += (wrap ? g.get(x + kDx[k], y + kDy[k]) : g.open(x + kDx[k], y + kDy[k])) == kWireHead;
+                    if (heads == 1 || heads == 2) out = kWireHead;
+                }
+            }
+        g = std::move(n);
+    }
+    return g;
+}
+
+Grid wire_loop(int side, int phase) {
+    side = std::max(4, side & ~1);
+    Grid g(side, side);
+    // the cells of the loop, clockwise from the top left (the corners left out)
+    std::vector<std::pair<int, int>> cells;
+    for (int x = 1; x < side - 1; ++x) cells.push_back({x, 0});
+    for (int y = 1; y < side - 1; ++y) cells.push_back({side - 1, y});
+    for (int x = side - 2; x >= 1; --x) cells.push_back({x, side - 1});
+    for (int y = side - 2; y >= 1; --y) cells.push_back({0, y});
+    const int n = static_cast<int>(cells.size());
+    for (const auto& c : cells) g.at(c.first, c.second) = kWireConductor;
+    const int shift = ((phase % 8) + 8) % 8;
+    for (int e = 0; e < n / 8; ++e) {
+        const auto& head = cells[static_cast<std::size_t>((8 * e + 1 + shift) % n)];
+        const auto& tail = cells[static_cast<std::size_t>((8 * e + shift) % n)];
+        g.at(head.first, head.second) = kWireHead;
+        g.at(tail.first, tail.second) = kWireTail;
+    }
+    return g;
+}
+
 Grid ant(int w, int h, const char* rule, int steps, int ants) {
     const int colours = static_cast<int>(std::strlen(rule));
     Grid g(w, h);

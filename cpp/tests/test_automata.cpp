@@ -634,3 +634,73 @@ TEST_SUITE(automata_ornament) {
         }
     }
 }
+
+TEST_SUITE(automata_wireworld) {
+    // A straight wire carries an electron a cell a step, and it dies at the end.
+    {
+        Grid g(12, 3);
+        for (int x = 0; x < 12; ++x) g.at(x, 1) = kWireConductor;
+        g.at(1, 1) = kWireHead;
+        g.at(0, 1) = kWireTail;
+        for (int s = 1; s <= 9; ++s) {
+            const Grid n = wireworld(g, s);
+            int heads = 0, at = -1;
+            for (int x = 0; x < 12; ++x)
+                if (n.get(x, 1) == kWireHead) ++heads, at = x;
+            CHECK(heads == 1 && at == 1 + s && n.get(at - 1, 1) == kWireTail, "wireworld: after %d steps the head is at %d (%d heads)", s, at, heads);
+        }
+        const Grid end = wireworld(g, 14);
+        int left = 0;
+        for (const uint8_t v : end.v) left += v == kWireHead || v == kWireTail;
+        CHECK(left == 0, "wireworld: %d cells of the electron are left after it ran off the end", left);
+        // only conductor turns into a head; what is empty stays so
+        CHECK(wireworld(Grid(5, 5), 3).v == Grid(5, 5).v, "wireworld: an empty grid does not stay empty");
+    }
+    // A loop with its corners cut off: the electrons run round it, and every eighth generation it is the same again.
+    for (int side = 4; side <= 18; side += 2) {
+        const Grid loop = wire_loop(side);
+        int cells = 0, heads = 0, tails = 0;
+        for (const uint8_t v : loop.v) cells += v != kWireEmpty, heads += v == kWireHead, tails += v == kWireTail;
+        CHECK(cells == 4 * (side - 2) && heads == cells / 8 && tails == heads, "loop of side %d: %d cells, %d heads, %d tails", side, cells, heads, tails);
+        // every cell of the loop touches exactly two others
+        int odd = 0;
+        for (int y = 0; y < side; ++y)
+            for (int x = 0; x < side; ++x) {
+                if (loop.get(x, y) == kWireEmpty) continue;
+                int n = 0;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx) n += (dx || dy) && loop.open(x + dx, y + dy) != kWireEmpty;
+                odd += n != 2;
+            }
+        CHECK(odd == 0, "loop of side %d: %d cells touch more or fewer than two others", side, odd);
+        int steady = 0;
+        for (int s = 0; s < 8; ++s) {
+            const Grid at = wireworld(loop, s);
+            int h = 0;
+            for (const uint8_t v : at.v) h += v == kWireHead;
+            steady += h == heads && at.v == wire_loop(side, s).v;
+        }
+        CHECK(steady == 8, "loop of side %d: only %d of 8 generations are the loop with its electrons moved on", side, steady);
+        CHECK(wireworld(loop, 8).v == loop.v && wireworld(loop, 1).v != loop.v, "loop of side %d does not come round in eight generations", side);
+    }
+    // With square corners an electron cuts across each corner a step early, and a loop of 32 cells with four
+    // electrons eight apart runs wild: it does not come round in eight generations, and the heads multiply.
+    {
+        const int side = 9;
+        Grid g(side, side);
+        std::vector<std::pair<int, int>> cells;
+        for (int x = 0; x < side; ++x) cells.push_back({x, 0});
+        for (int y = 1; y < side; ++y) cells.push_back({side - 1, y});
+        for (int x = side - 2; x >= 0; --x) cells.push_back({x, side - 1});
+        for (int y = side - 2; y >= 1; --y) cells.push_back({0, y});
+        for (const auto& c : cells) g.at(c.first, c.second) = kWireConductor;
+        for (int e = 0; e < 4; ++e) {
+            g.at(cells[static_cast<std::size_t>(8 * e + 1)].first, cells[static_cast<std::size_t>(8 * e + 1)].second) = kWireHead;
+            g.at(cells[static_cast<std::size_t>(8 * e)].first, cells[static_cast<std::size_t>(8 * e)].second) = kWireTail;
+        }
+        const Grid later = wireworld(g, 40);
+        int heads = 0;
+        for (const uint8_t v : later.v) heads += v == kWireHead;
+        CHECK(cells.size() == 32 && heads > 4 && wireworld(later, 8).v != later.v, "a loop with square corners: %d heads after 40 generations", heads);
+    }
+}

@@ -74,6 +74,8 @@ Look autumn() {
     k[Stuff::water] = {.from = 240, .to = 244, .dL = -0.05, .kC = 0.78};
     k[Stuff::earth] = {.from = 55, .to = 50, .dL = -0.015, .kC = 1.12};
     k[Stuff::sand] = {.dL = -0.01, .kC = 0.9};
+    k[Stuff::metal] = {.tint = 0.008, .tint_hue = 70};  // in the low gold light of the season
+    k[Stuff::rust] = {.kC = 1.08};
     k.plenty = {{"leaves", 4.0, 450}, {"mushrooms", 2.5}, {"toadstools", 2.0}, {"flowers", 0.35}, {"tall grass", 0.8}, {"tree", 0.85}, {"bare tree", 2.0, 80}};
     return k;
 }
@@ -95,6 +97,8 @@ Look frost() {
     k[Stuff::litter] = {.dL = -0.03, .kC = 0.6};
     k[Stuff::gloom] = {.tint = 0.010, .tint_hue = 250};
     k[Stuff::ice] = {.from = 208, .to = 232, .dL = 0.015, .kC = 0.9};  // blue, where its world has it green
+    k[Stuff::metal] = {.dL = 0.03, .kC = 0.8, .tint = 0.010, .tint_hue = 240};  // rimed
+    k[Stuff::rust] = {.dL = -0.02, .kC = 0.75};
     k.plenty = {{"flowers", 0.15}, {"mushrooms", 0.0}, {"toadstools", 0.0}, {"lily pads", 0.0}, {"leaves", 0.5}, {"reeds", 0.6}, {"tall grass", 0.6},
                 {"tuft", 0.7}, {"puddle", 0.0}, {"vine", 0.5}, {"creeper", 0.5}, {"hanging moss", 0.7},
                 {"tree", 0.25}, {"bare tree", 5.0, 100}, {"pine", 2.5, 60}, {"bush", 0.3}};
@@ -114,6 +118,8 @@ Look savanna() {
     k[Stuff::wood] = {.dL = 0.04, .kC = 0.75};
     k[Stuff::brick] = {.from = 33, .to = 45, .dL = 0.08, .kC = 0.8};
     k[Stuff::gloom] = {.tint = 0.020, .tint_hue = 40};
+    k[Stuff::metal] = {.dL = 0.02, .kC = 0.9, .tint = 0.012, .tint_hue = 70};  // dusty
+    k[Stuff::rust] = {.dL = 0.03, .kC = 1.15};
     k.plenty = {{"tall grass", 0.5}, {"dry grass", 2.2}, {"flowers", 0.4}, {"mushrooms", 0.0}, {"toadstools", 0.0}, {"leaves", 0.3},
                 {"boulder", 1.6}, {"stone", 1.6}, {"lily pads", 0.5}, {"puddle", 0.0}, {"tuft", 0.7}, {"vine", 0.5}, {"hanging moss", 0.4},
                 {"tree", 0.45}, {"bush", 1.3}, {"bare tree", 2.5}, {"pine", 0.0}};
@@ -138,6 +144,8 @@ Look swamp() {
     k[Stuff::gloom] = {.tint = 0.015, .tint_hue = 150};
     k[Stuff::snow] = {.dL = -0.035, .tint = 0.012, .tint_hue = 125};
     k[Stuff::ice] = {.from = 208, .to = 165, .dL = -0.07, .kC = 0.7};
+    k[Stuff::metal] = {.dL = -0.05, .tint = 0.012, .tint_hue = 140};
+    k[Stuff::rust] = {.dL = -0.04, .kC = 0.85};
     k.plenty = {{"reeds", 1.3}, {"lily pads", 2.5}, {"mushrooms", 3.0, 100}, {"toadstools", 2.5}, {"puddle", 5.0}, {"tall grass", 1.15}, {"flowers", 0.5},
                 {"vine", 1.6}, {"hanging moss", 1.6}, {"creeper", 1.3}, {"tree", 1.2}, {"bare tree", 4.0, 100}, {"pine", 0.5}, {"bush", 1.2}};
     return k;
@@ -161,6 +169,8 @@ Look ashlands() {
     k[Stuff::gloom] = {.dL = -0.03, .kC = 0.5};
     k[Stuff::snow] = {.dL = -0.09, .kC = 0.5, .tint = 0.006, .tint_hue = 60};  // ash has fallen on it
     k[Stuff::ice] = {.dL = -0.12, .kC = 0.45};
+    k[Stuff::metal] = {.kL = 0.8, .dL = -0.04, .kC = 0.6};  // sooty
+    k[Stuff::rust] = {.dL = -0.08, .kC = 0.9};
     k.plenty = {{"tall grass", 0.35}, {"flowers", 0.5}, {"mushrooms", 0.5}, {"toadstools", 0.5}, {"leaves", 0.0}, {"lily pads", 0.0}, {"reeds", 0.3},
                 {"boulder", 2.0}, {"stone", 2.0}, {"dry grass", 1.5}, {"tuft", 0.4}, {"vine", 0.3}, {"creeper", 0.3}, {"hanging moss", 0.3},
                 {"roots", 1.3}, {"tree", 0.0}, {"bush", 0.15}, {"bare tree", 7.0, 140}, {"pine", 0.0}};
@@ -186,6 +196,8 @@ Look twilight() {
     k[Stuff::gloom] = {.dL = -0.02, .tint = 0.020, .tint_hue = 280};
     k[Stuff::snow] = {.dL = -0.035, .tint = 0.022, .tint_hue = 285};
     k[Stuff::ice] = {.from = 208, .to = 262, .dL = -0.07, .kC = 1.15};
+    k[Stuff::metal] = {.dL = -0.06, .tint = 0.022, .tint_hue = 285};
+    k[Stuff::rust] = {.dL = -0.06, .tint = 0.015, .tint_hue = 320};
     k.plenty = {{"mushrooms", 4.0, 70}, {"toadstools", 3.0}, {"flowers", 1.5}, {"lily pads", 1.5}, {"vine", 1.4}, {"tree", 1.0}, {"pine", 2.0, 40}, {"bush", 1.0}};
     return k;
 }
@@ -201,6 +213,8 @@ Look lagoon() {
     k[Stuff::stone] = {.dL = 0.04, .tint = 0.008, .tint_hue = 90};
     k[Stuff::wood] = {.dL = 0.03};
     k[Stuff::bloom] = {.kC = 1.15};
+    k[Stuff::metal] = {.dL = 0.03, .tint = 0.008, .tint_hue = 200};
+    k[Stuff::rust] = {.dL = 0.02};
     k.plenty = {{"flowers", 2.0}, {"lily pads", 1.5}, {"leaves", 0.3}, {"mushrooms", 0.5}, {"vine", 1.5}, {"creeper", 1.3}, {"tree", 1.2}, {"bush", 1.3},
                 {"pine", 0.0}};
     return k;

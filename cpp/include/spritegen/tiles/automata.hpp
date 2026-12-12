@@ -204,4 +204,21 @@ Grid rotor_router(int w, int h, int particles);
 // under quarter turns (on a square grid of even size).
 Grid ant(int w, int h, const char* rule, int steps, int ants = 1);
 
+// ------------------------------------------------------------- circuits --
+//
+// Wireworld (Brian Silverman's automaton of circuits): 0 empty, 1 the head of
+// an electron, 2 its tail, 3 conductor. A head becomes a tail, a tail
+// conductor, and conductor becomes a head if one or two of its eight
+// neighbours are heads. `steps` generations; open edges unless `wrap`.
+enum : uint8_t { kWireEmpty = 0, kWireHead = 1, kWireTail = 2, kWireConductor = 3 };
+Grid wireworld(Grid g, int steps = 1, bool wrap = false);
+// A loop of conductor around a square of `side` cells (an even number, 4 or
+// more) with its corners cut off, so that every cell of it touches exactly
+// two others: (side - 2) * 4 cells, in a grid of side x side. Electrons run
+// round it clockwise, one every eight cells, so that it looks the same again
+// every eight generations; `phase` moves them on by that many generations.
+// (At a square corner an electron cuts across, a step early, and with
+// several electrons on such a loop the circuit soon runs wild.)
+Grid wire_loop(int side, int phase = 0);
+
 }  // namespace spritegen::tiles

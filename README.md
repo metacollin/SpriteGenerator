@@ -380,11 +380,12 @@ cmake -S . -B build && ctest --test-dir build   # now also runs godot_sprites / 
 `tilegen` makes pixel-art tiles that connect: grounds for top-down maps
 (water, sand, dirt, grass, the floor of a forest, snow, ice, cobbles, planks,
 cracked earth, lava, rugs, a mosaic, glazed tiles, roofs of thatch and of
-shingles, hedges, a rampart of dressed stone) and for side views (soil with
-turf, rock, brick, platforms, a background wall, the rock at the back of a
-cave), with things to scatter over them, from flowers to trees, in nine
-palettes. Tiles are 32 x 32 pixels in full colour, with anti-aliased edges
-where that helps.
+shingles, hedges, a rampart of dressed stone; concrete, tread plate,
+gratings, corrugated sheet metal, riveted iron, copper, the plating and the
+lit decks of a station) and for side views (soil with turf, rock, brick,
+platforms, a background wall, the rock at the back of a cave), with things
+to scatter over them, from flowers to trees, in nine palettes. Tiles are
+32 x 32 pixels in full colour, with anti-aliased edges where that helps.
 
 ![A top-down map: a pond, a path, a cobbled square and a plank floor on grass](docs/tiles/coast.png)
 
@@ -420,7 +421,7 @@ Two kinds of output are meant for use in a game:
   on that map.
 
 The other commands (`top`, `side`, `more`, `dress`, `palettes`, `woods`,
-`built`, `hero`, `lab`) write sheets to judge the look by.
+`built`, `machine`, `hero`, `lab`) write sheets to judge the look by.
 
 ### What connects, and how
 
@@ -438,6 +439,8 @@ the stack covers the lower ones along a border of its own shape.
 | `woods` | top-down | water, dirt, forest (the floor of a forest), grass, cobble, hedge (it stands nine pixels high, on a front of its own leaves) |
 | `town` | top-down | water, dirt, grass, cobble, mosaic, glazed (tiles), rampart (dressed stone with battlements, raised), roof (shingles on a half-timbered wall, raised) |
 | `winter` | top-down | water, ice, dirt, grass, snow, cobble |
+| `works` | top-down | water (a canal, with straight banks), dirt, concrete, tread (plate), grating, iron, shed (sheet metal on cast walls, raised), hall (copper on riveted iron, raised) |
+| `station` | top-down | grating, hull (plating), deck (with lights; it moves), tread, bulkhead (the housing of a machine, raised) |
 | `side` | side | air, soil (with turf on top), deep soil, rock, brick |
 | `wall` | side | air, a background wall, cavern (the rock at the back of a cave) |
 | `platform` | side | air, a wooden platform |
@@ -456,8 +459,8 @@ grass does not repeat every 32 pixels.
 
 ![One map, classic and with rich matching](docs/tiles/matching.png)
 
-**Motion.** Water and lava loop in 8 frames of 120 ms each. A tile moves if
-one of its grounds does.
+**Motion.** Water, lava and the lights of a deck loop in 8 frames of 120 ms
+each. A tile moves if one of its grounds does.
 
 **Things.** The detail layer has 301 pictures with alpha, placed by the
 terrain: boulders, stones, tall and dry grass, flowers, lily pads, reeds,
@@ -504,6 +507,21 @@ in its middle.
 
 ![Winter on the pine coast: a frozen pond](docs/tiles/winter.png)
 
+**The machine age.** The stack `works` is a yard of concrete with a canal, a
+quay of riveted iron, a bridge of tread plate, sheds under corrugated sheet
+metal and a hall under copper; with the years iron and sheet metal rust,
+concrete cracks, and copper turns brown and then green. The stack `station`
+is plating, gratings over pits, the busy housing of machines, and decks with
+loops of light set into them: each loop is a circuit of Wireworld, its
+corners cut so that every cell touches two others, with an electron every
+eight cells, so that the deck comes round in eight frames. Every lattice of
+these grounds is that of the tiles moved by half a tile: its seams lie where
+a straight border runs, so a floor that ends there is made of whole plates.
+
+![Works: concrete, a canal, sheds under sheet metal, a hall under copper](docs/tiles/works.png)
+
+![A station in motion: the lights of the decks run as Wireworld](docs/tiles/station.png)
+
 **Biomes.** A biome is a palette and a set of habits (how much there is of
 each kind of thing): temperate, pine coast, autumn, frost, savanna, swamp,
 ashlands, twilight, lagoon. The shapes stay the same.
@@ -511,8 +529,9 @@ ashlands, twilight, lagoon. The shapes stay the same.
 ![One map in the nine biomes](docs/tiles/biomes.png)
 
 **Weather.** Built grounds (cobbles, planks, brick, the mosaic, glazed
-tiles, shingles, dressed stone) come as laid, worn or old: `--weather 0`, `1`
-or `2`. Stones go missing, tiles crack, shingles fall, moss comes.
+tiles, shingles, dressed stone, and the grounds of the machine age) come as
+laid, worn or old: `--weather 0`, `1` or `2`. Stones go missing, tiles crack,
+shingles fall, moss comes, iron rusts, copper turns green.
 
 The stack `village` in autumn, `badlands` in the ashlands, and the three
 layers of a side view at twilight:
@@ -717,7 +736,7 @@ Four rules hold for every material:
 
 | automaton | in Wolfram's or the usual notation | what it lays out |
 | --- | --- | --- |
-| majority rules | Vote B5678/S45678, Anneal B4678/S35678 | masses of tone and drifts in every natural ground; stains of weather on built ones |
+| majority rules | Vote B5678/S45678, Anneal B4678/S35678 | masses of tone and drifts in every natural ground; stains of weather on built ones; the marks of the trowel on concrete, where rust and grime gather |
 | activator and inhibitor | Young's automaton (two radii) | the swell of water and its lines of light, ripples in sand, lenses in soil, clumps of turf, dye batches of rugs |
 | growth race | Eden growth from many seeds | cobbles, boulders, plates of cracked earth, the crust of lava |
 | probabilistic, one-dimensional | streaks | the grain of every board, single straws in thatch |
@@ -727,12 +746,13 @@ Four rules hold for every material:
 | Eden growth | from one seed | moss on boulders; which places of a crown carry a leaf cluster (a growth race then shares the clusters out among boughs) |
 | diffusion-limited aggregation | particles that drift down and stick | the limbs of bare trees |
 | Life-like, growing | Coral B3/S45678 | the patches of moss on the floor of a forest |
-| Life-like, maze | Mazectric B3/S1234 | the hedges of the sample maze; a search then cuts the fewest hedges that join every walk to the gate |
+| Life-like, maze | Mazectric B3/S1234 | the hedges of the sample maze (a search then cuts the fewest hedges that join every walk to the gate); the cables under a grating |
 | Life-like, parity | Replicator B1357/S1357; its kin on four neighbours, B13/S024V | the figures of glazed tiles: run from one cell or a few on a small table, they leave figures with every symmetry of the square |
-| Life-like, Diamoeba | B35678/S5678 | the patches of rime on ice |
+| Life-like, Diamoeba | B35678/S5678 | the patches of rime on ice; rust on old iron and verdigris on old copper, in patches with ragged edges |
 | abelian sandpile | grains dropped on the middle, or the identity of the sandpile group | the figures of the mosaic |
 | elementary, additive | rule 90 (and the same sums modulo 4), read down the courses of a roof | the coloured shingles of two roofs |
 | rotor-router walk | particles that turn every arrow they leave | the mounds in the snow (the heap is nearly a disc) |
+| Wireworld | Silverman's automaton of circuits (empty, head, tail, conductor) | the loops of light in a deck: electrons run round them, one every eight cells |
 
 `tilegen lab` writes labelled sheets of these and of the rules not used yet
 (Life without Death, Day & Night, turmites).

@@ -237,6 +237,14 @@ std::vector<Ground> woods_grounds();
 std::vector<Ground> town_grounds();
 // Winter: 0 water, 1 ice, 2 dirt, 3 grass, 4 snow, 5 cobbles.
 std::vector<Ground> winter_grounds();
+// Works: 0 water (a canal, with straight banks), 1 dirt, 2 concrete, 3 tread
+// plate, 4 a grating, 5 riveted iron, 6 a shed (a roof of sheet metal on
+// cast walls), 7 a hall (a roof of copper on walls of riveted iron).
+std::vector<Ground> works_grounds();
+// A station: 0 a grating, 1 the plating of a hull, 2 a deck with loops of
+// lights (it moves), 3 tread plate, 4 a bulkhead (plating that stands
+// higher, on a front of its own panels).
+std::vector<Ground> station_grounds();
 // What a ground is called: its label, or the name of its material.
 const char* name_of(const Ground& ground);
 

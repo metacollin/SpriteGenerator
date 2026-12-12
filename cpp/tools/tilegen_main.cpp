@@ -31,6 +31,13 @@
 //                                 frozen pond in the snow, each in every
 //                                 palette; the town as it ages; the designs
 //                                 of the floors and roofs; swatches
+//   tilegen machine [--out DIR]   surfaces of the machine age: works (a yard
+//                                 of concrete, a canal, sheds under sheet
+//                                 metal, a hall under copper) and a station
+//                                 (plating, decks with lights that run as
+//                                 circuits of Wireworld, bulkheads), each in
+//                                 every palette and at three ages; the
+//                                 station in motion; designs; swatches
 //   tilegen set --stack NAME      a static tile set for use in a game or an
 //                                 editor: a sheet with every tile of pairs of
 //                                 grounds, found by a formula; a JSON that
@@ -71,7 +78,8 @@ void usage(FILE* f) {
                  "commands for tiles to use:\n"
                  "  set      a static tile set: every tile of pairs of grounds on one sheet (PNG), a JSON with the\n"
                  "           formula that finds a tile, and for classic sets a Tiled tileset (.tsx)\n"
-                 "             --stack NAME     top, raised, village, badlands, woods, town, winter; side, wall, platform\n"
+                 "             --stack NAME     top, raised, village, badlands, woods, town, winter, works, station; side,\n"
+                 "                              wall, platform\n"
                  "             --pairs LIST     all (the default), or pairs of grounds by name or number: grass/water,3/4\n"
                  "             --codes N        1 (the default): a classic set; 2 or 3: a rich set\n"
                  "             --variants N     interiors per tile: 1 (the default) to 4\n"
@@ -79,8 +87,8 @@ void usage(FILE* f) {
                  "             --weather N      how old the built grounds are: 0 (the default) to 2\n"
                  "  bake     a baked map: per layer a sheet with every tile the map needs, a JSON with the table of\n"
                  "           which lies where and the detail layer, a picture of the map, and a map for Tiled (.tmx)\n"
-                 "             --scene NAME     a sample map: coast, raised, village, badlands, woods, maze, town, winter;\n"
-                 "                              side, cave\n"
+                 "             --scene NAME     a sample map: coast, raised, village, badlands, woods, maze, town, winter,\n"
+                 "                              works, station; side, cave\n"
                  "                              (also written as text)\n"
                  "             --map FILE       a map as text (what --scene writes shows the format)\n"
                  "             --weather N, --codes N, --details X (how much of the detail layer; 0: none),\n"
@@ -99,15 +107,17 @@ void usage(FILE* f) {
                  "  woods    things with height: woods, a hedge maze and a cave with dripstone, in every palette\n"
                  "  built    more built grounds, and winter: a walled town and a frozen pond, in every palette;\n"
                  "           the town as it ages; the designs of the floors and roofs; swatches\n"
+                 "  machine  surfaces of the machine age: works and a station, in every palette and at three ages;\n"
+                 "           the station in motion; designs; swatches\n"
                  "  hero     the hero materials in full colour (32 px)\n"
                  "  lab      the automata lab: every candidate rule on labelled sheets\n"
                  "  legacy   the first look prototype (16 px): scenes, swatches, corner sets\n"
                  "options:\n"
                  "  --out DIR      where the files go (the directory must be there; tiles_out if left out)\n"
                  "  --seed N       another seed, other tiles (1 if left out)\n"
-                 "  --codes N      top, side, more, dress, palettes, woods, built: values a corner code can take (1 to 16; 1 gives classic\n"
-                 "                 sets)\n"
-                 "  --biome NAME   the palette (a name in quotes if it has a space); palettes, woods, built: that one alone\n");
+                 "  --codes N      top, side, more, dress, palettes, woods, built, machine: values a corner code can take (1 to 16; 1\n"
+                 "                 gives classic sets)\n"
+                 "  --biome NAME   the palette (a name in quotes if it has a space); palettes, woods, built, machine: that one alone\n");
 }
 
 }  // namespace
@@ -1436,6 +1446,121 @@ void run_built(const Options& o) {
     save(o.out + "/built_swatches.png", make_sheet("Mosaic, glazed tiles, shingles, flags, snow and ice over 8 x 8 tiles: classic and rich", swatches, so));
 }
 
+// Surfaces of the machine age: works and a station, each in every palette and
+// at three ages; the station in motion; every design; swatches.
+void run_machine(const Options& o) {
+    Staging rich;
+    if (o.codes > 0) rich.codes = o.codes;
+    Staging classic = rich;
+    classic.codes = 1;
+    const uint64_t seed = o.seed;
+    const std::vector<Biome>& all = biomes();
+    struct Sample {
+        const char* name;
+        TileMap (*map)(uint64_t, const Staging&);
+        std::vector<Ground> (*stack)();
+    };
+    const Sample samples[] = {{"works", works_map, works_grounds}, {"station", station_map, station_grounds}};
+    // a map dressed with its things, at frame `frame`
+    const auto dressed = [&](const Sample& s, int level, const Tint& tint, int frame, const char* what) {
+        const std::vector<Ground> stack = weathered(s.stack(), level);
+        const TileMap m = s.map(seed, rich);
+        Tiler tiler(stack, rich, tint, seed);
+        Image scene = tiler.assemble(m, frame);
+        const long differ = differing_pixels(scene, tiler.render(m, frame));
+        const DetailSet things(View::top, tint, seed);
+        const std::vector<Placed> placed = things.scatter(tiler.grounds(m), stack, seed);
+        things.draw(scene, placed);
+        if (frame == 0)
+            std::printf("%s in %s: %zu tiles, %zu things, %d colours; the ground assembled vs whole: %ld pixels differ\n", s.name, what, tiler.tiles_made(), placed.size(),
+                        count_colors(scene), differ);
+        return scene;
+    };
+    std::vector<SheetItem> sheets[2];
+    for (std::size_t b = 0; b < all.size(); ++b) {
+        if (!o.biome.empty() && o.biome != all[b].name) continue;
+        const Tint tint{static_cast<int>(b), seed};
+        std::string file = all[b].name;
+        std::replace(file.begin(), file.end(), ' ', '_');
+        for (int n = 0; n < 2; ++n) {
+            const Image scene = dressed(samples[n], 1, tint, 0, all[b].name);
+            save(o.out + "/" + samples[n].name + "_" + file + ".png", scene);
+            sheets[n].push_back({scene, {all[b].name, all[b].note}, 0});
+        }
+    }
+    if (!o.biome.empty()) return;
+    static const char* const kTitle[2] = {"Works in every palette: concrete, a canal with a quay, sheds under sheet metal, a hall under copper on riveted iron",
+                                          "A station in every palette: plating, decks with loops of light (Wireworld), bulkheads, gratings over pits"};
+    for (int n = 0; n < 2; ++n) {
+        SheetOptions so;
+        so.columns = 3;
+        so.zoom = 1;
+        save(o.out + "/" + samples[n].name + "_palettes.png", make_sheet(kTitle[n], sheets[n], so));
+    }
+    // both at three ages; the station in motion
+    for (int n = 0; n < 2; ++n) {
+        std::vector<SheetItem> ages;
+        static const char* const kAge[3] = {"new", "worn", "old"};
+        for (int level = 0; level <= 2; ++level)
+            ages.push_back({dressed(samples[n], level, Tint{n, seed}, 0, kAge[level]), {std::string("weather ") + std::to_string(level) + ": " + kAge[level]}, 0});
+        SheetOptions so;
+        so.columns = 3;
+        so.zoom = 1;
+        save(o.out + "/" + samples[n].name + "_weather.png", make_sheet(n == 0 ? "The works new, worn and old: rust, cracks, patina, weeds" : "The station new, worn and old: grime, scorch marks, scratches", ages, so));
+    }
+    for (int world = 0; world < 2; ++world) {
+        std::vector<Image> frames;
+        for (int f = 0; f < kDeckFrames; ++f) frames.push_back(dressed(samples[1], 0, Tint{world, seed}, f, "motion"));
+        save_animation(o.out + "/station_motion_" + std::to_string(world), frames, kFrameMs / 10);
+    }
+    // every design, in a small map: a roof on its wall in a yard, a floor in a yard
+    {
+        const std::vector<Ground> works = works_grounds(), station = station_grounds();
+        struct Show {
+            const char* material;
+            Ground ground;  // as it stands in a stack
+            Ground around;
+        };
+        const Show shows[] = {{"tin", works[6], works[2]}, {"iron", works[5], works[2]}, {"copper", works[7], works[2]}, {"hull", station[4], station[1]}};
+        std::vector<SheetItem> designs;
+        for (const Show& s : shows) {
+            const Material* mat = find_material(s.material);
+            for (int d = 0; d < mat->designs; ++d)
+                for (int level = 0; level <= 2; level += 2) {
+                    std::vector<Ground> stack = {s.around, s.ground};
+                    stack[1].design = d;
+                    stack = weathered(stack, level);
+                    TileMap m(6, 5, rich, seed + static_cast<uint64_t>(d));
+                    for (int j = 0; j <= m.H; ++j)
+                        for (int i = 0; i <= m.W; ++i) m.at(i, j) = i >= 1 && i <= m.W - 1 && j >= 1 && j <= m.H - 2 ? 1 : 0;
+                    fit_codes(m, stack, rich);
+                    Tiler tiler(stack, rich, Tint{d & 1, seed}, seed);
+                    designs.push_back({tiler.assemble(m), {level ? std::string("old") : std::string(s.material) + " " + std::to_string(d) + ": " + mat->design(d), level ? "" : "new"}, 0});
+                }
+        }
+        SheetOptions so;
+        so.columns = 4;
+        so.zoom = 2;
+        save(o.out + "/machine_designs.png", make_sheet("Designs: sheet metal, riveted iron, copper and brass, plating and housing", designs, so));
+    }
+    // swatches
+    std::vector<SheetItem> swatches;
+    for (const char* name : {"concrete", "tread", "grating", "tin", "iron", "copper", "hull", "deck"})
+        for (const Staging* g : {&classic, &rich}) {
+            std::vector<Ground> one(1);
+            one[0].material = find_material(name);
+            Tiler tiler(one, *g, Tint{0, seed}, seed);
+            const TileMap m(8, 8, *g, seed);
+            const Image img = tiler.assemble(m);
+            if (g == &rich) save(o.out + "/swatch_" + name + ".png", img);
+            swatches.push_back({img, {std::string(name) + (g == &rich ? ": rich" : ": classic"), std::to_string(tiler.tiles_made()) + " tiles, " + std::to_string(count_colors(img)) + " colours"}, 0});
+        }
+    SheetOptions so;
+    so.columns = 4;
+    so.zoom = 1;
+    save(o.out + "/machine_swatches.png", make_sheet("The surfaces of the machine age over 8 x 8 tiles: classic and rich", swatches, so));
+}
+
 // The first look prototype, kept as the baseline that later rounds are compared with.
 void run_legacy(const Options& o) {
     static const int kShow[] = {kGrass, kDirt, kSand, kWater, kCobble, kPlanks, kSoil, kDeep, kRock, kBrick, kWood, kBgWall};
@@ -1541,6 +1666,7 @@ int main(int argc, char** argv) {
     else if (o.command == "palettes") run_palettes(o);
     else if (o.command == "woods") run_woods(o);
     else if (o.command == "built") run_built(o);
+    else if (o.command == "machine") run_machine(o);
     else if (o.command == "set") run_set(o);
     else if (o.command == "bake") run_bake(o);
     else if (o.command == "gallery") run_gallery(o);

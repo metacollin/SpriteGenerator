@@ -174,6 +174,47 @@ Canvas draw_ashlar(Layout& layout, const Where& where = {});
 // to be the wall under a roof.
 Inks framed_inks(const Tint& t);  // ramps: 0 plaster, 1 beams, 2 window panes
 Canvas draw_framed(Layout& layout, const Where& where = {});
+// Surfaces of the machine age. Their lattices are those of the tiles moved
+// by half a tile: seams lie in the middle of tiles, where straight borders
+// run, so that a floor with straight edges is made of whole slabs and plates.
+// Concrete: slabs a tile wide; from the front, a cast wall.
+Inks concrete_inks(const Tint& t);  // ramps: 0 concrete, 1 a darker batch, 2 oil and damp, 3 the joints, 4 weeds
+Canvas draw_concrete(Layout& layout, const Where& where = {});
+// Tread plate: steel with raised bars in a herringbone, plates bolted at their corners.
+Inks tread_inks(const Tint& t);  // ramps: 0 steel, 1 a lighter steel, 2 rust, 3 the seams
+Canvas draw_tread(Layout& layout, const Where& where = {});
+// A grating over a dark pit, the cables under the floor showing through it.
+Inks grating_inks(const Tint& t);  // ramps: 0 the bars, 1 the pit, 2 cables, 3 rust
+Canvas draw_grating(Layout& layout, const Where& where = {});
+// Corrugated sheet metal: a roof, with a capped ridge and flashing where it
+// ends (given a cover); from the front, a wall of the same sheets.
+extern const int kTinDesigns;
+std::string tin_design(int design);
+Inks tin_inks(const Tint& t);  // ramps: 0 dark, 1 galvanized, 2 red paint, 3 green paint, 4 a newer sheet, 5 rust
+Canvas draw_tin(Layout& layout, const Where& where = {});
+// Riveted iron plates, bare or painted, the same from above and from the front.
+extern const int kIronDesigns;
+std::string iron_design(int design);
+Inks iron_inks(const Tint& t);  // ramps: 0 iron, 1 a warmer plate, 2 rust, 3 the seams, 4 green paint
+Canvas draw_iron(Layout& layout, const Where& where = {});
+// Copper or brass sheet with standing seams: a roof (with a ridge and
+// flashing, given a cover) that turns brown and then green with the years.
+extern const int kCopperDesigns;
+std::string copper_design(int design);
+Inks copper_inks(const Tint& t);  // ramps: 0 new copper, 1 brown, 2 and 3 verdigris, 4 dark, 5 brass, 6 brass darkened
+Canvas draw_copper(Layout& layout, const Where& where = {});
+// Sci-fi: the plating of a hull, panels cut from each cell and dressed with
+// vents, grilles, hazard stripes and lights: plating to walk on, or the
+// busier housing of a machine.
+extern const int kHullDesigns;
+std::string hull_design(int design);
+Inks hull_inks(const Tint& t);  // ramps: 0 hull, 1 a darker panel, 2 hazard stripes, 3 a light, 4 soot
+Canvas draw_hull(Layout& layout, const Where& where = {});
+// A deck with loops of lights in it: circuits of Wireworld, in a loop of
+// kDeckFrames frames (see Where::frame).
+constexpr int kDeckFrames = 8;
+Inks deck_inks(const Tint& t);  // ramps: 0 deck, 1 light, 2 dark glass, 3 grime
+Canvas draw_deck(Layout& layout, const Where& where = {});
 // Winter grounds: snow in drifts, and the ice of a pond with rime and cracks
 // on it.
 Inks snow_inks(const Tint& t);  // ramps: 0 snow, 1 snow in shade, 2 twigs
@@ -238,7 +279,8 @@ struct Material {
 // All materials, and one by name; null if there is none of that name.
 // Top-down: "grass", "dirt", "sand", "water", "cobble", "planks", "cracked",
 // "lava", "thatch", "carpet", "forest", "hedge", "mosaic", "glazed",
-// "shingles", "ashlar", "framed", "snow", "ice".
+// "shingles", "ashlar", "framed", "snow", "ice", "concrete", "tread",
+// "grating", "tin", "iron", "copper", "hull", "deck".
 // Side view: "air", "soil", "deep", "rock", "brick", "wall", "platform".
 const std::vector<Material>& materials();
 const Material* find_material(std::string_view name);

@@ -477,6 +477,58 @@ TileMap winter_map(uint64_t seed, const Staging& g) {
     return m;
 }
 
+TileMap works_map(uint64_t seed, const Staging& g) {
+    enum : uint8_t { kWater, kDirt, kConcrete, kTread, kGrating, kIron, kShed, kHall };
+    TileMap m(20, 14, g, seed);
+    FeatureRng r(seed, salt("works_map"));
+    const auto box = [&](int x0, int y0, int x1, int y1, uint8_t v) {
+        for (int j = std::max(0, y0); j <= std::min(m.H, y1); ++j)
+            for (int i = std::max(0, x0); i <= std::min(m.W, x1); ++i) m.at(i, j) = v;
+    };
+    box(0, 0, m.W, m.H, kConcrete);
+    const int canal = 9 + r.below(2);
+    const int bridge = 7 + r.below(3);
+    const int hall = 11 + r.below(2);
+    box(0, canal + 3, m.W, m.H, kDirt);              // rough ground beyond the canal
+    box(hall + 1, canal + 3, m.W, m.H, kConcrete);   // ... and a corner of yard there
+    box(0, canal - 1, m.W, canal - 1, kIron);        // the quay, of riveted iron
+    box(0, canal, m.W, canal + 1, kWater);           // the canal
+    box(bridge, 3, bridge + 1, canal + 3, kTread);   // a walk of tread plate, and the bridge
+    box(1, 1, 3 + r.below(2), 3, kShed);             // sheds
+    box(1, 6, 2 + r.below(2), 7, kShed);
+    box(hall, 1, hall + 5 + r.below(2), 5, kHall);   // the hall,
+    box(hall, 6, hall + 5, 6, kTread);               // and its apron
+    box(4, 5, 5 + r.below(2), 6, kGrating);          // a pit under a grating
+    fit_codes(m, works_grounds(), g);
+    return m;
+}
+
+TileMap station_map(uint64_t seed, const Staging& g) {
+    enum : uint8_t { kGrating, kHull, kDeck, kTread, kBulkhead };
+    TileMap m(20, 14, g, seed);
+    FeatureRng r(seed, salt("station_map"));
+    const auto box = [&](int x0, int y0, int x1, int y1, uint8_t v) {
+        for (int j = std::max(0, y0); j <= std::min(m.H, y1); ++j)
+            for (int i = std::max(0, x0); i <= std::min(m.W, x1); ++i) m.at(i, j) = v;
+    };
+    box(0, 0, m.W, m.H, kHull);
+    const int row = 6 + r.below(2), col = 9 + r.below(2);
+    box(0, row, m.W, row + 1, kDeck);   // the decks that cross the station
+    box(col, 0, col + 1, m.H, kDeck);
+    // two pits under gratings, with walks of tread plate round them
+    const int ax = 2 + r.below(2), bx = 13 + r.below(2);
+    box(ax - 1, 1, ax + 3, 4, kTread);
+    box(ax, 2, ax + 2, 3, kGrating);
+    box(bx - 1, row + 3, bx + 4, row + 6, kTread);
+    box(bx, row + 4, bx + 3, row + 5, kGrating);
+    // bulkheads
+    box(12 + r.below(2), 1, 17, 4, kBulkhead);
+    box(1, row + 3, 3 + r.below(2), row + 6, kBulkhead);
+    box(5 + r.below(2), row + 4, 7, row + 6, kBulkhead);
+    fit_codes(m, station_grounds(), g);
+    return m;
+}
+
 std::vector<LayerDef> top_stack() {
     std::vector<LayerDef> st(6);
     st[0].mat = kWater;
