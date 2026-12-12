@@ -54,7 +54,8 @@ struct Where {
     // For a built material (cobbles, planks, brick, the wall): how the
     // weather has dealt with it. 0: as it was laid. 1: worn: moss in the
     // damp places, a crack here and there, boards gone grey. 2: left to
-    // itself for years: moss over half of it, grass in the joints.
+    // itself for years: moss over half of it, grass in the joints. (A level
+    // beyond these counts as the nearest of them.)
     int weather = 0;
 };
 

@@ -196,7 +196,7 @@ Canvas draw_cobble(Layout& L, const Where& where) {
     // Weather: moss in the joints and over the rims of the stones, and
     // stains. On old paving the thick moss leaves only the middles of the
     // stones bare.
-    const int weather = where.weather;
+    const int weather = std::clamp(where.weather, 0, 2);
     const Read read{wrap};
     Weather W;
     if (weather > 0) W = weather_of(L, weather, L.blobs(3, life_rule("B4678/S35678"), 0.5, 30), 20);
@@ -687,7 +687,7 @@ Inks planks_inks(const Tint& t) {
         k.add(make_ramp(0.578, 0.078, 51 + j, 0.9));
         k.add(make_ramp(0.522, 0.084, 41 + j, 0.9));
         k.add(make_ramp(0.552, 0.048, 48 + j, 0.9));
-        k.add(make_ramp(0.560, 0.020, 285 + j, 0.9));
+        k.add(make_ramp(0.565, 0.018, 62 + j, 0.9));
     }
     k.add(moss_ramp(t));
     return k;
@@ -700,7 +700,7 @@ Canvas draw_planks(Layout& L, const Where& where) {
     // end, and lose their corners; where the damp stays they are stained
     // dark, and moss grows out of the gaps between the rows. On an old floor
     // the boards have shrunk apart at their ends.
-    const int weather = where.weather;
+    const int weather = std::clamp(where.weather, 0, 2);
     const Read read{L.wrap()};
     Weather W;
     Grid green(w, h);  // moss: 0 none, 1 a cushion, 2 thick

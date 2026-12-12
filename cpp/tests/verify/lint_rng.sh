@@ -9,6 +9,8 @@
 #
 # Draws are calls of .uniform/.range/.below/.chance/.next, of local lambdas
 # whose body draws, and of functions taking a FeatureRng& parameter.
+# A fork of a stream reads the stream's state, so a draw from a stream and a
+# fork of the same stream in one such expression are flagged as well.
 # Ordered constructs are fine: separate statements, top-level commas
 # (declarators, the comma operator), braced initializer lists, && || and ?:.
 # A statement can be exempted with a trailing comment "// lint-rng: ok".
@@ -22,6 +24,8 @@ import re
 import sys
 
 DRAW_METHODS = r"\.\s*(?:uniform|range|below|chance|next)\s*\("
+DRAWN_FROM = r"(\w+)\s*\.\s*(?:uniform|range|below|chance|next)\s*\("
+FORKED = r"(\w+)\s*\.\s*fork\s*\("
 
 
 def strip(src):
@@ -120,6 +124,11 @@ def main(files):
                 if draws > 1:
                     snippet = " ".join(piece.split())[:110]
                     print(f"{path}:{first}: {draws} random draws in one unordered expression: {snippet}")
+                    bad += 1
+                both = set(re.findall(DRAWN_FROM, piece)) & set(re.findall(FORKED, piece))
+                if both and draws <= 1:
+                    snippet = " ".join(piece.split())[:110]
+                    print(f"{path}:{first}: {', '.join(sorted(both))} is drawn from and forked in one unordered expression: {snippet}")
                     bad += 1
     if bad:
         print(f"lint_rng: {bad} problem(s)")

@@ -143,6 +143,8 @@ void add(std::vector<Made>& out, const Sprite& s, const Inks& inks, const Tint& 
         for (int x = x0; x <= x1; ++x) m.detail.image.set(x - x0 + 1, y - y0 + 1, whole.get(x, y));
     m.detail.foot_x = s.foot_x - x0 + 1;
     m.detail.foot_y = s.foot_y - y0 + 1;
+    m.detail.suits = dresses;
+    m.detail.radius = radius;
     m.kind = kind;
     m.dresses = dresses;
     m.radius = radius;
@@ -165,7 +167,11 @@ DetailSet::DetailSet(View view, const Tint& tint, uint64_t seed) : impl_(new Imp
     const Inks inks = detail::inks(view, tint);
     if (view == View::top) detail::make_top(impl_->made, inks, tint, seed);
     else detail::make_side(impl_->made, inks, tint, seed);
-    for (const detail::Made& m : impl_->made) impl_->details.push_back(m.detail);
+    const std::vector<detail::KindRule>& rules = view == View::top ? detail::kinds_top() : detail::kinds_side();
+    for (detail::Made& m : impl_->made) {
+        m.detail.hold = static_cast<Hold>(rules[static_cast<std::size_t>(m.kind)].hangs);
+        impl_->details.push_back(m.detail);
+    }
 }
 
 DetailSet::~DetailSet() = default;
@@ -240,16 +246,32 @@ struct Candidate {
     int radius = 0;
     uint64_t rank = 0;
     bool flat = false;
+    int kind = 0;
+    int tall = 0;  // top-down: how far it stands up over its foot, in rows of the picture (0: it hides nothing)
 };
+
+// Do two candidates want the same room? They do if what they stand on
+// overlaps; and, top-down, if one of them would stand before the other and
+// hide it: a thing of another kind, as tall or taller, with its foot less
+// than its height in front of the other's. (Tufts of one kind stand before
+// each other and make a thicket.)
+bool in_the_way(const Candidate& a, const Candidate& b) {
+    const int64_t dx = a.x - b.x, dy = a.y - b.y, room = a.radius + b.radius;
+    if (dx * dx + dy * dy < room * room) return true;
+    if (a.flat || b.flat || a.kind == b.kind) return false;
+    const Candidate& front = a.y >= b.y ? a : b;
+    const Candidate& back = a.y >= b.y ? b : a;
+    return front.tall >= back.tall && front.y - back.y < front.tall && (dx < 0 ? -dx : dx) < room;
+}
 
 // Of candidates that want the same room the one of the highest rank stays.
 // Each is judged against the candidates around it alone, whether or not they
 // stay themselves: what stands at a place depends on nothing far away.
 std::vector<Candidate> thin(const std::vector<Candidate>& all) {
     if (all.empty()) return {};
-    int reach = 0, x1 = 0, y1 = 0;
-    for (const Candidate& c : all) reach = std::max(reach, c.radius), x1 = std::max(x1, c.x), y1 = std::max(y1, c.y);
-    const int box = std::max(kCell, 2 * reach);  // two candidates in boxes that do not touch are out of each other's way
+    int reach = 0, tall = 0, x1 = 0, y1 = 0;
+    for (const Candidate& c : all) reach = std::max(reach, c.radius), tall = std::max(tall, c.tall), x1 = std::max(x1, c.x), y1 = std::max(y1, c.y);
+    const int box = std::max({kCell, 2 * reach, tall});  // two candidates in boxes that do not touch are out of each other's way
     const int nx = x1 / box + 1, ny = y1 / box + 1;
     std::vector<std::vector<int>> boxes(static_cast<std::size_t>(nx) * ny);
     for (std::size_t i = 0; i < all.size(); ++i) boxes[static_cast<std::size_t>(all[i].y / box) * nx + all[i].x / box].push_back(static_cast<int>(i));
@@ -260,9 +282,7 @@ std::vector<Candidate> thin(const std::vector<Candidate>& all) {
             for (int bx = std::max(0, all[a].x / box - 1); bx <= std::min(nx - 1, all[a].x / box + 1) && stays; ++bx)
                 for (const int b : boxes[static_cast<std::size_t>(by) * nx + bx]) {
                     const Candidate& other = all[static_cast<std::size_t>(b)];
-                    if (static_cast<std::size_t>(b) == a || other.rank < all[a].rank) continue;
-                    const int64_t dx = all[a].x - other.x, dy = all[a].y - other.y, room = all[a].radius + other.radius;
-                    if (dx * dx + dy * dy >= room * room) continue;
+                    if (static_cast<std::size_t>(b) == a || other.rank < all[a].rank || !in_the_way(all[a], other)) continue;
                     // (of two with the same rank, the one further up, then further left, stays)
                     if (other.rank > all[a].rank || other.y < all[a].y || (other.y == all[a].y && other.x < all[a].x)) {
                         stays = false;
@@ -371,8 +391,8 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
                     const int which = choice[static_cast<std::size_t>((hash >> 24) % choice.size())];
                     // room for what it stands on (but a kind that keeps to the border of its ground stands where it is put)
                     if (rule.inside_min >= 4 && deep < std::min(made[static_cast<std::size_t>(which)].radius + 2, kDepthCap)) break;
-                    all.push_back({x, y, which, made[static_cast<std::size_t>(which)].radius,
-                                   (static_cast<uint64_t>(rule.order) << 40) | (hash >> 24), made[static_cast<std::size_t>(which)].detail.flat});
+                    const Made& m = made[static_cast<std::size_t>(which)];
+                    all.push_back({x, y, which, m.radius, (static_cast<uint64_t>(rule.order) << 40) | (hash >> 24), m.detail.flat, m.kind, m.detail.flat ? 0 : m.detail.foot_y});
                     break;
                 }
             }
@@ -415,7 +435,7 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
                         for (int d = slack + 2; d <= reach && fits; d += 2) fits = is_air(x + dx, y + out * d);
                     }
                 }
-                if (fits) all.push_back({px, y, which, m.radius, (static_cast<uint64_t>(rule.order) << 40) | (pick >> 24), false});
+                if (fits) all.push_back({px, y, which, m.radius, (static_cast<uint64_t>(rule.order) << 40) | (pick >> 24), false, m.kind, 0});
                 return;
             }
         };

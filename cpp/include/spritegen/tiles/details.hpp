@@ -19,8 +19,10 @@
 // Tiler::grounds): each kind has its habitat (reeds stand in the water along
 // a bank, lily pads float further out, puddles lie on bare earth), keeps a
 // distance from the border of its ground, and gathers in drifts that leave
-// most of the map calm. The choice at a place depends on the ground within a
-// few tiles of it and on nothing else: a map that grows keeps what it has.
+// most of the map calm. Things keep out of each other's way, and none stands
+// before one of another kind so as to hide it: a thicket leaves a stone its
+// view. The choice at a place depends on the ground within a few tiles of it
+// and on nothing else: a map that grows keeps what it has.
 #pragma once
 
 #include <cstdint>
@@ -35,6 +37,20 @@
 
 namespace spritegen::tiles {
 
+// The grounds a thing is drawn for (Detail::suits is a set of these).
+enum : uint8_t {
+    kOnBare = 1,   // earth, sand, stone: nothing before its foot
+    kOnGrass = 2,  // blades of grass stand before its foot
+    kOnWater = 4,  // it floats, or stands in the water
+};
+
+// How a thing is held.
+enum class Hold : uint8_t {
+    stands,  // on the ground; in side view on a floor
+    hangs,   // side view: from a ceiling
+    trails,  // side view: over the edge of a floor, down the wall beside it
+};
+
 // One thing of the detail layer.
 struct Detail {
     std::string kind;  // "boulder", "tall grass", ...
@@ -42,10 +58,15 @@ struct Detail {
     // and in the shadow.
     Image image;
     // The pixel of the picture that goes on the place the thing is put at:
-    // the middle of what it stands on.
+    // the middle of what it stands on. What hangs is put on the lowest pixel
+    // of the ceiling; what trails, in the air beside the edge of the floor.
     int foot_x = 0, foot_y = 0;
     // Lies on the ground (a puddle, leaves): drawn before all that stands.
     bool flat = false;
+    uint8_t suits = 0;
+    Hold hold = Hold::stands;
+    // The room it takes: about half the width of what it stands on, in pixels.
+    int radius = 0;
 };
 
 // A thing put on a map.

@@ -191,7 +191,9 @@ Sprite boulder(FeatureRng r, int w, int d, int height, int taper, uint8_t ramp, 
                     break;
                 }
         FeatureRng rm = r.fork(4);
-        Grid moss = eden(seed, count_on(top) * (35 + rm.below(30)) / 100, rm.fork(1), false, &top);
+        const FeatureRng growth = rm.fork(1);  // (a fork reads the state of its stream: taken before the draw)
+        const int cells = count_on(top) * (35 + rm.below(30)) / 100;
+        Grid moss = eden(seed, cells, growth, false, &top);
         {
             Grid next = moss;  // one majority step: holes close, single cells go
             for (int y = 0; y < moss.h; ++y)
@@ -264,7 +266,8 @@ Sprite tall_grass(FeatureRng r, int a, int height, bool dry, bool seeds) {
             const double u = std::clamp((2.0 * i + 1.0) / rw.count - 1.0 + ri.range(-0.18, 0.18), -1.0, 1.0);
             const double tall = ri.range(0.78, 1.0);
             const int len = std::max(3, rounded(height * rw.share * (1.0 - 0.42 * u * u) * tall));
-            const double lean = u * ri.range(1.5, 4.2) + ri.range(-0.7, 0.7);
+            const double fan = ri.range(1.5, 4.2);
+            const double lean = u * fan + ri.range(-0.7, 0.7);
             const bool lit = lean < -0.2;
             const bool head = seeds && row == 0 && i % 3 == 1 && ri.chance(0.75) && 3 * len >= 2 * height;  // (never two side by side)
             const int x0 = rounded(u * a);
@@ -696,7 +699,7 @@ const std::vector<KindRule>& kinds_top() {
         {"dry grass", "dirt sand cracked", 5, 0, 250, 2, 720, 4},
         {"flowers", "grass", 9, 0, 200, 3, 780, 6},
         {"lily pads", "water", 8, 40, 160, 4, 480, 3},
-        {"reeds", "water", 2, 6, 700, 5, 560, 7},
+        {"reeds", "water", 3, 6, 700, 5, 560, 7},
         {"puddle", "dirt", 10, 0, 25, 6, 720, 8},
         {"leaves", "grass cobble planks", 6, 0, 60, 7, 780, 1},
         {"mushrooms", "grass", 5, 0, 60, 8, 800, 2},
@@ -705,7 +708,7 @@ const std::vector<KindRule>& kinds_top() {
 }
 
 void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed) {
-    const FeatureRng base(seed ^ tint.seed, salt("details_top"));
+    const FeatureRng base(seed, salt("details_top"));  // (the tint gives the colours only)
     static const uint8_t kStones[] = {kStoneCool, kStoneWarm, kStoneSlate, kStoneCool, kStoneSand, kStoneWarm};
     const uint8_t bare = dress_bit(kBare), grassy = dress_bit(kInGrass), wet = dress_bit(kInWater);
     // boulders: each shape for bare ground and with grass before its foot

@@ -45,7 +45,8 @@ Sprite tuft(FeatureRng r, int a, int height, bool seeds) {
             const double u = std::clamp((2.0 * i + 1.0) / rw.count - 1.0 + ri.range(-0.18, 0.18), -1.0, 1.0);
             const double tall = ri.range(0.76, 1.0);
             const int len = std::max(3, rounded(height * rw.share * (1.0 - 0.40 * u * u) * tall));
-            const double lean = u * ri.range(1.5, 4.4) + ri.range(-0.7, 0.7);
+            const double fan = ri.range(1.5, 4.4);
+            const double lean = u * fan + ri.range(-0.7, 0.7);
             const bool lit = lean < -0.2;
             const bool head = seeds && row == 0 && i % 3 == 1 && ri.chance(0.75) && 3 * len >= 2 * height;  // (never two side by side)
             const int x0 = rounded(u * a);
@@ -449,7 +450,7 @@ const std::vector<KindRule>& kinds_side() {
 }
 
 void make_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed) {
-    const FeatureRng base(seed ^ tint.seed, salt("details_side"));
+    const FeatureRng base(seed, salt("details_side"));  // (the tint gives the colours only)
     const uint8_t bare = dress_bit(kBare), grassy = dress_bit(kInGrass);
     for (int i = 0; i < 9; ++i) {
         FeatureRng r = base.fork(100 + static_cast<uint64_t>(i));

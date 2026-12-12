@@ -562,7 +562,7 @@ Canvas draw(Layout& L, const Where& where, const Look& look) {
     // starts in a bed joint and grows down over the top of the bricks under
     // it, less far up the bricks above and along the upright joints. Bricks
     // crack, more corners are chipped, and more bricks are missing.
-    const int weather = look.worn ? where.weather : 0;
+    const int weather = look.worn ? std::clamp(where.weather, 0, 2) : 0;
     Weather W;
     Grid green(w, h);  // moss: 0 none, 1 a cushion, 2 thick
     if (weather > 0) {
