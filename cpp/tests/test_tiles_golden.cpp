@@ -80,7 +80,7 @@ void spec_rows(Rows& out, const std::string& name, const MapSpec& spec, std::ini
     if (!spec.buildings.empty())
         for (const int f : frames)
             out.push_back({"buildings/" + name + tail + "/f" + std::to_string(f),
-                           add(kStart, draw_buildings(spec.buildings, spec.W, spec.H, tint, spec.seed, spec.weather, f))});
+                           add(kStart, draw_buildings(spec.buildings, spec.W, spec.H, tint, spec.seed, spec.weather, f, spec.tile))});
 }
 
 // A sample map, whole.

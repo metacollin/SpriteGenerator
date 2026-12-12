@@ -246,7 +246,7 @@ std::string baked_json(const Baked& b, const std::string& base) {
             if (v >= 0 && v < static_cast<int>(c.values.size())) s += ", " + quoted(c.key) + ": " + quoted(c.values[static_cast<std::size_t>(v)]);
         }
         s += ", \"seed\": " + std::to_string(bd.seed) + ", \"openings\": [";
-        const std::vector<BuildingOpening> open = building_openings(bd, b.seed);
+        const std::vector<BuildingOpening> open = building_openings(bd, b.seed, b.T);
         for (std::size_t o = 0; o < open.size(); ++o)
             s += std::string(o ? ", " : "") + "{\"door\": " + (open[o].door ? "true" : "false") + ", \"box\": [" + num(open[o].x0) + ", " + num(open[o].y0) + ", " +
                  num(open[o].x1) + ", " + num(open[o].y1) + "]}";

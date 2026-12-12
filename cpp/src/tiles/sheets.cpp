@@ -256,12 +256,12 @@ bool check_map(const MapSpec& spec, std::string& error) {
     for (std::size_t k = 0; k < spec.buildings.size(); ++k) {
         const Building& b = spec.buildings[k];
         std::string why;
-        if (!check_building(b, spec.W, spec.H, why)) return fail(why);
+        if (!check_building(b, spec.W, spec.H, why, spec.tile)) return fail(why);
         for (std::size_t o = 0; o < k; ++o) {
             const Building& c = spec.buildings[o];
             bool overlap = false;
-            for (const Box& p : building_ground(b, spec.seed))
-                for (const Box& q : building_ground(c, spec.seed)) overlap = overlap || (p.x0 < q.x1 && q.x0 < p.x1 && p.y0 < q.y1 && q.y0 < p.y1);
+            for (const Box& p : building_ground(b, spec.seed, spec.tile))
+                for (const Box& q : building_ground(c, spec.seed, spec.tile)) overlap = overlap || (p.x0 < q.x1 && q.x0 < p.x1 && p.y0 < q.y1 && q.y0 < p.y1);
             if (overlap)
                 return fail("the buildings at " + std::to_string(c.x) + ", " + std::to_string(c.y) + " and at " + std::to_string(b.x) + ", " + std::to_string(b.y) +
                             " overlap");
@@ -493,7 +493,7 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
     for (std::size_t k = 0; k < spec.buildings.size(); ++k) {
         std::string why;
         if (spec.view != View::top) return fail_at(building_line[k], "buildings stand on top-down maps only");
-        if (!check_building(spec.buildings[k], spec.W, spec.H, why)) return fail_at(building_line[k], why);
+        if (!check_building(spec.buildings[k], spec.W, spec.H, why, spec.tile)) return fail_at(building_line[k], why);
     }
     return check_map(spec, error);
 }
@@ -584,7 +584,7 @@ std::vector<Placed> things_of(const MapSpec& spec, const DetailSet& set, Tiler& 
     ScatterOptions so;
     so.density = spec.details;
     std::vector<Placed> placed = set.scatter(tiler.grounds(m), stack, spec.seed, so);
-    const std::vector<Box> keep_out = building_keep_out(spec.buildings, spec.seed);
+    const std::vector<Box> keep_out = building_keep_out(spec.buildings, spec.seed, spec.tile);
     const std::vector<Detail>& all = set.details();
     placed.erase(std::remove_if(placed.begin(), placed.end(),
                                 [&](const Placed& p) {
@@ -619,7 +619,7 @@ Image render_map(const MapSpec& spec, int frame) {
         if (spec.buildings.empty()) set->draw(img, placed);
     }
     if (!spec.buildings.empty()) {
-        over(img, draw_buildings(spec.buildings, spec.W, spec.H, tint, spec.seed, spec.weather, frame));
+        over(img, draw_buildings(spec.buildings, spec.W, spec.H, tint, spec.seed, spec.weather, frame, spec.tile));
         if (set) set->draw(img, placed);
     }
     return img;
@@ -724,7 +724,7 @@ Baked bake(const MapSpec& spec) {
         for (const Building& building : spec.buildings) b.buildings.push_back(settled(building, spec.seed));
         const int frames = building_frames(spec.buildings, spec.seed);
         std::vector<Image> pics;
-        for (int f = 0; f < frames; ++f) pics.push_back(draw_buildings(spec.buildings, spec.W, spec.H, tint, spec.seed, spec.weather, f));
+        for (int f = 0; f < frames; ++f) pics.push_back(draw_buildings(spec.buildings, spec.W, spec.H, tint, spec.seed, spec.weather, f, spec.tile));
         BakedLayer layer;
         layer.name = "buildings";
         layer.buildings = true;
