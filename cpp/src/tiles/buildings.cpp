@@ -132,13 +132,16 @@ const Grid& smoke_waves() {
 }
 
 // Smoke rising from a flue at (fx, fy): a plume that widens and leans with
-// the wind. Its puffs are the waves of the settled automaton, two pixels to a
-// cell, carried up two pixels a frame: the waves repeat every 16 pixels up,
-// so the loop closes after kSmokeFrames. The puffs are lit on the side of the
-// light and shaded on the other, and thin out as they rise.
-void smoke(Pic& p, int fx, int fy, int frame, bool heavy) {
+// the wind. Its puffs are the waves of the settled automaton, a cell of them
+// per16 / 16 pixels (two on tiles of 32, one and a half on tiles of 24; two
+// again on tiles of 16, where the plume is half as high, so that it rises in
+// a puff or two rather than in shreds), carried up a cell a frame: the waves
+// repeat every eight cells up, so the loop closes after kSmokeFrames at every
+// size. The puffs are lit on the side of the light and shaded on the other,
+// and thin out as they rise.
+void smoke(const Scale& S, Pic& p, int fx, int fy, int frame, bool heavy) {
     const Grid& waves = smoke_waves();
-    const int kHigh = 46, kLeft = 14, kWide = heavy ? 56 : 44;
+    const int kHigh = S.px(46), kLeft = S.px(14), kWide = S.px(heavy ? 56 : 44), per16 = S.pick(32, 24, 32);
     std::vector<int8_t> state(static_cast<std::size_t>(kWide) * (kHigh + 2), -1);  // -1: no smoke
     const auto cell = [&](int x, int y) -> int {
         const int i = x - (fx - kLeft), j = fy - y;
@@ -146,13 +149,13 @@ void smoke(Pic& p, int fx, int fy, int frame, bool heavy) {
         return state[static_cast<std::size_t>(j) * kWide + static_cast<std::size_t>(i)];
     };
     for (int h = 1; h <= kHigh; ++h) {
-        const int y = fy - h, lean = h / 3, half = heavy ? 3 + h / 4 : 2 + h / 5;
+        const int y = fy - h, lean = h / 3, half = heavy ? S.px(3) + h / 4 : S.px(2) + h / 5;
         for (int dx = -half; dx <= half; ++dx) {
             const int x = fx + lean + dx;
-            const int st = waves.get(floor_div(x - fx, 2), floor_div(y + 2 * frame, 2));
+            const int st = waves.get(floor_div((x - fx) * 16, per16), floor_div(y * 16, per16) + frame);
             const int edge = half - std::abs(dx);
             if (st >= 6 || (edge <= 1 && st >= 4)) continue;   // the gaps between the puffs, and their ragged sides
-            if (h > kHigh - 14 && (st >= 3 || edge <= 1)) continue;  // thinner at the top
+            if (h > kHigh - S.px(14) && (st >= 3 || edge <= 1)) continue;  // thinner at the top
             const int i = x - (fx - kLeft);
             if (i >= 0 && i < kWide) state[static_cast<std::size_t>(h) * kWide + static_cast<std::size_t>(i)] = static_cast<int8_t>(st);
         }
@@ -190,19 +193,22 @@ void smoke(Pic& p, int fx, int fy, int frame, bool heavy) {
         }
 }
 
-void cast_shadow(Pic& p, int W, int H) {
+// (Nine pixels long on tiles of 32, the first five strong; as long to a
+// tile on smaller ones.)
+void cast_shadow(const Scale& S, Pic& p, int W, int H) {
     const Canvas before = p.c;
     const auto stood = [&](int x, int y) {
         if (!p.in(x, y)) return false;
         return before.px[p.at(x, y)].ramp > kShade2;
     };
+    const int reach = S.px(9), strong = S.px(5);
     for (int y = -p.M; y < H + p.M; ++y)
         for (int x = -p.M; x < W + p.M; ++x) {
             if (stood(x, y)) continue;
             int near = 0;
-            for (int k = 1; k <= 9 && !near; ++k)
+            for (int k = 1; k <= reach && !near; ++k)
                 if (stood(x - k, y - (k + 1) / 2)) near = k;
-            if (near) p.put(x, y, near <= 5 ? kShade : kShade2, 4);
+            if (near) p.put(x, y, near <= strong ? kShade : kShade2, 4);
         }
 }
 
@@ -219,11 +225,17 @@ const Kind* kind_of(std::string_view name) {
     return nullptr;
 }
 
+// The scale of tiles of `tile` pixels; a size that is not one of 16, 24 and
+// 32 counts as the nearest of them.
+Scale scale_of(int tile) { return Scale{tile <= 16 ? 16 : (tile <= 24 ? 24 : 32)}; }
+
 }  // namespace
 
 }  // namespace building_detail
 
 using namespace building_detail;
+
+int building_reach(int tile) { return scale_of(tile).px(kBuildingReach); }
 
 bool Building::operator==(const Building& o) const {
     return kind == o.kind && x == o.x && y == o.y && w == o.w && h == o.h && storeys == o.storeys && wall == o.wall && roof == o.roof && shape == o.shape &&
@@ -267,7 +279,7 @@ int building_choice(const Building& b, std::string_view key) {
     return v ? *v : -1;
 }
 
-bool check_building(const Building& b, int W, int H, std::string& error) {
+bool check_building(const Building& b, int W, int H, std::string& error, int tile) {
     const Kind* k = kind_of(b.kind);
     if (!k) {
         std::string known;
@@ -297,7 +309,7 @@ bool check_building(const Building& b, int W, int H, std::string& error) {
             return false;
         }
     }
-    const std::string why = k->refuse(b);
+    const std::string why = k->refuse(scale_of(tile), b);
     if (!why.empty()) {
         error = name + ": " + why;
         return false;
@@ -317,24 +329,26 @@ Building settled(const Building& b, uint64_t map_seed) {
 
 namespace {
 
-// A building, or a part of it, drawn alone.
-Image drawn(const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, int part) {
-    Pic p(32 * s.w, 32 * s.h, kBuildingReach);
-    kind_of(s.kind)->draw(p, s, tint, std::clamp(weather, 0, 2), ((frame % kSmokeFrames) + kSmokeFrames) % kSmokeFrames, part);
+// A building, or a part of it, drawn alone for tiles of S.T pixels.
+Image drawn(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, int part) {
+    Pic p(S.T * s.w, S.T * s.h, S.px(kBuildingReach));
+    kind_of(s.kind)->draw(S, p, s, tint, std::clamp(weather, 0, 2), ((frame % kSmokeFrames) + kSmokeFrames) % kSmokeFrames, part);
     return render(p.c, inks);
 }
 
 }  // namespace
 
-Image draw_building(const Building& b, const Tint& tint, uint64_t map_seed, int weather, int frame) {
+Image draw_building(const Building& b, const Tint& tint, uint64_t map_seed, int weather, int frame, int tile) {
     const Building s = settled(b, map_seed);
     if (!kind_of(s.kind)) return Image{};
-    return drawn(s, tint, building_inks(tint), weather, frame, 0);
+    return drawn(scale_of(tile), s, tint, building_inks(tint), weather, frame, 0);
 }
 
-Image draw_buildings(const std::vector<Building>& list, int W, int H, const Tint& tint, uint64_t map_seed, int weather, int frame) {
+Image draw_buildings(const std::vector<Building>& list, int W, int H, const Tint& tint, uint64_t map_seed, int weather, int frame, int tile) {
+    const Scale S = scale_of(tile);
+    const int T = S.T, M = S.px(kBuildingReach);
     Image img;
-    img.resize(W * kBuildingTile, H * kBuildingTile);
+    img.resize(W * T, H * T);
     const Inks inks = building_inks(tint);
     std::vector<Building> all;
     for (const Building& b : list)
@@ -348,30 +362,30 @@ Image draw_buildings(const std::vector<Building>& list, int W, int H, const Tint
     // what lies behind everything else first (the far sides of town walls), then the rest from north to south
     for (const std::size_t i : order) {
         const Building& b = all[i];
-        if (kind_of(b.kind)->has_back) over_at(img, drawn(b, tint, inks, weather, frame, 1), b.x * kBuildingTile - kBuildingReach, b.y * kBuildingTile - kBuildingReach);
+        if (kind_of(b.kind)->has_back) over_at(img, drawn(S, b, tint, inks, weather, frame, 1), b.x * T - M, b.y * T - M);
     }
     for (const std::size_t i : order) {
         const Building& b = all[i];
-        over_at(img, drawn(b, tint, inks, weather, frame, kind_of(b.kind)->has_back ? 2 : 0), b.x * kBuildingTile - kBuildingReach,
-                b.y * kBuildingTile - kBuildingReach);
+        over_at(img, drawn(S, b, tint, inks, weather, frame, kind_of(b.kind)->has_back ? 2 : 0), b.x * T - M, b.y * T - M);
     }
     return img;
 }
 
-std::vector<BuildingOpening> building_openings(const Building& b, uint64_t map_seed) {
+std::vector<BuildingOpening> building_openings(const Building& b, uint64_t map_seed, int tile) {
     const Building s = settled(b, map_seed);
     const Kind* k = kind_of(s.kind);
     if (!k) return {};
-    std::vector<BuildingOpening> out = k->openings(s);
-    const int ox = s.x * kBuildingTile, oy = s.y * kBuildingTile;
+    const Scale S = scale_of(tile);
+    std::vector<BuildingOpening> out = k->openings(S, s);
+    const int ox = s.x * S.T, oy = s.y * S.T;
     for (BuildingOpening& o : out) o.x0 += ox, o.x1 += ox, o.y0 += oy, o.y1 += oy;
     return out;
 }
 
-std::vector<Box> building_ground(const Building& b, uint64_t map_seed) {
+std::vector<Box> building_ground(const Building& b, uint64_t map_seed, int tile) {
     const Kind* k = kind_of(b.kind);
     if (!k) return {};
-    std::vector<Box> out = k->ground(settled(b, map_seed));
+    std::vector<Box> out = k->ground(scale_of(tile), settled(b, map_seed));
     for (Box& r : out) r.x0 += b.x, r.x1 += b.x, r.y0 += b.y, r.y1 += b.y;
     return out;
 }
@@ -384,11 +398,12 @@ int building_frames(const std::vector<Building>& list, uint64_t map_seed) {
     return 1;
 }
 
-std::vector<Box> building_keep_out(const std::vector<Building>& list, uint64_t map_seed) {
+std::vector<Box> building_keep_out(const std::vector<Building>& list, uint64_t map_seed, int tile) {
+    const Scale S = scale_of(tile);
+    const int T = S.T;
     std::vector<Box> out;
     for (const Building& b : list)
-        for (const Box& r : building_ground(b, map_seed))
-            out.push_back({r.x0 * kBuildingTile, r.y0 * kBuildingTile - 16, r.x1 * kBuildingTile + 10, r.y1 * kBuildingTile + 10});
+        for (const Box& r : building_ground(b, map_seed, T)) out.push_back({r.x0 * T, r.y0 * T - S.px(16), r.x1 * T + S.px(10), r.y1 * T + S.px(10)});
     return out;
 }
 
