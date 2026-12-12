@@ -384,8 +384,10 @@ shingles, hedges, a rampart of dressed stone; concrete, tread plate,
 gratings, corrugated sheet metal, riveted iron, copper, the plating and the
 lit decks of a station) and for side views (soil with turf, rock, brick,
 platforms, a background wall, the rock at the back of a cave), with things
-to scatter over them, from flowers to trees, in nine palettes. Tiles are
-32 x 32 pixels in full colour, with anti-aliased edges where that helps.
+to scatter over them, from flowers to trees, in nine palettes. Houses stand
+on the ground at the scale of the tiles, each designed whole from the
+rectangle a map gives it. Tiles are 32 x 32 pixels in full colour, with
+anti-aliased edges where that helps.
 
 ![A top-down map: a pond, a path, a cobbled square and a plank floor on grass](docs/tiles/coast.png)
 
@@ -405,6 +407,8 @@ mkdir out
 ./build/tilegen bake --scene coast --out out
 # another sample map: woods, in the frost
 ./build/tilegen bake --scene woods --biome frost --out out
+# a town: its houses are cut into tiles of a layer of their own
+./build/tilegen bake --scene town --out out
 # a map of your own, in another biome
 ./build/tilegen bake --map docs/tiles/pond.txt --biome autumn --out out
 # rebuild every map from the written files, with code of its own
@@ -421,7 +425,8 @@ Two kinds of output are meant for use in a game:
   on that map.
 
 The other commands (`top`, `side`, `more`, `dress`, `palettes`, `woods`,
-`built`, `machine`, `hero`, `lab`) write sheets to judge the look by.
+`built`, `machine`, `buildings`, `hero`, `lab`) write sheets to judge the
+look by.
 
 ### What connects, and how
 
@@ -437,7 +442,7 @@ the stack covers the lower ones along a border of its own shape.
 | `village` | top-down | water, dirt, grass, cobble, planks, rug, second rug, roof (thatch) |
 | `badlands` | top-down | lava, dirt, cracked earth, cobble, mesa (raised) |
 | `woods` | top-down | water, dirt, forest (the floor of a forest), grass, cobble, hedge (it stands nine pixels high, on a front of its own leaves) |
-| `town` | top-down | water, dirt, grass, cobble, mosaic, glazed (tiles), rampart (dressed stone with battlements, raised), roof (shingles on a half-timbered wall, raised) |
+| `town` | top-down | water, dirt, grass, cobble, mosaic, glazed (tiles), rampart (a low wall of dressed stone with battlements, raised), roof (a low roof of shingles on a half-timbered wall, raised) |
 | `winter` | top-down | water, ice, dirt, grass, snow, cobble |
 | `works` | top-down | water (a canal, with straight banks), dirt, concrete, tread (plate), grating, iron, shed (sheet metal on cast walls, raised), hall (copper on riveted iron, raised) |
 | `station` | top-down | grating, hull (plating), deck (with lights; it moves), tread, bulkhead (the housing of a machine, raised) |
@@ -490,16 +495,15 @@ hill: the back of the cave is a layer of its own, behind the terrain.
 
 ![A cave in side view, with dripstone](docs/tiles/cave.png)
 
-**Built grounds.** The stack `town` is a walled town. A rampart is raised
-ground with battlements: along its north side one sees the tops and backs of
-its merlons, along its south side their fronts, and between them the walk
-behind. Roofs of shingles (split wood, slate, clay, pantiles; some with
-coloured shingles in patterns) stand on half-timbered walls with windows. A
-square of mosaic is laid in panels with a figure in each, and glazed tiles
-have figures of their own. Every built ground comes in several designs; the
-seed picks one.
-
-![A walled town](docs/tiles/town.png)
+**Built grounds.** The stack `town` has the grounds of a town. A square of
+mosaic is laid in panels with a figure in each, and glazed tiles have
+figures of their own. Two of its grounds stand nine pixels high, which at
+the scale of the houses (see Buildings, below) is knee high: a low wall of
+dressed stone with battlements (along its north side one sees the tops and
+backs of its merlons, along its south side their fronts), and the low roof
+of a shed, of shingles (split wood, slate, clay, pantiles; some with
+coloured shingles in patterns) on a half-timbered wall. Every built ground
+comes in several designs; the seed picks one.
 
 **Winter.** Snow lies in two whites with mounds that throw blue shadows; ice
 is two blues with patches of rime and hairline cracks, and open water can lie
@@ -541,6 +545,65 @@ layers of a side view at twilight:
 ![Badlands in the ashlands](docs/tiles/badlands_ashlands.png)
 
 ![A side view at twilight](docs/tiles/side_twilight.png)
+
+### Buildings
+
+Ground is made of tiles that fit together at their corners. A building is
+made the other way round: a map says where it stands, as a rectangle of
+tiles, and the building is designed for that rectangle as a whole, then
+drawn over the ground and cut into tiles when the map is baked.
+
+The scale is that of the tiles, and close to the proportions of the towns of
+16-bit role-playing games: a tile of 32 pixels is about a metre, a person
+would be a tile wide and one and a half high, a storey is two tiles of
+front, a door is a tile wide and one and a half high, and a roof shows two
+to four tiles. The rectangle holds all that is seen of a building from above
+and in front, its roof and below that its front, and hides the ground under
+it. Its shadow, the step before its door and the smoke of its chimney reach
+a little beyond it.
+
+![A town at the scale of its houses](docs/tiles/town.png)
+
+A map lists its buildings after its keys:
+
+```
+building house 1 0 5 6
+building house 7 1 5 5 wall stone roof slate shape facing storeys 2
+```
+
+that is the kind, the top left tile, the width and the height in tiles, then
+any choices: `wall` (`timber`, `stone`, `brick`, `boards`), `roof`
+(`shakes`, `slate`, `pantiles`, `thatch`), `shape` (`gable`: the ridge along
+the front; `hip`; `facing`: the gable facing the front), `storeys` (`1`,
+`2`; two need a house five tiles high), `paint` (of shutters and doors:
+`green`, `blue`, `red`, `ochre`), `smoke` (`no`, `yes`) and `seed`. What a
+map leaves out, the seed chooses. A house is 3 to 12 tiles wide and 4 to 10
+high; buildings may not overlap.
+
+A house's door is in the middle of its front, and it has a place for a
+window on every tile of its front. Which places have one is a row of a
+one-dimensional automaton that treats its left and its right neighbour alike
+(rule 90 or 150), run for a few steps from a start that is its own mirror
+image: every front is symmetric about its door, and no two in a street are
+alike. The braces of a timber frame are set by the same rule. Buildings age
+with the map (`weather`): moss gathers where the damp stays (low on the
+slopes, on the slopes in shade), shingles fall, plaster comes away from the
+wattle. In frost their roofs are under snow, with icicles at the eaves; at
+dusk (the biome `twilight`) their windows are lit. Smoke rises from the
+chimneys of some, in the loop of eight frames.
+
+![The town at dusk](docs/tiles/town_dusk.png)
+
+A baked map with buildings has a layer `buildings` after its ground: the
+buildings cut into tiles, every different tile once, with eight frames where
+smoke moves. The JSON lists every building with its choices and where its
+door and windows are (`openings`, in pixels of the map), so that a game can
+put the way in at the door. The things of the detail layer keep clear of
+buildings. In C++, `draw_buildings` draws the buildings of a map over a
+transparent picture, `building_openings` says where a door is, and
+`render_map` draws a whole map (ground, buildings and things) without baking
+it. `tilegen buildings` writes the town in every palette and at three ages,
+its smoke in motion, and every wall and roofing of a house in each shape.
 
 ### Static sets
 
@@ -618,9 +681,11 @@ digit is the number of a ground in that stack, a dot is ground 0. A side view
 can have several layers of one size, drawn in the order given. Other keys:
 `details` (how much of the detail layer: 0 for none, 1 as tuned) and `codes`.
 On the command line `--biome`, `--seed`, `--weather`, `--codes` and
-`--details` go before what the file says. `tilegen bake --scene NAME` bakes a
-sample map (`coast`, `raised`, `village`, `badlands`, `woods`, `maze`, `side`,
-`cave`) and writes it as text too, as a starting point.
+`--details` go before what the file says. A top-down map can also list
+buildings (see Buildings, above). `tilegen bake --scene NAME` bakes a sample
+map (`coast`, `raised`, `village`, `badlands`, `woods`, `maze`, `town`,
+`winter`, `works`, `station`, `side`, `cave`) and writes it as text too, as a
+starting point.
 
 ![A baked map, the sheet of its tiles and the sheet of its things](docs/tiles/baked.png)
 
@@ -665,7 +730,9 @@ the first standing thing whose foot is lower on the screen. Every kind of
 thing has its name (`kind`: `tree`, `bush`, `boulder`, `tuft` and so on), so
 a game can let trees and boulders block the way at their feet. Each tile
 also lists the `grounds` and `codes` at its corners (NW, NE, SW, SE), for a
-game that wants to know what is walked on.
+game that wants to know what is walked on. Every layer says its `kind`:
+`ground`, or `buildings` for the buildings cut into tiles, whose tiles list
+their `cells` alone; the `buildings` of the map follow the layers.
 
 ### Use from C++
 
@@ -736,13 +803,14 @@ Four rules hold for every material:
 
 | automaton | in Wolfram's or the usual notation | what it lays out |
 | --- | --- | --- |
-| majority rules | Vote B5678/S45678, Anneal B4678/S35678 | masses of tone and drifts in every natural ground; stains of weather on built ones; the marks of the trowel on concrete, where rust and grime gather |
+| majority rules | Vote B5678/S45678, Anneal B4678/S35678 | masses of tone and drifts in every natural ground; stains of weather on built ones; the marks of the trowel on concrete, where rust and grime gather; on houses, masses of tone, patches of older shingles, moss, fallen plaster, and snow swept off roofs |
 | activator and inhibitor | Young's automaton (two radii) | the swell of water and its lines of light, ripples in sand, lenses in soil, clumps of turf, dye batches of rugs |
 | growth race | Eden growth from many seeds | cobbles, boulders, plates of cracked earth, the crust of lava |
 | probabilistic, one-dimensional | streaks | the grain of every board, single straws in thatch |
-| elementary, chaotic | rule 30 | thatch: the frayed lower edge of every bundle |
+| elementary, chaotic | rule 30 | thatch: the frayed lower edge of every bundle; the icicles under a snowy eave |
+| elementary, symmetric | rules 90 and 150 from a start that is its own mirror image | which places of a front have windows, which are lit at dusk, which way the braces of a timber frame lean: every front symmetric about its door |
 | elementary and three-colour totalistic | rules 90, 150, 126; codes 420, 1038, 177, 912 | the borders and fields of rugs |
-| cyclic | a cyclic automaton, one frame per state | the glow of lava |
+| cyclic | a cyclic automaton, one frame per state | the glow of lava; the puffs of smoke from a chimney: the waves of a settled automaton, carried up two pixels a frame |
 | Eden growth | from one seed | moss on boulders; which places of a crown carry a leaf cluster (a growth race then shares the clusters out among boughs) |
 | diffusion-limited aggregation | particles that drift down and stick | the limbs of bare trees |
 | Life-like, growing | Coral B3/S45678 | the patches of moss on the floor of a forest |
@@ -776,6 +844,12 @@ that share it.
   where a taller thing would hide it, trees stand thick on the floor of a
   forest and never under a roof, every walk of a hedge maze can be reached
   from its gate, every part of the cave can be reached from the sky.
+* `buildings_draw`, `buildings_bake` and the others check that a house draws
+  inside its rectangle and reach, that its front is solid and a mirror image
+  about its door, that smoke comes round in eight frames, that a baked map
+  with houses is its ground with the houses drawn over it, in every frame,
+  that no thing stands on a house, and that a map with houses reads back
+  from text.
 * `golden_tiles` holds hashes of the inks of every biome, of the sample maps,
   the things and the written files. gcc and clang give the same hashes. The
   look is still worked on, so a round of look work writes this table anew
@@ -797,7 +871,7 @@ Limits:
   of a baked map grows with the map. For a large map, bake with `codes 1`,
   use a static set, or make the tiles at run time with the library.
 * 16-pixel tiles can be made (`Staging::T`), but the materials are tuned for
-  32 pixels.
+  32 pixels, and buildings are drawn for 32-pixel tiles only.
 
 ### Background
 

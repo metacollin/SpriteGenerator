@@ -1,0 +1,119 @@
+// Tile generator: buildings, each designed whole from its footprint.
+//
+// Ground is made of tiles that fit together at their corners. A building is
+// made the other way round: a map says where it stands, as a rectangle of
+// tiles, and the building is designed for that rectangle as a whole, its
+// front laid out about a door in the middle. It is drawn over the ground and
+// cut into tiles with everything else when a map is baked (see sheets.hpp).
+//
+// The scale is that of the tiles. A tile of 32 pixels is about a metre: a
+// person would be a tile wide and one and a half high, a storey is two tiles
+// of front, a door a tile wide and one and a half high. The rectangle holds
+// all that is seen of a building from above and in front, its roof and below
+// that its front; the ground under it is hidden. What it draws may reach up
+// to kBuildingReach pixels beyond its rectangle: its shadow on the ground to
+// the right and below, the step before its door, its chimney and the smoke
+// that rises from it.
+//
+// How a front is laid out: its places for windows are one to a tile, an odd
+// number of them, the door in the middle one. Which of them have windows is
+// a row of an elementary automaton that treats its left and its right
+// neighbour alike (rule 90 or 150), run for a few steps from a start that is
+// its own mirror image: so every front is symmetric about its door, and the
+// fronts of a street differ. The braces of a timber frame are set the same
+// way. Majority rules grow the masses of tone on roofs and walls, and the
+// moss of old ones; the puffs of smoke from a chimney are the waves of a
+// cyclic automaton that has settled, carried up in a loop of kSmokeFrames
+// frames.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "spritegen/image.hpp"
+#include "spritegen/tiles/materials.hpp"
+
+namespace spritegen::tiles {
+
+// The pixels to a tile that buildings are drawn for.
+constexpr int kBuildingTile = 32;
+// How far beyond its rectangle a building may draw.
+constexpr int kBuildingReach = 64;
+// The loop of the smoke.
+constexpr int kSmokeFrames = 8;
+
+struct Building {
+    std::string kind = "house";
+    int x = 0, y = 0;  // its top left tile
+    int w = 0, h = 0;  // its size in tiles
+    // How it looks: each a place in its list of building_choices(), and
+    // each left at -1 made by the building's seed.
+    int storeys = -1;  // 0 one storey, 1 two
+    int wall = -1;     // 0 timber frame and plaster, 1 stone, 2 brick, 3 boards
+    int roof = -1;     // 0 wooden shakes, 1 slate, 2 clay pantiles, 3 thatch
+    int shape = -1;    // 0 the gable along the front, 1 hipped, 2 the gable facing the front
+    int paint = -1;    // of shutters and doors: 0 green, 1 blue, 2 red, 3 ochre
+    int smoke = -1;    // 0 a cold chimney, 1 smoke rises from it
+    // 0: the map's seed and the building's place choose
+    uint64_t seed = 0;
+    bool operator==(const Building& o) const;
+};
+
+// What kinds of building there are, and how large each may be.
+struct BuildingKind {
+    const char* name;
+    int min_w, min_h, max_w, max_h;  // tiles
+    const char* note;
+};
+const std::vector<BuildingKind>& building_kinds();
+const BuildingKind* find_building_kind(std::string_view name);
+
+// The choices a building has, by the names that maps written as text use:
+// "storeys" 1 or 2; "wall" timber, stone, brick, boards; "roof" shakes,
+// slate, pantiles, thatch; "shape" gable, hip, facing; "paint" green, blue,
+// red, ochre; "smoke" no, yes. The value of a choice is its place in the list
+// (storeys: one less than the number).
+struct BuildingChoice {
+    const char* key;
+    std::vector<const char*> values;
+};
+const std::vector<BuildingChoice>& building_choices();
+// The choice of that key on a building, to read or set; null if there is none.
+int* building_choice(Building& b, std::string_view key);
+int building_choice(const Building& b, std::string_view key);
+
+// Says what is wrong with a building on a map of W x H tiles, if anything is.
+bool check_building(const Building& b, int W, int H, std::string& error);
+// The building with every choice made: those left to the seed decided by it,
+// and the seed itself set.
+Building settled(const Building& b, uint64_t map_seed);
+
+// A building alone, on a transparent picture of its rectangle with
+// kBuildingReach pixels around it, in a frame of the smoke's loop; `weather`
+// as for built grounds (0 new, 1 worn, 2 old).
+Image draw_building(const Building& b, const Tint& tint, uint64_t map_seed, int weather = 0, int frame = 0);
+// All buildings of a map of W x H tiles, drawn from north to south (by the
+// foot of their fronts), each over those behind it. Transparent where none
+// stands.
+Image draw_buildings(const std::vector<Building>& list, int W, int H, const Tint& tint, uint64_t map_seed, int weather = 0, int frame = 0);
+// Where a building's door and windows are, in pixels of the map (a game
+// puts the way in at the door): the door first.
+struct BuildingOpening {
+    bool door = false;
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // [x0, x1) x [y0, y1)
+};
+std::vector<BuildingOpening> building_openings(const Building& b, uint64_t map_seed);
+// How many frames the buildings of a map have: kSmokeFrames if smoke rises
+// from any of them, else 1.
+int building_frames(const std::vector<Building>& list, uint64_t map_seed);
+// Where a thing of the detail layer may not stand, as rectangles of the map's
+// pixels: each building's rectangle, with its shadow, step and chimney (the
+// smoke may drift over things).
+struct PixelRect {
+    int x0, y0, x1, y1;  // [x0, x1) x [y0, y1)
+};
+std::vector<PixelRect> building_keep_out(const std::vector<Building>& list);
+
+}  // namespace spritegen::tiles

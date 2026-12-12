@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "spritegen/image.hpp"
+#include "spritegen/tiles/buildings.hpp"
 #include "spritegen/tiles/engine.hpp"
 #include "spritegen/tiles/terrain.hpp"
 
@@ -66,11 +67,15 @@ TileMap woods_map(uint64_t seed, const Staging& g);
 // the map; a hedge is put around it, a way is cut from the gate to a paved
 // court with a pool in the middle, and a path leads to the gate.
 TileMap maze_map(uint64_t seed, const Staging& g);
-// A walled town for town_grounds(): a rampart with a gate in its south side,
-// a moat around it and a road over the moat to the gate. Inside, cobbled
-// streets, a square of mosaic, a court of glazed tiles before the largest
-// house, and houses under roofs of shingles.
+// A town for town_grounds(), at the scale of its buildings: three rows of
+// houses, each with a street of cobbles before it, the fronts of the houses
+// on its north side; a street from north to south across them all; a square
+// of mosaic with a court of glazed tiles in it, on the lowest row; a canal
+// along the east side, which the streets cross. town_buildings() gives the
+// houses (see buildings.hpp): they stand on the grass between the streets,
+// their doors on a street.
 TileMap town_map(uint64_t seed, const Staging& g);
+std::vector<Building> town_buildings(uint64_t seed, const Staging& g);
 // Winter for winter_grounds(): a pond frozen over, with open water in its
 // middle, in a field of snow; a patch where the grass shows through, a path
 // and a little paving.

@@ -49,10 +49,15 @@
 //     4444444
 //     4441144                  0 to 7: the ground of the stack; a dot is 0
 //     4411114
+//     building house 1 0 5 6   a building (see buildings.hpp): its kind, its
+//                              top left tile, its width and height in tiles,
+//                              and any of its choices: `wall stone`, `roof
+//                              thatch`, `storeys 2`, `seed 12` ...
 //
-// A top-down map has one layer. A side view may have several, drawn in the
-// order given (a wall in the background, the terrain, platforms), all of
-// one size. Lines that start with # are comments.
+// A top-down map has one layer, and may have buildings standing on it. A
+// side view may have several layers, drawn in the order given (a wall in the
+// background, the terrain, platforms), all of one size. Lines that start
+// with # are comments.
 #pragma once
 
 #include <cstdint>
@@ -62,6 +67,7 @@
 #include <vector>
 
 #include "spritegen/image.hpp"
+#include "spritegen/tiles/buildings.hpp"
 #include "spritegen/tiles/details.hpp"
 #include "spritegen/tiles/staged.hpp"
 #include "spritegen/tiles/terrain.hpp"
@@ -163,6 +169,7 @@ struct MapSpec {
     double details = 1.0;  // density of the detail layer; 0: none
     int W = 0, H = 0;      // tiles
     std::vector<MapLayer> layers;
+    std::vector<Building> buildings;  // top-down maps: what stands on the ground
 };
 
 // Says what is wrong with a map, if anything is.
@@ -194,7 +201,10 @@ struct BakedTile {
 };
 
 struct BakedLayer {
-    std::string name;                  // the stack's name (with a number, if two layers share a stack)
+    std::string name;                  // the stack's name (with a number, if two layers share a stack), or "buildings"
+    // The layer of buildings: its tiles are cut from the buildings drawn
+    // whole, and have no grounds (their TileId is all zeros).
+    bool buildings = false;
     std::vector<std::string> grounds;  // what the grounds of the stack are called
     int columns = 0;                   // cells in a row of the sheet; cell c lies at column c % columns, row c / columns
     Image sheet;
@@ -224,7 +234,8 @@ struct Baked {
     std::string biome;
     uint64_t seed = 1;
     int weather = 0, codes = 0;
-    std::vector<BakedLayer> layers;  // in drawing order
+    std::vector<BakedLayer> layers;  // in drawing order: the ground, then the buildings, if there are any
+    std::vector<Building> buildings;   // with all their choices made (see settled())
     // The detail layer: drawn after layer `things_after` (-1: there is none),
     // in the order of `placed`.
     int things_after = -1;
@@ -245,6 +256,9 @@ struct Baked {
 
 // The map must be one that check_map() passes.
 Baked bake(const MapSpec& spec);
+// The same map as one picture, drawn whole and not baked: the picture of the
+// baked map, bake(spec).picture(frame), sooner.
+Image render_map(const MapSpec& spec, int frame = 0);
 
 // --------------------------------------------------------------- files ----
 

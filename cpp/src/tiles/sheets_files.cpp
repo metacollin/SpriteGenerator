@@ -209,14 +209,18 @@ std::string baked_json(const Baked& b, const std::string& base) {
         const BakedLayer& layer = b.layers[l];
         s += "    {\n";
         s += "      \"name\": " + quoted(layer.name) + ",\n";
+        s += std::string("      \"kind\": ") + (layer.buildings ? "\"buildings\"" : "\"ground\"") + ",\n";
         s += "      \"image\": " + quoted(layer_image(base, layer)) + ",\n";
         s += "      \"columns\": " + num(layer.columns) + ",\n";
         s += "      \"grounds\": " + names(layer.grounds) + ",\n";
         s += "      \"tiles\": [\n";
         for (std::size_t k = 0; k < layer.tiles.size(); ++k) {
             const BakedTile& t = layer.tiles[k];
-            s += "        {\"grounds\": " + numbers(t.id.ground) + ", \"codes\": " + numbers(t.id.code) + ", \"variant\": " + num(t.id.variant) + ", \"cells\": " +
-                 numbers(t.cells) + "}" + (k + 1 < layer.tiles.size() ? ",\n" : "\n");
+            if (layer.buildings)
+                s += "        {\"cells\": " + numbers(t.cells) + "}" + (k + 1 < layer.tiles.size() ? ",\n" : "\n");
+            else
+                s += "        {\"grounds\": " + numbers(t.id.ground) + ", \"codes\": " + numbers(t.id.code) + ", \"variant\": " + num(t.id.variant) + ", \"cells\": " +
+                     numbers(t.cells) + "}" + (k + 1 < layer.tiles.size() ? ",\n" : "\n");
         }
         s += "      ],\n";
         s += "      \"map\": [\n";
@@ -230,6 +234,23 @@ std::string baked_json(const Baked& b, const std::string& base) {
         }
         s += "      ]\n";
         s += std::string("    }") + (l + 1 < b.layers.size() ? ",\n" : "\n");
+    }
+    s += "  ],\n";
+    // The buildings, with every choice made, and where their doors and windows are (in pixels of the map).
+    s += "  \"buildings\": [\n";
+    for (std::size_t k = 0; k < b.buildings.size(); ++k) {
+        const Building& bd = b.buildings[k];
+        s += "    {\"kind\": " + quoted(bd.kind) + ", \"x\": " + num(bd.x) + ", \"y\": " + num(bd.y) + ", \"w\": " + num(bd.w) + ", \"h\": " + num(bd.h);
+        for (const BuildingChoice& c : building_choices()) {
+            const int v = building_choice(bd, c.key);
+            if (v >= 0 && v < static_cast<int>(c.values.size())) s += ", " + quoted(c.key) + ": " + quoted(c.values[static_cast<std::size_t>(v)]);
+        }
+        s += ", \"seed\": " + std::to_string(bd.seed) + ", \"openings\": [";
+        const std::vector<BuildingOpening> open = building_openings(bd, b.seed);
+        for (std::size_t o = 0; o < open.size(); ++o)
+            s += std::string(o ? ", " : "") + "{\"door\": " + (open[o].door ? "true" : "false") + ", \"box\": [" + num(open[o].x0) + ", " + num(open[o].y0) + ", " +
+                 num(open[o].x1) + ", " + num(open[o].y1) + "]}";
+        s += "]}" + std::string(k + 1 < b.buildings.size() ? ",\n" : "\n");
     }
     s += "  ],\n";
     if (b.things_after < 0) {

@@ -77,6 +77,10 @@ void spec_rows(Rows& out, const std::string& name, const MapSpec& spec, std::ini
         for (const Placed& p : set.scatter(tiler.grounds(m), stack, spec.seed)) h = add(add(add(h, p.detail), p.x), p.y);
         out.push_back({"scatter/" + name + tail, h});
     }
+    if (!spec.buildings.empty())
+        for (const int f : frames)
+            out.push_back({"buildings/" + name + tail + "/f" + std::to_string(f),
+                           add(kStart, draw_buildings(spec.buildings, spec.W, spec.H, tint, spec.seed, spec.weather, f))});
 }
 
 // A sample map, whole.
@@ -174,6 +178,26 @@ Rows compute_rows() {
     patch_rows(out, "side", "swamp", 1, 6);
     patch_rows(out, "wall", "twilight", 2, 7);
     patch_rows(out, "platform", "twilight", 2, 7);
+    // ---- houses: every shape of roof, each wall and roofing once, new, old, in frost and at dusk
+    {
+        const struct {
+            int wall, roof, shape, storeys, weather;
+            const char* biome;
+        } kHouses[] = {{0, 0, 0, 0, 0, "temperate"}, {1, 1, 1, 1, 2, "temperate"}, {2, 2, 2, 0, 1, "autumn"}, {3, 3, 0, 1, 1, "frost"},
+                       {0, 2, 2, 1, 1, "twilight"}, {1, 3, 1, 0, 2, "swamp"},     {2, 1, 0, 1, 0, "pine coast"}, {3, 0, 2, 0, 2, "frost"}};
+        for (const auto& k : kHouses) {
+            Building b;
+            b.x = 1, b.y = 1, b.w = 5 + k.storeys, b.h = 6;
+            b.wall = k.wall, b.roof = k.roof, b.shape = k.shape, b.storeys = k.storeys, b.smoke = 1;
+            const std::string name = "houses/" + std::to_string(k.wall) + std::to_string(k.roof) + std::to_string(k.shape) + std::to_string(k.storeys) + "/" + k.biome +
+                                     "/w" + std::to_string(k.weather);
+            out.push_back({name + "/f0", add(kStart, draw_building(b, Tint{find_biome(k.biome), 3}, 3, k.weather, 0))});
+            out.push_back({name + "/f5", add(kStart, draw_building(b, Tint{find_biome(k.biome), 3}, 3, k.weather, 5))});
+            uint64_t h = kStart;
+            for (const BuildingOpening& o : building_openings(b, 3)) h = add(add(add(add(add(h, o.door), o.x0), o.y0), o.x1), o.y1);
+            out.push_back({name + "/openings", h});
+        }
+    }
     // ---- the things of every biome
     for (const View view : {View::top, View::side})
         for (std::size_t b = 0; b < biomes().size(); ++b) {

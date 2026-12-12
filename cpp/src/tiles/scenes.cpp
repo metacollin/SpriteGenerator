@@ -412,45 +412,73 @@ TileMap maze_map(uint64_t seed, const Staging& g) {
     return m;
 }
 
-TileMap town_map(uint64_t seed, const Staging& g) {
-    enum : uint8_t { kWater, kDirt, kGrass, kCobble, kMosaic, kGlazed, kRampart, kRoof };
-    TileMap m(20, 15, g, seed);
-    FeatureRng r(seed, salt("town_map"));
+namespace {
+
+// The town: its ground and its houses, laid out together.
+struct TownPlan {
+    TileMap ground;
+    std::vector<Building> houses;
+};
+
+TownPlan town_plan(uint64_t seed, const Staging& g) {
+    enum : uint8_t { kWater, kDirt, kGrass, kCobble, kMosaic, kGlazed };
+    TownPlan t{TileMap(32, 25, g, seed), {}};
+    TileMap& m = t.ground;
+    FeatureRng r(seed, salt("town_plan"));
     const auto box = [&](int x0, int y0, int x1, int y1, uint8_t v) {
         for (int j = std::max(0, y0); j <= std::min(m.H, y1); ++j)
             for (int i = std::max(0, x0); i <= std::min(m.W, x1); ++i) m.at(i, j) = v;
     };
-    const auto ring = [&](int x0, int y0, int x1, int y1, uint8_t v) {
-        box(x0, y0, x1, y0, v);
-        box(x0, y1, x1, y1, v);
-        box(x0, y0, x0, y1, v);
-        box(x1, y0, x1, y1, v);
-    };
-    // Outside: grass, the moat, and the rampart with its gate. Inside: cobbles.
+    // Grass, and a canal along the east side.
     box(0, 0, m.W, m.H, kGrass);
-    ring(1, 1, 19, 14, kWater);
-    ring(3, 3, 17, 12, kRampart);
-    box(4, 4, 16, 11, kCobble);
-    const int gate = 9 + r.below(3);
-    box(gate, 12, gate, 12, kCobble);
-    // the road: out through the gate, over the moat and away, bending a little
-    const int bend = r.chance(0.5) ? 1 : -1;
-    box(gate, 13, gate, 14, kDirt);
-    box(gate + bend, 15, gate + bend, 15, kDirt);
-    box(std::min(gate, gate + bend), 14, std::max(gate, gate + bend), 14, kDirt);
-    // The square, of mosaic, on the street from the gate; houses round it, one
-    // street in from the rampart; the largest has a court of glazed tiles.
-    const int sq = gate - 1;
-    box(sq, 7, sq + 2, 9, kMosaic);
-    const int aw = 2 + r.below(2), cw = 1 + r.below(2);
-    box(5, 5, 5 + aw, 6, kRoof);                // a house in the north-west
-    box(5, 8, 5 + cw, 10, kRoof);               // ... in the south-west
-    box(gate + 3, 5, 15, 6 + r.below(2), kRoof);  // the largest, in the north-east,
-    box(gate + 4, 9, 15, 10, kGlazed);          // and its court
-    box(sq, 5, sq + 1 + r.below(2), 5, kRoof);  // a narrow one behind the square
+    box(29, 0, m.W, m.H, kWater);
+    // Three rows of houses, each with a street of cobbles before it: the
+    // houses' fronts stand on its north side. The middle street is the main
+    // one, a tile wider. All three cross the canal, and a street from north
+    // to south crosses them all.
+    const int feet[3] = {7, 16, 24};
+    box(0, feet[0], m.W, feet[0] + 1, kCobble);
+    box(0, feet[1], m.W, feet[1] + 2, kCobble);
+    box(0, feet[2], m.W, feet[2] + 1, kCobble);
+    box(15, 0, 16, m.H, kCobble);
+    // A square of mosaic on the lowest row, where the street from the north
+    // comes down to it, and in it a court of glazed tiles.
+    box(11, feet[2] - 5, 20, feet[2], kMosaic);
+    box(13, feet[2] - 4, 18, feet[2] - 2, kGlazed);
+    // The houses: along each row from west to east, of four to six tiles,
+    // with gardens of up to two tiles between them; none on the streets, the
+    // square or the canal.
+    for (int row = 0; row < 3; ++row) {
+        const int foot = feet[row];
+        const int spans[2][2] = {{1, 14}, {17, 28}};
+        for (const auto& span : spans) {
+            const int from = span[0], to = row == 2 ? (span[0] == 1 ? 10 : 28) : span[1];
+            const int start = row == 2 && span[0] == 17 ? 21 : from;
+            int x = start + r.below(2);
+            while (x + 4 <= to) {
+                const int w = std::min(4 + r.below(3), to - x);
+                const int h = row == 2 ? 5 : 5 + r.below(2);
+                Building b;
+                b.x = x;
+                b.y = foot - h;
+                b.w = w;
+                b.h = h;
+                t.houses.push_back(b);
+                const int garden = r.below(2);
+                const int wider = r.chance(0.25) ? 1 : 0;
+                x += w + garden + wider;
+            }
+        }
+    }
     fit_codes(m, town_grounds(), g);
-    return m;
+    return t;
 }
+
+}  // namespace
+
+TileMap town_map(uint64_t seed, const Staging& g) { return town_plan(seed, g).ground; }
+
+std::vector<Building> town_buildings(uint64_t seed, const Staging& g) { return town_plan(seed, g).houses; }
 
 TileMap winter_map(uint64_t seed, const Staging& g) {
     enum : uint8_t { kWater, kIce, kDirt, kGrass, kSnow, kCobble };

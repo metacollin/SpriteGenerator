@@ -105,19 +105,22 @@ void usage(FILE* f) {
                  "  palettes the same scenes in every palette (biome): the two worlds, and the palettes\n"
                  "           painted over them\n"
                  "  woods    things with height: woods, a hedge maze and a cave with dripstone, in every palette\n"
-                 "  built    more built grounds, and winter: a walled town and a frozen pond, in every palette;\n"
-                 "           the town as it ages; the designs of the floors and roofs; swatches\n"
+                 "  built    more built grounds, and winter: a frozen pond in every palette; the designs of\n"
+                 "           the floors and roofs; swatches\n"
                  "  machine  surfaces of the machine age: works and a station, in every palette and at three ages;\n"
                  "           the station in motion; designs; swatches\n"
+                 "  buildings buildings designed whole from their footprints: the town in every palette and at\n"
+                 "           three ages, its smoke in motion; every wall, roof and shape of a house\n"
                  "  hero     the hero materials in full colour (32 px)\n"
                  "  lab      the automata lab: every candidate rule on labelled sheets\n"
                  "  legacy   the first look prototype (16 px): scenes, swatches, corner sets\n"
                  "options:\n"
                  "  --out DIR      where the files go (the directory must be there; tiles_out if left out)\n"
                  "  --seed N       another seed, other tiles (1 if left out)\n"
-                 "  --codes N      top, side, more, dress, palettes, woods, built, machine: values a corner code can take (1 to 16; 1\n"
-                 "                 gives classic sets)\n"
-                 "  --biome NAME   the palette (a name in quotes if it has a space); palettes, woods, built, machine: that one alone\n");
+                 "  --codes N      top, side, more, dress, palettes, woods, built, machine, buildings: values a corner code can take (1\n"
+                 "                 to 16; 1 gives classic sets)\n"
+                 "  --biome NAME   the palette (a name in quotes if it has a space); palettes, woods, built, machine, buildings: that\n"
+                 "                 one alone\n");
 }
 
 }  // namespace
@@ -1361,14 +1364,14 @@ void run_built(const Options& o) {
         TileMap (*map)(uint64_t, const Staging&);
         std::vector<Ground> (*stack)();
     };
-    const Sample samples[] = {{"town", town_map, town_grounds}, {"winter", winter_map, winter_grounds}};
-    std::vector<SheetItem> sheets[2];
+    const Sample samples[] = {{"winter", winter_map, winter_grounds}};
+    std::vector<SheetItem> sheets[1];
     for (std::size_t b = 0; b < all.size(); ++b) {
         if (!o.biome.empty() && o.biome != all[b].name) continue;
         const Tint tint{static_cast<int>(b), seed};
         std::string file = all[b].name;
         std::replace(file.begin(), file.end(), ' ', '_');
-        for (int n = 0; n < 2; ++n) {
+        for (int n = 0; n < 1; ++n) {
             Image ground;
             const Image scene = dressed(weathered(samples[n].stack(), 1), samples[n].map(seed, rich), tint, samples[n].name, all[b].name, &ground);
             save(o.out + "/" + samples[n].name + "_" + file + ".png", scene);
@@ -1377,26 +1380,12 @@ void run_built(const Options& o) {
         }
     }
     if (!o.biome.empty()) return;
-    static const char* const kTitle[2] = {"A walled town in every palette: a rampart with battlements, roofs of shingles, a square of mosaic, a court of glazed tiles",
-                                          "Winter in every palette: a pond frozen over, snow, pines and rocks under snow"};
-    for (int n = 0; n < 2; ++n) {
+    static const char* const kTitle[1] = {"Winter in every palette: a pond frozen over, snow, pines and rocks under snow"};
+    for (int n = 0; n < 1; ++n) {
         SheetOptions so;
         so.columns = 3;
         so.zoom = 1;
         save(o.out + "/" + samples[n].name + "_palettes.png", make_sheet(kTitle[n], sheets[n], so));
-    }
-    // The town as it ages: as built, worn, old.
-    {
-        std::vector<SheetItem> ages;
-        static const char* const kAge[3] = {"as built", "worn", "old"};
-        for (int level = 0; level <= 2; ++level) {
-            const Image scene = dressed(weathered(town_grounds(), level), town_map(seed, rich), Tint{0, seed}, "town", kAge[level], nullptr);
-            ages.push_back({scene, {std::string("weather ") + std::to_string(level) + ": " + kAge[level]}, 0});
-        }
-        SheetOptions so;
-        so.columns = 3;
-        so.zoom = 1;
-        save(o.out + "/town_weather.png", make_sheet("The town as built, worn and old: missing shingles and stones, stains, moss", ages, so));
     }
     // Every design of the floors and the roofs, as laid and as old: a floor
     // in a street of cobbles, a house in the grass.
@@ -1561,6 +1550,119 @@ void run_machine(const Options& o) {
     save(o.out + "/machine_swatches.png", make_sheet("The surfaces of the machine age over 8 x 8 tiles: classic and rich", swatches, so));
 }
 
+// Buildings designed whole from their footprints, at the scale of the tiles:
+// the town in every palette and at three ages, its smoke in motion; every
+// wall and roofing of a house in each of the three shapes of roof; one house
+// in the weathers and the lights of the palettes.
+void run_buildings(const Options& o) {
+    const uint64_t seed = o.seed;
+    const std::vector<Biome>& all = biomes();
+    MapSpec town;
+    sample_map("town", seed, town);
+    if (o.codes > 0) town.codes = o.codes;
+    const auto file_of = [](std::string name) {
+        std::replace(name.begin(), name.end(), ' ', '_');
+        return name;
+    };
+    std::vector<SheetItem> palettes;
+    for (const Biome& b : all) {
+        if (!o.biome.empty() && o.biome != b.name) continue;
+        town.biome = b.name;
+        town.weather = 1;
+        const Image img = render_map(town, 0);
+        std::printf("town in %s: %zu houses, %d colours\n", b.name, town.buildings.size(), count_colors(img));
+        save(o.out + "/town_" + file_of(b.name) + ".png", img);
+        palettes.push_back({img, {b.name, b.note}, 0});
+    }
+    if (!o.biome.empty()) return;
+    SheetOptions so;
+    so.columns = 3;
+    so.zoom = 1;
+    save(o.out + "/town_palettes.png", make_sheet("A town in every palette: houses designed whole from their footprints, streets of cobbles, a square, a canal",
+                                                  palettes, so));
+    // at three ages
+    {
+        std::vector<SheetItem> ages;
+        static const char* const kAge[3] = {"new", "worn", "old"};
+        town.biome = "temperate";
+        for (int level = 0; level <= 2; ++level) {
+            town.weather = level;
+            ages.push_back({render_map(town, 0), {std::string("weather ") + std::to_string(level) + ": " + kAge[level]}, 0});
+        }
+        save(o.out + "/town_weather.png", make_sheet("The town new, worn and old: moss where the damp stays, gaps in the shingles, plaster fallen from the wattle",
+                                                     ages, so));
+    }
+    // the smoke in motion, in a corner of the town
+    {
+        town.weather = 1;
+        std::vector<Image> frames;
+        for (int f = 0; f < kSmokeFrames; ++f) {
+            const Image img = render_map(town, f);
+            Image crop;
+            crop.resize(std::min(640, img.width), std::min(448, img.height));
+            for (int y = 0; y < crop.height; ++y)
+                for (int x = 0; x < crop.width; ++x) crop.set(x, y, img.get(x, y));
+            frames.push_back(crop);
+        }
+        save_animation(o.out + "/town_motion", frames, kFrameMs / 10);
+    }
+    // every wall and roofing in each shape of roof: a house on a patch of grass by a street
+    const auto alone = [&](const Building& house, const std::string& biome, int weather) {
+        MapSpec spec;
+        spec.W = house.w + 2;
+        spec.H = house.h + 3;
+        spec.seed = seed;
+        spec.biome = biome;
+        spec.weather = weather;
+        spec.details = 0;
+        spec.layers = {{"town", std::vector<uint8_t>(static_cast<std::size_t>((spec.W + 1) * (spec.H + 1)), 2)}};
+        for (int j = house.y + house.h; j <= spec.H; ++j)
+            for (int i = 0; i <= spec.W; ++i) spec.layers[0].ground[static_cast<std::size_t>(j * (spec.W + 1) + i)] = 3;
+        spec.buildings = {house};
+        return render_map(spec, 0);
+    };
+    const std::vector<BuildingChoice>& choices = building_choices();
+    const auto value = [&](const char* key, int v) {
+        for (const BuildingChoice& c : choices)
+            if (std::string_view(c.key) == key) return std::string(c.values[static_cast<std::size_t>(v)]);
+        return std::string("?");
+    };
+    for (int shape = 0; shape < 3; ++shape) {
+        std::vector<SheetItem> designs;
+        for (int roof = 0; roof < 4; ++roof)
+            for (int wall = 0; wall < 4; ++wall) {
+                Building house;
+                house.x = 1, house.y = 1, house.w = 5, house.h = 6;
+                house.wall = wall, house.roof = roof, house.shape = shape;
+                house.storeys = (wall + roof) % 2;
+                house.seed = seed * 131 + static_cast<uint64_t>(roof * 4 + wall) + 1;
+                designs.push_back({alone(house, "temperate", 0), {value("wall", wall) + ", " + value("roof", roof), house.storeys ? "two storeys" : "one storey"}, 0});
+            }
+        SheetOptions ds;
+        ds.columns = 4;
+        ds.zoom = 1;
+        save(o.out + "/houses_" + value("shape", shape) + ".png",
+             make_sheet("Houses with the roof's " + std::string(shape == 0 ? "gable along the front" : shape == 1 ? "four sides hipped" : "gable facing the front") +
+                            ": every wall and roofing",
+                        designs, ds));
+    }
+    // one house as new, worn and old, and in the lights of the palettes
+    {
+        std::vector<SheetItem> moods;
+        Building house;
+        house.x = 1, house.y = 1, house.w = 6, house.h = 6;
+        house.wall = 0, house.roof = 0, house.shape = 0, house.storeys = 1, house.smoke = 1;
+        house.seed = seed * 7 + 3;
+        static const char* const kAge[3] = {"new", "worn", "old"};
+        for (int level = 0; level <= 2; ++level) moods.push_back({alone(house, "temperate", level), {kAge[level]}, 0});
+        for (const char* biome : {"autumn", "frost", "twilight"}) moods.push_back({alone(house, biome, 1), {biome}, 0});
+        SheetOptions ms;
+        ms.columns = 3;
+        ms.zoom = 2;
+        save(o.out + "/house_moods.png", make_sheet("A house new, worn and old; in autumn, in frost (snow on the roof), at dusk (lit windows)", moods, ms));
+    }
+}
+
 // The first look prototype, kept as the baseline that later rounds are compared with.
 void run_legacy(const Options& o) {
     static const int kShow[] = {kGrass, kDirt, kSand, kWater, kCobble, kPlanks, kSoil, kDeep, kRock, kBrick, kWood, kBgWall};
@@ -1667,6 +1769,7 @@ int main(int argc, char** argv) {
     else if (o.command == "woods") run_woods(o);
     else if (o.command == "built") run_built(o);
     else if (o.command == "machine") run_machine(o);
+    else if (o.command == "buildings") run_buildings(o);
     else if (o.command == "set") run_set(o);
     else if (o.command == "bake") run_bake(o);
     else if (o.command == "gallery") run_gallery(o);

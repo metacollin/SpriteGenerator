@@ -2,6 +2,7 @@
 #pragma once
 
 #include "spritegen/tiles/automata.hpp"
+#include "spritegen/tiles/buildings.hpp"
 #include "spritegen/tiles/core.hpp"
 #include "spritegen/tiles/details.hpp"
 #include "spritegen/tiles/draw.hpp"

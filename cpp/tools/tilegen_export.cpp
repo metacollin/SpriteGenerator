@@ -443,7 +443,8 @@ void run_gallery(const Options& o) {
         report("cave.png", sky_under(cave, cave.picture(0)), "a cave in side view, over its sky");
     }
     // Built grounds, and winter: a walled town, a frozen pond.
-    report("town.png", bake(sample("town", seed, "temperate")).picture(0), "a walled town: a rampart, roofs of shingles, a square of mosaic, glazed tiles");
+    report("town.png", render_map(sample("town", seed, "temperate")), "a town at the scale of its houses: houses designed whole from their footprints, cobbled streets, a square, a canal");
+    report("town_dusk.png", render_map(sample("town", seed, "twilight")), "the town at dusk: lit windows");
     report("winter.png", bake(sample("winter", seed, "pine coast")).picture(0), "winter on the pine coast: a frozen pond, snow, pines under snow");
     // The machine age: works, and a station in motion.
     report("works.png", bake(sample("works", seed, "temperate")).picture(0), "works: concrete, a canal, sheds under sheet metal, a hall under copper");

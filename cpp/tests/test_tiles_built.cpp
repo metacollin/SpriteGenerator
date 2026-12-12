@@ -64,34 +64,6 @@ int ground_named(const std::vector<Ground>& stack, std::string_view name) {
     return -1;
 }
 
-// The corners that can be walked to from the edge of the map, from a corner to the next one beside, above or below
-// it, over none of the grounds in `walls`.
-std::vector<uint8_t> from_the_edge(const TileMap& m, const std::vector<int>& walls) {
-    const int W = m.W + 1, H = m.H + 1;
-    const auto blocked = [&](int c) { return std::find(walls.begin(), walls.end(), m.ground[static_cast<std::size_t>(c)]) != walls.end(); };
-    std::vector<uint8_t> seen(static_cast<std::size_t>(W) * H, 0);
-    std::vector<int> open;
-    for (int j = 0; j < H; ++j)
-        for (int i = 0; i < W; ++i) {
-            const int c = j * W + i;
-            if ((i == 0 || j == 0 || i == W - 1 || j == H - 1) && !blocked(c)) seen[static_cast<std::size_t>(c)] = 1, open.push_back(c);
-        }
-    while (!open.empty()) {
-        const int c = open.back();
-        open.pop_back();
-        const int i = c % W, j = c / W;
-        const int next[4][2] = {{i + 1, j}, {i - 1, j}, {i, j + 1}, {i, j - 1}};
-        for (const auto& n : next) {
-            if (n[0] < 0 || n[1] < 0 || n[0] >= W || n[1] >= H) continue;
-            const int d = n[1] * W + n[0];
-            if (seen[static_cast<std::size_t>(d)] || blocked(d)) continue;
-            seen[static_cast<std::size_t>(d)] = 1;
-            open.push_back(d);
-        }
-    }
-    return seen;
-}
-
 // every colour of the given ramps of a material
 std::set<uint32_t> colours_of(const Inks& inks, std::initializer_list<int> ramps) {
     std::set<uint32_t> out;
@@ -399,54 +371,61 @@ TEST_SUITE(built_terrain) {
         }
     }
 
-    // ---- The town: a rampart with one gate, a moat with one way over it, the houses and floors inside.
+    // ---- The town: streets of cobbles with rows of houses on them, a square of mosaic with a court of glazed tiles,
+    // a canal. The houses stand on grass, clear of each other, their doors on a street, and the streets join up.
     const Staging g;
     std::set<uint64_t> towns;
     for (const uint64_t seed : {1ULL, 2ULL, 3ULL, 4ULL}) {
-        TileMap m = town_map(seed, g);
-        towns.insert(sgtest::fnv64(m.ground.data(), m.ground.size()));
+        const TileMap m = town_map(seed, g);
+        const std::vector<Building> houses = town_buildings(seed, g);
+        std::vector<int> layout(m.ground.begin(), m.ground.end());
+        for (const Building& b : houses) layout.insert(layout.end(), {b.x, b.y, b.w, b.h});
+        towns.insert(sgtest::fnv64(layout.data(), layout.size() * sizeof(int)));
         const int W = m.W + 1, H = m.H + 1;
         int count[8] = {0, 0, 0, 0, 0, 0, 0, 0};
         for (const uint8_t v : m.ground) ++count[v & 7];
-        CHECK(count[0] > 0 && count[4] >= 4 && count[5] >= 4 && count[7] >= 8 && count[6] > 0, "town seed %d: %d water, %d mosaic, %d glazed, %d roof, %d rampart corners",
-              static_cast<int>(seed), count[0], count[4], count[5], count[7], count[6]);
-        // a gate: a corner in the rampart that has rampart on both sides of it, or above and below it
-        int gates = 0, gate = -1;
-        for (int j = 1; j + 1 < H; ++j)
-            for (int i = 1; i + 1 < W; ++i) {
-                if (m.at(i, j) == 6) continue;
-                if ((m.at(i - 1, j) == 6 && m.at(i + 1, j) == 6) || (m.at(i, j - 1) == 6 && m.at(i, j + 1) == 6)) ++gates, gate = j * W + i;
-            }
-        CHECK(gates == 1, "town seed %d: %d gates in the rampart", static_cast<int>(seed), gates);
-        // everything inside can be reached from the edge of the map, through the gate and over the moat by the road;
-        // shut the gate, or keep off the road, and none of it can
-        const auto inside = [&](const std::vector<uint8_t>& reached) {
-            int n = 0;
-            for (int c = 0; c < W * H; ++c) {
-                const uint8_t v = m.ground[static_cast<std::size_t>(c)];
-                n += reached[static_cast<std::size_t>(c)] && (v == 3 || v == 4 || v == 5 || v == 7);
-            }
-            return n;
-        };
-        const int all_inside = count[3] + count[4] + count[5] + count[7];
-        CHECK(inside(from_the_edge(m, {0, 6})) == all_inside, "town seed %d: not all of the town can be walked to from outside", static_cast<int>(seed));
-        // the moat is crossed by the road alone: keep off the road, and one does not come near the rampart
-        const std::vector<uint8_t> off_road = from_the_edge(m, {0, 1, 6});
-        int near_wall = 0;
-        for (int j = 0; j < H; ++j)
-            for (int i = 0; i < W; ++i) {
-                if (!off_road[static_cast<std::size_t>(j * W + i)]) continue;
-                const int next[4][2] = {{i + 1, j}, {i - 1, j}, {i, j + 1}, {i, j - 1}};
-                bool wall = false;
-                for (const auto& d : next) wall = wall || (d[0] >= 0 && d[1] >= 0 && d[0] < W && d[1] < H && m.ground[static_cast<std::size_t>(d[1] * W + d[0])] == 6);
-                near_wall += wall;
-            }
-        CHECK(near_wall == 0, "town seed %d: off the road, %d corners beside the rampart can be walked to from outside", static_cast<int>(seed), near_wall);
-        if (gate >= 0) {
-            TileMap shut = m;
-            shut.ground[static_cast<std::size_t>(gate)] = 6;
-            CHECK(inside(from_the_edge(shut, {6})) == 0, "town seed %d: with the gate shut the town can still be walked to", static_cast<int>(seed));
+        CHECK(count[0] > 0 && count[3] > 0 && count[4] >= 4 && count[5] >= 4 && count[6] == 0 && count[7] == 0,
+              "town seed %d: %d water, %d cobble, %d mosaic, %d glazed, %d rampart, %d roof corners", static_cast<int>(seed), count[0], count[3], count[4], count[5], count[6],
+              count[7]);
+        CHECK(houses.size() >= 8, "town seed %d: %zu houses", static_cast<int>(seed), houses.size());
+        MapSpec spec;
+        spec.W = m.W;
+        spec.H = m.H;
+        spec.layers = {{"town", m.ground}};
+        spec.buildings = houses;
+        std::string why;
+        CHECK(check_map(spec, why), "town seed %d: %s", static_cast<int>(seed), why.c_str());
+        int off_grass = 0, off_street = 0;
+        std::vector<int> doors;
+        for (const Building& b : houses) {
+            for (int j = b.y + 1; j < b.y + b.h; ++j)
+                for (int i = b.x + 1; i < b.x + b.w; ++i) off_grass += m.get(i, j) != 2;
+            const BuildingOpening door = building_openings(b, seed)[0];
+            const int ci = ((door.x0 + door.x1) / 2 + 16) / 32, cj = b.y + b.h;
+            off_street += m.get(ci, cj) != 3;
+            doors.push_back(cj * W + ci);
         }
+        CHECK(off_grass == 0 && off_street == 0, "town seed %d: %d corners under houses are not grass, %d doors do not open on a street", static_cast<int>(seed), off_grass,
+              off_street);
+        // over cobbles, mosaic and glazed tiles, every door can be reached from the first
+        std::vector<uint8_t> reached(static_cast<std::size_t>(W * H), 0);
+        std::vector<int> todo;
+        if (!doors.empty()) todo.push_back(doors[0]), reached[static_cast<std::size_t>(doors[0])] = 1;
+        while (!todo.empty()) {
+            const int c = todo.back();
+            todo.pop_back();
+            const int i = c % W, j = c / W;
+            const int next[4][2] = {{i + 1, j}, {i - 1, j}, {i, j + 1}, {i, j - 1}};
+            for (const auto& d : next) {
+                if (d[0] < 0 || d[1] < 0 || d[0] >= W || d[1] >= H) continue;
+                const uint8_t v = m.get(d[0], d[1]);
+                const int k = d[1] * W + d[0];
+                if ((v == 3 || v == 4 || v == 5) && !reached[static_cast<std::size_t>(k)]) reached[static_cast<std::size_t>(k)] = 1, todo.push_back(k);
+            }
+        }
+        int cut_off = 0;
+        for (const int d : doors) cut_off += !reached[static_cast<std::size_t>(d)];
+        CHECK(cut_off == 0, "town seed %d: %d doors cannot be reached along the streets", static_cast<int>(seed), cut_off);
     }
     CHECK(towns.size() == 4, "four seeds give %zu towns", towns.size());
 

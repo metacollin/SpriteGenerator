@@ -765,8 +765,9 @@ TEST_SUITE(sheets_bake) {
             std::size_t at = 0;
             for (const BakedLayer& layer : b.layers) {
                 while (at < lines.size() && !has(lines[at], "\"name\": \"" + layer.name + "\"")) ++at;
-                CHECK(at + 4 < lines.size() && has(lines[at + 1], "\"image\": \"map_" + layer.name + ".png\"") && has(lines[at + 2], "\"columns\": " + std::to_string(layer.columns)),
-                      "%s: the JSON does not name layer %s, its sheet and its columns", c.name, layer.name.c_str());
+                CHECK(at + 5 < lines.size() && has(lines[at + 1], "\"kind\": \"ground\"") && has(lines[at + 2], "\"image\": \"map_" + layer.name + ".png\"") &&
+                          has(lines[at + 3], "\"columns\": " + std::to_string(layer.columns)),
+                      "%s: the JSON does not name layer %s, its kind, its sheet and its columns", c.name, layer.name.c_str());
                 while (at < lines.size() && !has(lines[at], "\"tiles\": [")) ++at;
                 int wrong = 0;
                 std::size_t k = 0;

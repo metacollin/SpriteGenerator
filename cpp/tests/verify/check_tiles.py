@@ -138,6 +138,10 @@ class Picture:
                     d[q + ch] = (s[p + ch] * sa * 255 + d[q + ch] * rest + total // 2) // total
                 d[q + 3] = (total + 127) // 255
 
+    def crop(self, x, y, w, h):
+        """The bytes of a rectangle, row by row."""
+        return b"".join(bytes(self.px[4 * ((y + v) * self.w + x):4 * ((y + v) * self.w + x + w)]) for v in range(h))
+
     def blank(self, x, y, w, h):
         """True if every pixel of the rectangle is fully transparent."""
         for v in range(y, y + h):
@@ -243,8 +247,13 @@ def check_map(ck, folder, name, meta):
         ck.expect(all(tile["cells"][0] == k for k, tile in enumerate(layer["tiles"])), f"{where}, layer {layer['name']}: frame 0 of tile k is not cell k")
         ck.expect(len(layer["map"]) == W * H, f"{where}, layer {layer['name']}: the table has {len(layer['map'])} places for {W} x {H} tiles")
         ck.expect(sorted(set(layer["map"]) - {empty}) == list(range(len(layer["tiles"]))), f"{where}, layer {layer['name']}: not every tile is used, or a place names none")
-        ids = {(tuple(tile["grounds"]), tuple(tile["codes"]), tile["variant"]) for tile in layer["tiles"]}
-        ck.expect(len(ids) == len(layer["tiles"]), f"{where}, layer {layer['name']}: {len(layer['tiles']) - len(ids)} tiles are listed twice")
+        if layer.get("kind", "ground") == "buildings":
+            # cut from the buildings drawn whole: no two tiles look alike in every frame
+            looks = {tuple(sheet.crop((c % columns) * T, (c // columns) * T, T, T) for c in tile["cells"]) for tile in layer["tiles"]}
+            ck.expect(len(looks) == len(layer["tiles"]), f"{where}, layer {layer['name']}: {len(layer['tiles']) - len(looks)} tiles look like others")
+        else:
+            ids = {(tuple(tile["grounds"]), tuple(tile["codes"]), tile["variant"]) for tile in layer["tiles"]}
+            ck.expect(len(ids) == len(layer["tiles"]), f"{where}, layer {layer['name']}: {len(layer['tiles']) - len(ids)} tiles are listed twice")
         blank = [sheet.blank((c % columns) * T, (c // columns) * T, T, T) for c in range(columns * (sheet.h // T))]
         nothing = sum(all(blank[c] for c in tile["cells"] if c < len(blank)) for tile in layer["tiles"])
         ck.expect(nothing == 0, f"{where}, layer {layer['name']}: {nothing} tiles on the sheet show nothing")

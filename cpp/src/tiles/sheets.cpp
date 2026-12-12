@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
 
 #include "spritegen/tiles/scenes.hpp"
 
@@ -250,6 +251,18 @@ bool check_map(const MapSpec& spec, std::string& error) {
         for (const uint8_t t : layer.ground)
             if (t >= n) return fail("layer '" + layer.stack + "' has ground " + std::to_string(t) + "; its stack has grounds 0 to " + std::to_string(n - 1));
     }
+    if (!spec.buildings.empty() && spec.view != View::top) return fail("buildings stand on top-down maps only");
+    for (std::size_t k = 0; k < spec.buildings.size(); ++k) {
+        const Building& b = spec.buildings[k];
+        std::string why;
+        if (!check_building(b, spec.W, spec.H, why)) return fail(why);
+        for (std::size_t o = 0; o < k; ++o) {
+            const Building& c = spec.buildings[o];
+            if (b.x < c.x + c.w && c.x < b.x + b.w && b.y < c.y + c.h && c.y < b.y + b.h)
+                return fail("the buildings at " + std::to_string(c.x) + ", " + std::to_string(c.y) + " and at " + std::to_string(b.x) + ", " + std::to_string(b.y) +
+                            " overlap");
+        }
+    }
     return true;
 }
 
@@ -283,6 +296,85 @@ std::string shortest(double v) {
     return buf;
 }
 
+// "house 1 0 5 6 wall stone roof thatch": the kind, the rectangle, choices.
+bool read_building(std::string_view text, Building& b, std::string& error) {
+    std::vector<std::string_view> words;
+    for (std::size_t pos = 0; pos < text.size();) {
+        const std::size_t a = text.find_first_not_of(" \t", pos);
+        if (a == std::string_view::npos) break;
+        const std::size_t e = text.find_first_of(" \t", a);
+        words.push_back(text.substr(a, e == std::string_view::npos ? std::string_view::npos : e - a));
+        pos = e == std::string_view::npos ? text.size() : e;
+    }
+    if (words.size() < 5) {
+        error = "a building is written `building KIND X Y W H`, then its choices if any, such as `wall stone`";
+        return false;
+    }
+    b = Building{};
+    b.kind = std::string(words[0]);
+    if (!find_building_kind(b.kind)) {
+        std::string known;
+        for (const BuildingKind& k : building_kinds()) known += (known.empty() ? "" : ", ") + std::string(k.name);
+        error = "no kind of building called '" + b.kind + "' (there are: " + known + ")";
+        return false;
+    }
+    int* place[4] = {&b.x, &b.y, &b.w, &b.h};
+    for (int k = 0; k < 4; ++k) {
+        uint64_t v = 0;
+        if (!read_number(words[static_cast<std::size_t>(k) + 1], v) || v > 4096) {
+            error = "a building's place and size are whole numbers: `building " + b.kind + " X Y W H`";
+            return false;
+        }
+        *place[k] = static_cast<int>(v);
+    }
+    if (words.size() % 2 == 0) {
+        error = "the choices of a building come in pairs, a name and a value: `" + std::string(words.back()) + "` has no value";
+        return false;
+    }
+    for (std::size_t k = 5; k + 1 < words.size(); k += 2) {
+        const std::string_view key = words[k], value = words[k + 1];
+        if (key == "seed") {
+            uint64_t v = 0;
+            if (!read_number(value, v) || v == 0) {
+                error = "a building's seed is a whole number above 0";
+                return false;
+            }
+            b.seed = v;
+            continue;
+        }
+        int* choice = building_choice(b, key);
+        const BuildingChoice* c = nullptr;
+        for (const BuildingChoice& e : building_choices())
+            if (key == e.key) c = &e;
+        if (!choice || !c) {
+            std::string known = "seed";
+            for (const BuildingChoice& e : building_choices()) known += ", " + std::string(e.key);
+            error = "'" + std::string(key) + "' is not a choice of a building (" + known + ")";
+            return false;
+        }
+        *choice = -1;
+        for (std::size_t v = 0; v < c->values.size(); ++v)
+            if (value == c->values[v]) *choice = static_cast<int>(v);
+        if (*choice < 0) {
+            std::string known;
+            for (const char* v : c->values) known += (known.empty() ? "" : ", ") + std::string(v);
+            error = "'" + std::string(value) + "' is not a " + std::string(key) + " (there are: " + known + ")";
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string write_building(const Building& b) {
+    std::string out = "building " + b.kind + " " + std::to_string(b.x) + " " + std::to_string(b.y) + " " + std::to_string(b.w) + " " + std::to_string(b.h);
+    for (const BuildingChoice& c : building_choices()) {
+        const int v = building_choice(b, c.key);
+        if (v >= 0 && v < static_cast<int>(c.values.size())) out += std::string(" ") + c.key + " " + c.values[static_cast<std::size_t>(v)];
+    }
+    if (b.seed) out += " seed " + std::to_string(b.seed);
+    return out + "\n";
+}
+
 }  // namespace
 
 bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
@@ -299,6 +391,7 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
         std::size_t grounds = 0;  // of its stack
     };
     std::vector<Seen> seen;  // per layer
+    std::vector<int> building_line;  // where each building is named
     std::size_t width = 0;   // corners in a row; 0: not known yet
     for (std::size_t pos = 0; pos <= text.size();) {
         std::size_t end = text.find('\n', pos);
@@ -352,6 +445,12 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
             char* stop = nullptr;
             spec.details = std::strtod(v.c_str(), &stop);
             if (v.empty() || *stop != '\0' || !(spec.details >= 0 && spec.details <= 4)) return fail("details go from 0 to 4");
+        } else if (key == "building") {
+            Building b;
+            std::string why;
+            if (!read_building(value, b, why)) return fail(why);
+            spec.buildings.push_back(b);
+            building_line.push_back(line_no);
         } else if (key == "layer") {
             const StackEntry* e = find_stack(value);
             if (!e) {
@@ -362,7 +461,7 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
             spec.layers.push_back({std::string(value), {}});
             seen.push_back({line_no, 0, e->make().size()});
         } else {
-            return fail("'" + std::string(key) + "' is not something a map says (view, biome, seed, weather, codes, details, layer)");
+            return fail("'" + std::string(key) + "' is not something a map says (view, biome, seed, weather, codes, details, layer, building)");
         }
     }
     if (spec.layers.empty()) {
@@ -384,6 +483,11 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
     if (width < 2) return fail_at(seen[0].line, "a row has at least two corners");
     spec.W = static_cast<int>(width) - 1;
     spec.H = seen[0].rows - 1;
+    for (std::size_t k = 0; k < spec.buildings.size(); ++k) {
+        std::string why;
+        if (spec.view != View::top) return fail_at(building_line[k], "buildings stand on top-down maps only");
+        if (!check_building(spec.buildings[k], spec.W, spec.H, why)) return fail_at(building_line[k], why);
+    }
     return check_map(spec, error);
 }
 
@@ -396,6 +500,10 @@ std::string write_map(const MapSpec& spec) {
     out += "weather " + std::to_string(spec.weather) + "\n";
     if (spec.codes > 0) out += "codes " + std::to_string(spec.codes) + "\n";
     out += "details " + shortest(spec.details) + "\n";
+    if (!spec.buildings.empty()) {
+        out += "\n# buildings: kind, top left tile, width and height in tiles, and choices (see buildings.hpp)\n";
+        for (const Building& b : spec.buildings) out += write_building(b);
+    }
     for (const MapLayer& layer : spec.layers) {
         const std::vector<Ground> stack = stack_of(layer.stack);
         out += "\n# " + grounds_note(stack) + "\nlayer " + layer.stack + "\n";
@@ -439,7 +547,10 @@ bool sample_map(std::string_view name, uint64_t seed, MapSpec& spec) {
     else if (name == "badlands") layer("badlands", badlands_map(seed, g));
     else if (name == "woods") layer("woods", woods_map(seed, g));
     else if (name == "maze") layer("woods", maze_map(seed, g));
-    else if (name == "town") layer("town", town_map(seed, g));
+    else if (name == "town") {
+        layer("town", town_map(seed, g));
+        spec.buildings = town_buildings(seed, g);
+    }
     else if (name == "winter") layer("winter", winter_map(seed, g));
     else if (name == "works") layer("works", works_map(seed, g));
     else if (name == "station") layer("station", station_map(seed, g));
@@ -448,6 +559,55 @@ bool sample_map(std::string_view name, uint64_t seed, MapSpec& spec) {
 }
 
 // ================================================================ baking ==
+
+namespace {
+
+// The detail layer of a map: scattered over the grounds of its main layer,
+// and clear of its buildings, their shadows and their steps.
+std::vector<Placed> things_of(const MapSpec& spec, const DetailSet& set, Tiler& tiler, const TileMap& m, const std::vector<Ground>& stack) {
+    ScatterOptions so;
+    so.density = spec.details;
+    std::vector<Placed> placed = set.scatter(tiler.grounds(m), stack, spec.seed, so);
+    const std::vector<PixelRect> keep_out = building_keep_out(spec.buildings);
+    const std::vector<Detail>& all = set.details();
+    placed.erase(std::remove_if(placed.begin(), placed.end(),
+                                [&](const Placed& p) {
+                                    const Detail& d = all[static_cast<std::size_t>(p.detail)];
+                                    const int x0 = p.x - d.foot_x, y0 = p.y - d.foot_y, x1 = x0 + d.image.width, y1 = y0 + d.image.height;
+                                    for (const PixelRect& r : keep_out)
+                                        if (x0 < r.x1 && r.x0 < x1 && y0 < r.y1 && r.y0 < y1) return true;
+                                    return false;
+                                }),
+                 placed.end());
+    return placed;
+}
+
+}  // namespace
+
+Image render_map(const MapSpec& spec, int frame) {
+    const Staging g = staging_of(spec);
+    const Tint tint{std::max(0, find_biome(spec.biome)), spec.seed};
+    const int main = spec.details > 0 ? main_layer(spec) : -1;
+    Image img;
+    img.resize(spec.W * g.T, spec.H * g.T);
+    std::vector<Placed> placed;
+    std::unique_ptr<DetailSet> set;
+    for (std::size_t l = 0; l < spec.layers.size(); ++l) {
+        const std::vector<Ground> stack = weathered(stack_of(spec.layers[l].stack), spec.weather);
+        const TileMap m = tile_map(spec, l);
+        Tiler tiler(stack, g, tint, spec.seed);
+        over(img, tiler.render(m, frame));
+        if (static_cast<int>(l) != main) continue;
+        set = std::make_unique<DetailSet>(spec.view, tint, spec.seed);
+        placed = things_of(spec, *set, tiler, m, stack);
+        if (spec.buildings.empty()) set->draw(img, placed);
+    }
+    if (!spec.buildings.empty()) {
+        over(img, draw_buildings(spec.buildings, spec.W, spec.H, tint, spec.seed, spec.weather, frame));
+        if (set) set->draw(img, placed);
+    }
+    return img;
+}
 
 Baked bake(const MapSpec& spec) {
     Baked b;
@@ -513,9 +673,7 @@ Baked bake(const MapSpec& spec) {
 
         // The detail layer, scattered over the grounds of this layer.
         const DetailSet set(spec.view, tint, spec.seed);
-        ScatterOptions so;
-        so.density = spec.details;
-        const std::vector<Placed> placed = set.scatter(tiler.grounds(m), stack, spec.seed, so);
+        const std::vector<Placed> placed = things_of(spec, set, tiler, m, stack);
         if (placed.empty()) continue;
         b.things_after = static_cast<int>(l);
         // The things used, in the order of the set, on shelves: left to right, a new shelf when one is full.
@@ -542,6 +700,66 @@ Baked bake(const MapSpec& spec) {
         for (std::size_t d = 0; d < details.size(); ++d)
             if (thing_of[d] >= 0) blit(b.things, details[d].image, b.thing[static_cast<std::size_t>(thing_of[d])].x, b.thing[static_cast<std::size_t>(thing_of[d])].y);
         for (const Placed& p : placed) b.placed.push_back({thing_of[static_cast<std::size_t>(p.detail)], p.x, p.y});
+    }
+    if (!spec.buildings.empty()) {
+        // The buildings, drawn whole in every frame of their loop and cut
+        // into tiles. Places that look alike in every frame share a tile; a
+        // place where nothing moves has one frame.
+        for (const Building& building : spec.buildings) b.buildings.push_back(settled(building, spec.seed));
+        const int frames = building_frames(spec.buildings, spec.seed);
+        std::vector<Image> pics;
+        for (int f = 0; f < frames; ++f) pics.push_back(draw_buildings(spec.buildings, spec.W, spec.H, tint, spec.seed, spec.weather, f));
+        BakedLayer layer;
+        layer.name = "buildings";
+        layer.buildings = true;
+        std::map<std::vector<uint64_t>, int> number;
+        std::vector<std::vector<Image>> looks;  // per tile: its frames
+        for (int j = 0; j < spec.H; ++j)
+            for (int i = 0; i < spec.W; ++i) {
+                std::vector<Image> look;
+                bool shows = false, moves = false;
+                for (int f = 0; f < frames; ++f) {
+                    look.push_back(cut(pics[static_cast<std::size_t>(f)], i * T, j * T, T, T));
+                    shows = shows || !blank(look.back());
+                    moves = moves || look.back().rgba != look.front().rgba;
+                }
+                if (!shows) {
+                    layer.index.push_back(-1);
+                    continue;
+                }
+                if (!moves) look.resize(1);
+                std::vector<uint64_t> key;
+                for (const Image& img : look) key.push_back(image_hash(img));
+                const auto found = number.find(key);
+                if (found != number.end()) {
+                    layer.index.push_back(found->second);
+                    continue;
+                }
+                const int k = static_cast<int>(looks.size());
+                number.emplace(key, k);
+                looks.push_back(std::move(look));
+                layer.index.push_back(k);
+            }
+        // frame 0 of every tile first, in the order they were met; then the other frames of those that move
+        int cells = static_cast<int>(looks.size());
+        for (std::size_t k = 0; k < looks.size(); ++k) {
+            BakedTile tile;
+            tile.cells.push_back(static_cast<int>(k));
+            for (std::size_t f = 1; f < looks[k].size(); ++f) tile.cells.push_back(cells++);
+            b.frames = std::max(b.frames, static_cast<int>(tile.cells.size()));
+            layer.tiles.push_back(tile);
+        }
+        layer.columns = 8;
+        while (layer.columns < 64 && layer.columns * layer.columns < cells) ++layer.columns;
+        layer.sheet.resize(layer.columns * T, std::max(1, (cells + layer.columns - 1) / layer.columns) * T);
+        for (std::size_t k = 0; k < looks.size(); ++k)
+            for (std::size_t f = 0; f < looks[k].size(); ++f) {
+                const int c = layer.tiles[k].cells[f];
+                blit(layer.sheet, looks[k][f], (c % layer.columns) * T, (c / layer.columns) * T);
+            }
+        b.layers.push_back(std::move(layer));
+        // what stands on the ground is drawn after the buildings, clear of them
+        if (b.things_after >= 0) b.things_after = static_cast<int>(b.layers.size()) - 1;
     }
     return b;
 }
