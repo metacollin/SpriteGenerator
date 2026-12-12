@@ -315,7 +315,7 @@ TEST_SUITE(sizes_buildings) {
         std::string why;
         CHECK(check_map(spec, why), "%d: the street is refused: %s", T, why.c_str());
         const Baked baked = bake(spec);
-        CHECK(baked.T == T && baked.layers.size() == 2 && baked.layers[1].buildings, "%d: the street bakes into %zu layers of tiles of %d", T, baked.layers.size(), baked.T);
+        CHECK(baked.T == T && baked.layers.size() == 2 && baked.layers[1].whole, "%d: the street bakes into %zu layers of tiles of %d", T, baked.layers.size(), baked.T);
         if (baked.layers.size() != 2) continue;
         // baked: the ground with the buildings drawn for the size over it, in every frame
         const Tint street{0, spec.seed};

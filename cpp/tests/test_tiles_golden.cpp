@@ -21,6 +21,8 @@
 //                                     styles, sample maps in the styles of their seeds, a baked map
 //   lines/<map>/..., poles/<map>/...  the lines of a map drawn whole (see lines.hpp), and its poles
 //   lineset/<kind>/...                static sets of lines: sheet, JSON, Tiled tileset with its edge set
+//   objects/<kind>/..., standing/...  every object kind in its choices, and what stands on the sample maps that have
+//                                     objects (their buildings and objects drawn together)
 // Every row but the styled ones is made in the classic style (style 0), so that
 // a round of styles shows that it left the classic look alone.
 #include <cinttypes>
@@ -87,6 +89,10 @@ void spec_rows(Rows& out, const std::string& name, const MapSpec& spec, std::ini
         for (const int f : frames)
             out.push_back({"buildings/" + name + tail + "/f" + std::to_string(f),
                            add(kStart, draw_buildings(spec.buildings, spec.W, spec.H, tint, spec.seed, spec.weather, f, spec.tile))});
+    if (!spec.objects.empty())
+        for (const int f : frames)
+            out.push_back({"standing/" + name + tail + "/f" + std::to_string(f),
+                           add(kStart, draw_standing(spec.buildings, spec.objects, spec.W, spec.H, tint, spec.seed, spec.weather, f, spec.tile))});
     for (std::size_t k = 0; k < spec.lines.size(); ++k) {
         LineLook look;
         look.kind = spec.lines[k].kind;
@@ -246,6 +252,48 @@ Rows compute_rows() {
             for (const BuildingOpening& o : building_openings(b, 4)) h = add(add(add(add(add(h, o.door), o.x0), o.y0), o.x1), o.y1);
             for (const Box& r : building_ground(b, 4)) h = add(add(add(add(h, r.x0), r.y0), r.x1), r.y1);
             out.push_back({name + "/plan", h});
+        }
+    }
+    // ---- objects: every value of every choice of every kind once, at 32 and 16, by day and at dusk (frame 2: the
+    // lamps are lit), with where they keep things off
+    {
+        struct Show {
+            const char* kind;
+            int w, h;
+            std::vector<std::pair<const char*, const char*>> choices;
+        };
+        const Show shows[] = {
+            {"crate", 1, 1, {{"make", "boards"}, {"stack", "1"}}},     {"crate", 1, 1, {{"make", "iron"}, {"stack", "3"}}},
+            {"crate", 1, 1, {{"make", "boards"}, {"stack", "2"}}},     {"barrel", 1, 1, {{"make", "staves"}, {"count", "1"}, {"paint", "green"}}},
+            {"barrel", 1, 1, {{"make", "drum"}, {"count", "2"}, {"paint", "blue"}}}, {"barrel", 1, 1, {{"make", "drum"}, {"count", "1"}, {"paint", "red"}}},
+            {"barrel", 1, 1, {{"make", "staves"}, {"count", "2"}, {"paint", "ochre"}}}, {"lamp", 1, 1, {{"make", "lantern"}}},
+            {"lamp", 1, 1, {{"make", "electric"}}},                     {"sign", 1, 1, {{"shows", "arrow"}, {"points", "east"}, {"paint", "green"}}},
+            {"sign", 2, 1, {{"shows", "arrow"}, {"points", "west"}, {"paint", "blue"}}}, {"sign", 1, 1, {{"shows", "bars"}, {"points", "east"}, {"paint", "red"}}},
+            {"sign", 2, 1, {{"shows", "blank"}, {"points", "east"}, {"paint", "ochre"}}}, {"goods", 3, 2, {{"high", "3"}}},
+            {"goods", 2, 1, {{"high", "2"}}},                           {"goods", 1, 1, {{"high", "1"}}},
+        };
+        for (const Show& sh : shows) {
+            Building b;
+            b.kind = sh.kind;
+            b.x = 1, b.y = 1, b.w = sh.w, b.h = sh.h;
+            std::string name = std::string("objects/") + sh.kind + "/" + std::to_string(sh.w) + "x" + std::to_string(sh.h);
+            for (const auto& [key, value] : sh.choices) {
+                for (const BuildingChoice& c : object_choices(sh.kind))
+                    if (std::string(c.key) == key)
+                        for (std::size_t v = 0; v < c.values.size(); ++v)
+                            if (std::string(c.values[v]) == value) *object_choice(b, key) = static_cast<int>(v);
+                name += std::string(".") + value;
+            }
+            for (const int T : {32, 16}) {
+                out.push_back({name + "/temperate/t" + std::to_string(T), add(kStart, draw_object(b, Tint{0, 6, 0}, 6, 1, 0, T))});
+                out.push_back({name + "/twilight/w2/t" + std::to_string(T) + "/f2", add(kStart, draw_object(b, Tint{find_biome("twilight"), 6, 0}, 6, 2, 2, T))});
+            }
+            out.push_back({name + "/frost/t24", add(kStart, draw_object(b, Tint{find_biome("frost"), 6, 0}, 6, 1, 0, 24))});
+            uint64_t h = kStart;
+            for (const Box& r : object_keep_out({b}, 6, 32)) h = add(add(add(add(h, r.x0), r.y0), r.x1), r.y1);
+            const Building settled = settled_object(b, 6);
+            for (const BuildingChoice& c : object_choices(sh.kind)) h = add(h, static_cast<long long>(object_choice(settled, c.key)));
+            out.push_back({name + "/plan", add(h, static_cast<long long>(settled.seed))});
         }
     }
     // ---- the things of every biome

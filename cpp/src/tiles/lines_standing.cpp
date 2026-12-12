@@ -162,7 +162,7 @@ void fence_run(Pen& p, bool vertical) {
     }
 }
 
-void fence_node(Pen& p, uint8_t mask, int variant) {
+void fence_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
     const LineCtx& c = p.c;
     const Fence f = fence_of(c);
     const int nx = c.nx, ny = c.ny;
@@ -333,7 +333,7 @@ void railing_run(Pen& p, bool vertical) {
     }
 }
 
-void railing_node(Pen& p, uint8_t mask, int variant) {
+void railing_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
     const LineCtx& c = p.c;
     const Railing r = railing_of(c);
     const int nx = c.nx, ny = c.ny;
@@ -424,8 +424,50 @@ struct StoneAt {
     bool first, last;      // its first column, its last
 };
 
-// The courses of a face: from the ground up, of 2 to 4 rows (at 32: 3 to 5), the top one taking what is left.
-StoneAt face_stone(const LineCtx& c, int u, int v, int h) {
+// The patterns of the middle of a straight tile. Pattern 0 is the stones as
+// the runs lay them; a pattern p > 0 takes, in every course, the stretch
+// between the first joint at least the reach in from the west edge of the
+// tile (or the north) and the last one as far in from the east (the south),
+// and lays it anew with stones of the same sizes drawn from other random
+// values. The joints at both ends of that stretch are the runs' own, so what
+// lies beyond them, across the edges, is as the runs draw it: the seams hold.
+constexpr int kWallPatterns = 4;
+
+// The stretch a pattern lays anew: from joint j0 (kept) to joint j1, the last
+// gap of its last stone; none (j0 < 0) if it is too short for a stone.
+struct Stretch {
+    int j0 = -1, j1 = -1;
+};
+template <class Gap>
+Stretch stretch_of(int a, int b, int least, Gap gap) {
+    Stretch s;
+    for (int u = a; u <= b; ++u)
+        if (gap(u)) {
+            if (s.j0 < 0) s.j0 = u;
+            s.j1 = u;
+        }
+    if (s.j0 < 0 || s.j1 - s.j0 < least + 1) return Stretch{};
+    return s;
+}
+
+// The stone of a stretch laid anew that holds u (j0 < u <= j1): stones of `lo`
+// to lo + spread - 1 pixels, from the values of `key`; the last one takes what
+// is left. Sets the stone's number and where it begins and ends (its gap).
+void relaid(const LineCtx& c, uint64_t key, int course, const Stretch& s, int u, int lo, int spread, int& k, int& from, int& to) {
+    from = s.j0 + 1;
+    for (k = 0;; ++k) {
+        int len = lo + static_cast<int>(spot(c, key, course, k) % static_cast<uint64_t>(spread));
+        if (s.j1 - (from + len - 1) < lo) len = s.j1 - from + 1;
+        to = from + len - 1;
+        if (u <= to) return;
+        from = to + 1;
+    }
+}
+
+// The courses of a face: from the ground up, of 2 to 4 rows (at 32: 3 to 5), the top one taking what is left. The
+// stones of a course: what the runs lay, from u (the frame of the tile) and the course; on a straight tile in a pattern,
+// laid anew between two of their joints.
+StoneAt face_stone(const LineCtx& c, int u, int v, int h, int pattern = 0) {
     const int T = c.T;
     const int lo = c.S.pick(3, 3, 3), spread = c.S.pick(1, 2, 3);
     int v0 = 0, course = 0, v1 = 0;
@@ -436,96 +478,152 @@ StoneAt face_stone(const LineCtx& c, int u, int v, int h) {
         if (v < v1) break;
         v0 = v1;
     }
-    StoneAt s{};
-    const uint64_t pattern = spot(c, 41, course, 0);
-    const int at = (((u % T) + T) % T + static_cast<int>(pattern % static_cast<uint64_t>(T))) % T;
+    const uint64_t layout = spot(c, 41, course, 0);
     const int slo = c.S.pick(4, 4, 4), sspread = c.S.pick(4, 6, 8);
-    for (int pos = 0, k = 0; pos < T; ++k) {
-        int len = slo + static_cast<int>((pattern >> (8 + 3 * (k % 18))) % static_cast<uint64_t>(sspread));
-        if (pos + len > T - slo) len = T - pos;
-        if (at < pos + len) {
-            s.id = spot(c, 42, course, k);
-            // a few stones are a row lower than their course: a dark notch above them
-            const bool low = course > 0 && v1 < h && (s.id & 7) == 0 && v1 - v0 > 2;
-            s.gap = at == pos + len - 1 || (low && v == v1 - 1);
-            s.top = v == v1 - (low ? 2 : 1);
-            s.bottom = v == v0;
-            s.first = at == pos;
-            s.last = at == pos + len - 2;
-            return s;
+    // the stone of the runs' layout at u: its number, where it begins and ends
+    const auto base = [&](int at_u, int& k, int& from, int& to) {
+        const int at = (((at_u % T) + T) % T + static_cast<int>(layout % static_cast<uint64_t>(T))) % T;
+        for (int pos = 0; pos < T; ++k) {
+            int len = slo + static_cast<int>((layout >> (8 + 3 * (k % 18))) % static_cast<uint64_t>(sspread));
+            if (pos + len > T - slo) len = T - pos;
+            if (at < pos + len) {
+                from = at_u - (at - pos);
+                to = from + len - 1;
+                return;
+            }
+            pos += len;
         }
-        pos += len;
+    };
+    int k = 0, from = 0, to = 0;
+    uint64_t id = 0;
+    bool laid = false;
+    if (pattern > 0) {
+        const Stretch s = stretch_of(c.R, T - 1 - c.R, slo, [&](int at_u) {
+            int kk = 0, f = 0, t = 0;
+            base(at_u, kk, f, t);
+            return at_u == t;
+        });
+        const int tu = ((u % T) + T) % T;
+        if (s.j0 >= 0 && tu > s.j0 && tu <= s.j1) {
+            relaid(c, 141 + static_cast<uint64_t>(pattern), course, s, tu, slo, sspread, k, from, to);
+            from += u - tu, to += u - tu;
+            id = spot(c, 151 + static_cast<uint64_t>(pattern), course, k);
+            laid = true;
+        }
     }
-    return s;
+    if (!laid) {
+        base(u, k, from, to);
+        id = spot(c, 42, course, k);
+    }
+    StoneAt st{};
+    st.id = id;
+    // a few stones are a row lower than their course: a dark notch above them
+    const bool low = course > 0 && v1 < h && (st.id & 7) == 0 && v1 - v0 > 2;
+    st.gap = u == to || (low && v == v1 - 1);
+    st.top = v == v1 - (low ? 2 : 1);
+    st.bottom = v == v0;
+    st.first = u == from;
+    st.last = u == to - 1;
+    return st;
 }
 
 // The stones of the top: flat capstones across the wall, 4 to 8 pixels
-// along it at 32; one in a few is split in two across the wall.
-StoneAt top_stone(const LineCtx& c, int u, int across, int depth) {
+// along it at 32; one in a few is split in two across the wall. On a
+// straight tile in a pattern, laid anew between two joints (u from `a` to `b`).
+StoneAt top_stone(const LineCtx& c, int u, int across, int depth, int pattern = 0, int a = 0, int b = -1) {
     const int T = c.T;
-    const int at = ((u % T) + T) % T;
     const int slo = c.S.pick(3, 3, 4), sspread = c.S.pick(2, 3, 5);
-    const uint64_t pattern = spot(c, 43, 0, 0);
-    StoneAt s{};
-    for (int pos = 0, k = 0; pos < T; ++k) {
-        int len = slo + static_cast<int>((pattern >> (3 * (k % 20))) % static_cast<uint64_t>(sspread));
-        if (pos + len > T - slo) len = T - pos;
-        if (at < pos + len) {
-            s.id = spot(c, 44, k, 0);
-            const bool split = (s.id & 7) == 0 && depth > 4;
-            if (split && across >= depth / 2) s.id = spot(c, 47, k, 0);
-            s.gap = at == pos + len - 1 || (split && across == depth / 2 - 1);
-            s.first = at == pos;
-            s.top = across == 0 || (split && across == depth / 2);  // its back edge, in the light
-            return s;
+    const uint64_t layout = spot(c, 43, 0, 0);
+    const auto base = [&](int at_u, int& k, int& from, int& to) {
+        const int at = ((at_u % T) + T) % T;
+        for (int pos = 0; pos < T; ++k) {
+            int len = slo + static_cast<int>((layout >> (3 * (k % 20))) % static_cast<uint64_t>(sspread));
+            if (pos + len > T - slo) len = T - pos;
+            if (at < pos + len) {
+                from = at_u - (at - pos);
+                to = from + len - 1;
+                return;
+            }
+            pos += len;
         }
-        pos += len;
+    };
+    int k = 0, from = 0, to = 0;
+    uint64_t id = 0, half = 0;
+    bool laid = false;
+    if (pattern > 0) {
+        const Stretch s = stretch_of(a, b, slo, [&](int at_u) {
+            int kk = 0, f = 0, t = 0;
+            base(at_u, kk, f, t);
+            return at_u == t;
+        });
+        if (s.j0 >= 0 && u > s.j0 && u <= s.j1) {
+            relaid(c, 161 + static_cast<uint64_t>(pattern), 0, s, u, slo, sspread, k, from, to);
+            id = spot(c, 171 + static_cast<uint64_t>(pattern), 0, k);
+            half = spot(c, 181 + static_cast<uint64_t>(pattern), 0, k);
+            laid = true;
+        }
     }
-    return s;
+    if (!laid) {
+        base(u, k, from, to);
+        id = spot(c, 44, k, 0);
+        half = spot(c, 47, k, 0);
+    }
+    StoneAt st{};
+    st.id = id;
+    const bool split = (st.id & 7) == 0 && depth > 4;
+    if (split && across >= depth / 2) st.id = half;
+    st.gap = u == to || (split && across == depth / 2 - 1);
+    st.first = u == from;
+    st.top = across == 0 || (split && across == depth / 2);  // its back edge, in the light
+    return st;
 }
 
 uint8_t stone_ramp(uint64_t id) { return (id & 3) == 0 ? uint8_t{kWStoneWarm} : ((id & 3) == 1 ? uint8_t{kWStoneDark} : uint8_t{kWStone}); }
 
-// A pixel of the face of the wall: u along it, v up from its foot, at ground row gy.
-void face_px(Pen& p, int gx, int gy, int u, int v, const Wall& w) {
+// A pixel of the face of the wall: u along it, v up from its foot, at ground row gy. (A pattern draws the stones anew
+// where the runs drew them, and casts no shadow of its own: the runs cast it, and the wall's shape is the same.)
+void face_px(Pen& p, int gx, int gy, int u, int v, const Wall& w, int pattern = 0) {
     const LineCtx& c = p.c;
-    const StoneAt s = face_stone(c, u, v, w.h);
+    const StoneAt s = face_stone(c, u, v, w.h, pattern);
+    const bool shadow = pattern == 0;
     if (s.gap) {
         // the joints: deep, but of the stone's colour, not black
-        p.put(gx, gy, v, kWStoneDark, 2);
+        p.put(gx, gy, v, kWStoneDark, 2, shadow);
         return;
     }
     uint8_t ramp = stone_ramp(s.id);
     // at 32 the corners of a stone are worn round: they fall back toward the joints
     if ((s.first || s.last) && (s.top || s.bottom) && c.T > 24) {
-        p.put(gx, gy, v, ramp, 3);
+        p.put(gx, gy, v, ramp, 3, shadow);
         return;
     }
     int tone = s.top ? 6 : (s.bottom ? 4 : 5);
     if (s.first && !s.top) tone += 1;
     if ((s.id >> 4) % 4 == 1) tone -= 1;
     if (c.weather >= 1 && (s.bottom || s.top) && (spot(c, 45, u, v) & 15) < static_cast<uint64_t>(c.weather == 1 ? 2 : 6)) ramp = kWMoss, tone = s.top ? 5 : 4;
-    p.put(gx, gy, v, ramp, tone);
+    p.put(gx, gy, v, ramp, tone, shadow);
 }
 
-// A pixel of the top: `u` along the wall, `across` from its back (0) to its front.
-void top_px(Pen& p, int gx, int gy, int u, int across, const Wall& w) {
+// A pixel of the top: `u` along the wall, `across` from its back (0) to its front; in a pattern, laid anew between
+// joints from u = a to b.
+void top_px(Pen& p, int gx, int gy, int u, int across, const Wall& w, int pattern = 0, int a = 0, int b = -1) {
     const LineCtx& c = p.c;
-    const StoneAt s = top_stone(c, u, across, w.d);
+    const StoneAt s = top_stone(c, u, across, w.d, pattern, a, b);
+    const bool shadow = pattern == 0;
     if (c.snowy) {
-        p.put(gx, gy, w.h, kWSnow, across == 0 ? 8 : (s.gap ? 6 : 7));
+        p.put(gx, gy, w.h, kWSnow, across == 0 ? 8 : (s.gap ? 6 : 7), shadow);
         return;
     }
     uint8_t ramp = stone_ramp(s.id);
     if (s.gap) {
-        p.put(gx, gy, w.h, ramp, 3);
+        p.put(gx, gy, w.h, ramp, 3, shadow);
         return;
     }
     int tone = s.top ? 7 : (across == w.d - 1 ? 5 : 6);
     if (s.first && !s.top) tone += 1;
     if ((s.id >> 4) % 3 == 1) tone -= 1;
     if (c.weather >= 1 && (spot(c, 46, u, across) & 7) < static_cast<uint64_t>(c.weather == 1 ? 1 : 3)) ramp = kWMoss, tone = 6;
-    p.put(gx, gy, w.h, ramp, tone);
+    p.put(gx, gy, w.h, ramp, tone, shadow);
 }
 
 void wall_run(Pen& p, bool vertical) {
@@ -551,10 +649,10 @@ void wall_run(Pen& p, bool vertical) {
     }
 }
 
-void wall_node(Pen& p, uint8_t mask, int variant) {
+void wall_node(Pen& p, uint8_t mask, int variant, int pattern) {
     const LineCtx& c = p.c;
     const Wall w = wall_of(c);
-    const int nx = c.nx, ny = c.ny;
+    const int nx = c.nx, ny = c.ny, T = c.T, R = c.R;
     const int back = ny - w.d / 2, front = back + w.d - 1;
     const int left = nx - w.d / 2, right = left + w.d - 1;
     // the block where the runs meet: its top, and its face where no run goes south; the top has its lit back
@@ -571,6 +669,20 @@ void wall_node(Pen& p, uint8_t mask, int variant) {
             for (int v = w.h - 1; v >= 0; --v) face_px(p, x, front, x, v, w);
     }
     const bool ns = mask == (kLineN | kLineS);
+    if (pattern > 0 && mask == (kLineE | kLineW)) {
+        // the middle of the tile in its pattern, over what the runs and the block drew: the top and the face, from the
+        // reach in from the west edge to as far in from the east one
+        for (int x = R; x <= T - 1 - R; ++x) {
+            for (int gy = back; gy <= front; ++gy) top_px(p, x, gy, x, gy - back, w, pattern, R, T - 1 - R);
+            for (int v = w.h - 1; v >= 0; --v) face_px(p, x, front, x, v, w, pattern);
+        }
+    } else if (pattern > 0 && ns) {
+        // the capstones from north to south, as far as the screen shows them inside the tile: their rows of the
+        // ground, the height of the wall below the rows of the screen
+        const int a = R + w.h, b = T - 1 - R + w.h;
+        for (int gy = a; gy <= b; ++gy)
+            for (int x = left; x <= right; ++x) top_px(p, x, gy, gy, x - left, w, pattern, a, b);
+    }
     if (variant == 1) {
         // a stile: three stones stick out of the wall as steps, on both sides
         const int steps = 3, rise = w.h / (steps + 1), out = c.S.pick(1, 2, 2), wide = c.S.pick(3, 4, 5);
@@ -637,7 +749,7 @@ const KindDef& railing_kind() {
 
 const KindDef& wall_kind() {
     static const KindDef k{{"wall", "a low wall of dry stone, knee high, with flat capstones along its top", {"dry"},
-                            {"a stile of stones that stick out as steps", "a through-stone", "ivy"}, 1, true},
+                            {"a stile of stones that stick out as steps", "a through-stone", "ivy"}, 1, true, kWallPatterns},
                            wall_inks, wall_geometry, wall_run, wall_node};
     return k;
 }

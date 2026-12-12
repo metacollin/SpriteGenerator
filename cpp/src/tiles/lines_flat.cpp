@@ -189,7 +189,7 @@ void fit_box(Pen& p, int half, uint8_t ramp) {
         }
 }
 
-void pipe_node(Pen& p, uint8_t mask, int variant) {
+void pipe_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
     const LineCtx& c = p.c;
     const Pipe q = pipe_of(c);
     const int nx = c.nx, ny = c.ny;
@@ -384,7 +384,7 @@ void conduit_run(Pen& p, bool vertical) {
         for (int k = 0; k < q.w; ++k) casing_top(p, left + k, gy, k, gy, q);
 }
 
-void conduit_node(Pen& p, uint8_t mask, int variant) {
+void conduit_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
     const LineCtx& c = p.c;
     const Conduit q = conduit_of(c);
     const int nx = c.nx, ny = c.ny;
@@ -597,7 +597,7 @@ void rails_run(Pen& p, bool vertical) {
     rails_band(p, vertical, false);
 }
 
-void rails_node(Pen& p, uint8_t mask, int variant) {
+void rails_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
     const LineCtx& c = p.c;
     const Track t = track_of(c);
     const int T = c.T, nx = c.nx, ny = c.ny, B = t.band;

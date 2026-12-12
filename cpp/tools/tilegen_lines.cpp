@@ -95,13 +95,23 @@ std::vector<LineSample> line_samples(LineDrawer& d, uint64_t seed) {
         fit_fittings(s.grid, d.kind(), seed, static_cast<uint64_t>(n));
         out.push_back(std::move(s));
     }
-    // and one tile of every fitting, so that the samples show them all
+    // and one tile of every fitting, and of every pattern, so that the samples show them all
     for (int v = 1; v <= d.fittings() && v < 10; ++v) {
         LineGrid& g = out[static_cast<std::size_t>(v % 3)].grid;
         for (std::size_t k = 0; k < g.on.size(); ++k) {
             const int i = static_cast<int>(k % static_cast<std::size_t>(g.W)), j = static_cast<int>(k / static_cast<std::size_t>(g.W));
             if (straight_mask(g.mask(i, j)) && g.variant[k] == 0) {
                 g.variant[k] = static_cast<uint8_t>(v);
+                break;
+            }
+        }
+    }
+    for (int p = 1; p < d.patterns() && p < 10; ++p) {
+        LineGrid& g = out[static_cast<std::size_t>(p % 3)].grid;
+        for (std::size_t k = g.on.size(); k-- > 0;) {
+            const int i = static_cast<int>(k % static_cast<std::size_t>(g.W)), j = static_cast<int>(k / static_cast<std::size_t>(g.W));
+            if (straight_mask(g.mask(i, j)) && g.variant[k] == 0) {
+                g.pattern[k] = static_cast<uint8_t>(p);
                 break;
             }
         }
@@ -119,19 +129,24 @@ std::string samples_json(const std::string& set_file, const std::vector<LineSamp
     s += "],\n  \"maps\": [\n";
     for (std::size_t k = 0; k < maps.size(); ++k) {
         const LineGrid& g = maps[k].grid;
-        std::string on = "[", variants = "[";
+        std::string on = "[", variants = "[", patterns = "[";
         for (int j = 0; j < g.H; ++j) {
             on += std::string(j ? ", " : "") + "\"";
             variants += std::string(j ? ", " : "") + "\"";
+            patterns += std::string(j ? ", " : "") + "\"";
             for (int i = 0; i < g.W; ++i) {
+                const std::size_t at = static_cast<std::size_t>(j) * g.W + i;
                 on += g.at(i, j) ? '#' : '.';
-                variants += static_cast<char>('0' + g.variant[static_cast<std::size_t>(j) * g.W + i]);
+                variants += static_cast<char>('0' + g.variant[at]);
+                patterns += static_cast<char>('0' + (at < g.pattern.size() ? g.pattern[at] : 0));
             }
             on += "\"";
             variants += "\"";
+            patterns += "\"";
         }
         s += "    {\"x\": " + std::to_string(maps[k].x) + ", \"y\": " + std::to_string(maps[k].y) + ", \"width\": " + std::to_string(g.W) +
-             ", \"height\": " + std::to_string(g.H) + ",\n     \"lines\": " + on + "],\n     \"variants\": " + variants + "]}" + (k + 1 < maps.size() ? ",\n" : "\n");
+             ", \"height\": " + std::to_string(g.H) + ",\n     \"lines\": " + on + "],\n     \"variants\": " + variants + "],\n     \"patterns\": " + patterns + "]}" +
+             (k + 1 < maps.size() ? ",\n" : "\n");
     }
     s += "  ]\n}\n";
     return s;
@@ -215,10 +230,10 @@ void run_line_set(const Options& o) {
     save(dir + base + ".png", sheet);
     save_text(dir + base + ".json", line_set_json(set, info));
     save_text(dir + base + ".tsx", line_set_tsx(set, sheet, info));
-    std::printf("%s.png  %d x %d: the 16 shapes of a %s (%s) and %d fittings of straight tiles, %d cells to a frame, %d frame%s\n", base.c_str(), sheet.width,
-                sheet.height, kind->name, kind->designs[static_cast<std::size_t>(design)], drawer.fittings(), set.cells_per_frame(), set.frames(),
-                set.frames() == 1 ? "" : "s");
-    std::printf("%s.json  every tile with its mask, variant and cells; the style: %s\n", base.c_str(), style_name(style_of(look.tint)).c_str());
+    std::printf("%s.png  %d x %d: the 16 shapes of a %s (%s), %d fittings and %d patterns of straight tiles, %d cells to a frame, %d frame%s\n", base.c_str(),
+                sheet.width, sheet.height, kind->name, kind->designs[static_cast<std::size_t>(design)], drawer.fittings(), drawer.patterns() - 1, set.cells_per_frame(),
+                set.frames(), set.frames() == 1 ? "" : "s");
+    std::printf("%s.json  every tile with its mask, variant, pattern and cells; the style: %s\n", base.c_str(), style_name(style_of(look.tint)).c_str());
     std::printf("%s.tsx  for Tiled: the edge set \"%s\" to draw the line with, and the animations\n", base.c_str(), kind->name);
 
     // Small maps of the line, drawn whole, and what the sheet gives for them.
@@ -316,26 +331,35 @@ void run_lines(const Options& o) {
         save_animation(dir + "lines_conduit_t" + std::to_string(T), frames, kFrameMs / 10);
     }
     std::printf("lines_conduit_t32.png, ...t24, ...t16 (and .gif)  the conduit in motion, 8 frames\n");
-    // Poles with wires at the three sizes: a line that turns twice, over grass;
-    // its last span runs to the south-east, so no pole stands in front of another.
+    // Poles with wires at the three sizes: a line that turns twice, over grass (its last span runs to the south-east,
+    // so no pole stands in front of another), in two worlds; a line from north to south, whose cross-arms face the
+    // viewer and whose wires run up the screen; and one that turns a corner, from north to south and then east.
     {
         std::vector<SheetItem> items;
-        for (const int T : tile_sizes())
-            for (const char* biome : {"temperate", "frost"}) {
-                MapSpec spec;
-                spec.W = 16;
-                spec.H = 12;
-                spec.tile = T;
-                spec.seed = seed;
-                spec.style = 0;
-                spec.biome = biome;
-                spec.details = 0;
-                spec.layers = {{"top", std::vector<uint8_t>(static_cast<std::size_t>(17 * 13), 4)}};
-                spec.poles = {PoleLine{{{1, 7}, {6, 8}, {11, 8}, {14, 11}}}};
-                items.push_back({render_map(spec), {std::to_string(T) + " px, " + biome}, T == 16 ? 4 : (T == 24 ? 3 : 2)});
-            }
-        so.columns = 2;
-        save(dir + "lines_poles.png", make_sheet("Poles with wires, drawn whole: a cross-arm, insulators, wires in a catenary, shadows on the ground", items, so));
+        const auto poles = [&](int T, const char* biome, int W, int H, const PoleLine& line, const std::string& what) {
+            MapSpec spec;
+            spec.W = W;
+            spec.H = H;
+            spec.tile = T;
+            spec.seed = seed;
+            spec.style = 0;
+            spec.biome = biome;
+            spec.details = 0;
+            spec.layers = {{"top", std::vector<uint8_t>(static_cast<std::size_t>((W + 1) * (H + 1)), 4)}};
+            spec.poles = {line};
+            std::string error;
+            if (!check_map(spec, error)) fail("the poles of the sheet: " + error);
+            items.push_back({render_map(spec), {std::to_string(T) + " px, " + biome, what}, T == 16 ? 4 : (T == 24 ? 3 : 2)});
+        };
+        for (const int T : tile_sizes()) {
+            for (const char* biome : {"temperate", "frost"}) poles(T, biome, 16, 12, PoleLine{{{1, 7}, {6, 8}, {11, 8}, {14, 11}}}, "turning twice");
+            poles(T, "temperate", 8, 20, PoleLine{{{4, 8}, {4, 19}}}, "north to south");
+            poles(T, "temperate", 16, 16, PoleLine{{{2, 8}, {2, 14}, {13, 14}}}, "a corner");
+        }
+        so.columns = 4;
+        save(dir + "lines_poles.png",
+             make_sheet("Poles with wires, drawn whole: a cross-arm, insulators, wires in a catenary, shadows on the ground; from north to south the cross-arms face you", items,
+                        so));
         std::printf("lines_poles.png  %zu pictures\n", items.size());
     }
     // The sample maps with lines.

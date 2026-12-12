@@ -531,6 +531,54 @@ void run_gallery(const Options& o) {
         page.columns = 3;
         report("lines.png", make_sheet("Lines across tiles", items, page), "every kind of line on its ground, and poles with wires");
     }
+    // Objects: every kind in a row on the concrete of a yard, at 32 pixels by day and at dusk with the lamps lit, at 16
+    // by day, and at 24 in frost and in autumn in another style; each drawn at its own size.
+    {
+        const auto object = [](const char* kind, int x, int y, int w, int h, std::initializer_list<std::pair<const char*, const char*>> choices) {
+            Building b;
+            b.kind = kind;
+            b.x = x, b.y = y, b.w = w, b.h = h;
+            for (const auto& [key, value] : choices)
+                for (const BuildingChoice& c : object_choices(kind))
+                    if (std::string(c.key) == key)
+                        for (std::size_t v = 0; v < c.values.size(); ++v)
+                            if (std::string(c.values[v]) == value) *object_choice(b, key) = static_cast<int>(v);
+            return b;
+        };
+        MapSpec spec;
+        spec.W = 25;
+        spec.H = 5;
+        spec.seed = seed;
+        spec.style = 0;
+        spec.weather = 1;
+        spec.details = 0;
+        spec.layers = {{"works", std::vector<uint8_t>(static_cast<std::size_t>(26 * 6), 2)}};
+        spec.objects = {object("crate", 1, 3, 1, 1, {{"make", "boards"}, {"stack", "1"}}),
+                        object("crate", 3, 3, 1, 1, {{"make", "iron"}, {"stack", "2"}}),
+                        object("crate", 5, 3, 1, 1, {{"make", "boards"}, {"stack", "3"}}),
+                        object("barrel", 7, 3, 1, 1, {{"make", "staves"}, {"count", "2"}}),
+                        object("barrel", 9, 3, 1, 1, {{"make", "drum"}, {"count", "1"}, {"paint", "red"}}),
+                        object("lamp", 11, 3, 1, 1, {{"make", "lantern"}}),
+                        object("lamp", 13, 3, 1, 1, {{"make", "electric"}}),
+                        object("sign", 15, 3, 1, 1, {{"shows", "arrow"}, {"points", "east"}, {"paint", "green"}}),
+                        object("sign", 17, 3, 2, 1, {{"shows", "bars"}, {"paint", "blue"}}),
+                        object("goods", 20, 2, 3, 2, {{"high", "3"}})};
+        std::vector<SheetItem> items;
+        const auto panel = [&](int T, const char* biome, int style, const std::string& caption) {
+            spec.tile = T;
+            spec.biome = biome;
+            spec.style = style;
+            items.push_back({render_map(spec), {caption}, 0});
+        };
+        panel(32, "temperate", 0, "by day, 32 pixels to a tile");
+        panel(32, "twilight", 0, "at dusk, 32 pixels: the lamps lit");
+        panel(16, "temperate", 0, "by day, 16 pixels");
+        panel(24, "frost", 0, "in frost, 24 pixels");
+        panel(24, "autumn", 5, "in autumn, 24 pixels, the style of seed 5");
+        page.columns = 1;
+        report("objects.png", make_sheet("Objects: crates, barrels, street lamps, signs and goods", items, page),
+               "every kind of object, at 32 pixels by day and at dusk, at 16, in frost and in another style");
+    }
     // Every biome: the same piece of the coast.
     {
         std::vector<SheetItem> items;

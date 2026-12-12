@@ -93,17 +93,36 @@ std::string line_problem(const MapLines& line, int W, int H) {
     return {};
 }
 
-// What is wrong with a line of poles on a map, if anything is: off the map, or a pole on a building.
+// What is wrong with a line of poles on a map, if anything is: off the map, or a pole on a building or an object.
 std::string poles_problem(const PoleLine& line, const MapSpec& spec) {
     std::string why;
     if (!check_poles(line, spec.W, spec.H, why)) return why;
-    for (const auto& [i, j] : pole_sites(line, spec.tile))
-        for (const Building& b : spec.buildings)
-            for (const Box& r : building_ground(b, spec.seed, spec.tile))
+    for (const auto& [i, j] : pole_sites(line, spec.tile)) {
+        const auto on = [&](const Building& b, const std::vector<Box>& ground) {
+            for (const Box& r : ground)
                 if (i >= r.x0 && i < r.x1 && j >= r.y0 && j < r.y1)
                     return "the pole at " + std::to_string(i) + ", " + std::to_string(j) + " stands on the " + b.kind + " at " + std::to_string(b.x) + ", " +
                            std::to_string(b.y);
+            return std::string();
+        };
+        for (const Building& b : spec.buildings) {
+            const std::string w = on(b, building_ground(b, spec.seed, spec.tile));
+            if (!w.empty()) return w;
+        }
+        for (const Building& b : spec.objects) {
+            const std::string w = on(b, object_ground(b));
+            if (!w.empty()) return w;
+        }
+    }
     return {};
+}
+
+// Do two lists of tiles share one?
+bool share(const std::vector<Box>& a, const std::vector<Box>& b) {
+    for (const Box& p : a)
+        for (const Box& q : b)
+            if (p.x0 < q.x1 && q.x0 < p.x1 && p.y0 < q.y1 && q.y0 < p.y1) return true;
+    return false;
 }
 
 }  // namespace
@@ -238,7 +257,7 @@ Image StaticSet::sheet() const {
 
 // ============================================================= line sets ==
 
-LineSet::LineSet(LineDrawer& drawer) : drawer_(&drawer) { per_frame_ = (16 + 2 * drawer.fittings() + 15) / 16 * 16; }
+LineSet::LineSet(LineDrawer& drawer) : drawer_(&drawer) { per_frame_ = (16 + 2 * drawer.fittings() + 2 * (drawer.patterns() - 1) + 15) / 16 * 16; }
 
 int LineSet::tile_size() const { return drawer_->tile_size(); }
 
@@ -247,9 +266,13 @@ int LineSet::frames() const { return drawer_->frames(); }
 int LineSet::cell(LineTile t, int frame) const {
     if (t.mask > 15) return -1;
     int index = t.mask;
+    const int K = drawer_->fittings();
     if (t.variant > 0) {
-        if (!straight_mask(t.mask) || t.variant > drawer_->fittings()) return -1;
+        if (!straight_mask(t.mask) || t.variant > K || t.pattern > 0) return -1;
         index = 16 + 2 * (t.variant - 1) + (t.mask == (kLineE | kLineW) ? 1 : 0);
+    } else if (t.pattern > 0) {
+        if (!straight_mask(t.mask) || t.pattern >= drawer_->patterns()) return -1;
+        index = 16 + 2 * K + 2 * (t.pattern - 1) + (t.mask == (kLineE | kLineW) ? 1 : 0);
     }
     const int F = frames();
     return ((frame % F) + F) % F * per_frame_ + index;
@@ -264,10 +287,11 @@ LineSet::Cell LineSet::at(int cell) const {
         c.mask = index;
         return c;
     }
-    const int k = (index - 16) / 2 + 1;
-    if (k > drawer_->fittings()) return c;
+    const int K = drawer_->fittings(), k = (index - 16) / 2 + 1;
+    if (k > K + drawer_->patterns() - 1) return c;
     c.mask = (index - 16) % 2 ? (kLineE | kLineW) : (kLineN | kLineS);
-    c.variant = k;
+    if (k <= K) c.variant = k;
+    else c.pattern = k - K;
     return c;
 }
 
@@ -278,7 +302,8 @@ Image LineSet::sheet() const {
     for (int cell = 0; cell < rows() * columns(); ++cell) {
         const Cell c = at(cell);
         if (c.mask <= 0) continue;
-        blit(img, drawer_->tile(LineTile{static_cast<uint8_t>(c.mask), static_cast<uint8_t>(c.variant)}, c.frame), (cell % columns()) * T, (cell / columns()) * T);
+        blit(img, drawer_->tile(LineTile{static_cast<uint8_t>(c.mask), static_cast<uint8_t>(c.variant), static_cast<uint8_t>(c.pattern)}, c.frame), (cell % columns()) * T,
+             (cell / columns()) * T);
     }
     return img;
 }
@@ -358,6 +383,21 @@ bool check_map(const MapSpec& spec, std::string& error) {
                 return fail("the buildings at " + std::to_string(c.x) + ", " + std::to_string(c.y) + " and at " + std::to_string(b.x) + ", " + std::to_string(b.y) +
                             " overlap");
         }
+    }
+    if (!spec.objects.empty() && spec.view != View::top) return fail("objects stand on top-down maps only");
+    for (std::size_t k = 0; k < spec.objects.size(); ++k) {
+        const Building& b = spec.objects[k];
+        std::string why;
+        if (!check_object(b, spec.W, spec.H, why)) return fail(why);
+        const std::vector<Box> mine = object_ground(b);
+        const std::string name = "the " + b.kind + " at " + std::to_string(b.x) + ", " + std::to_string(b.y);
+        for (const Building& c : spec.buildings)
+            if (share(mine, building_ground(c, spec.seed, spec.tile)))
+                return fail(name + " stands on a tile of the " + c.kind + " at " + std::to_string(c.x) + ", " + std::to_string(c.y));
+        for (std::size_t o = 0; o < k; ++o)
+            if (share(mine, object_ground(spec.objects[o])))
+                return fail(name + " stands on a tile of the " + spec.objects[o].kind + " at " + std::to_string(spec.objects[o].x) + ", " +
+                            std::to_string(spec.objects[o].y));
     }
     if ((!spec.lines.empty() || !spec.poles.empty()) && spec.view != View::top) return fail("lines and poles stand on top-down maps only");
     for (const MapLines& line : spec.lines) {
@@ -470,6 +510,101 @@ bool read_building(std::string_view text, Building& b, std::string& error) {
     return true;
 }
 
+// "crate 4 7 1 1 stack 2": the kind, its top left tile, its size if it is not the kind's own, its choices.
+bool read_object(std::string_view text, Building& b, std::string& error) {
+    std::vector<std::string_view> words;
+    for (std::size_t pos = 0; pos < text.size();) {
+        const std::size_t a = text.find_first_not_of(" \t", pos);
+        if (a == std::string_view::npos) break;
+        const std::size_t e = text.find_first_of(" \t", a);
+        words.push_back(text.substr(a, e == std::string_view::npos ? std::string_view::npos : e - a));
+        pos = e == std::string_view::npos ? text.size() : e;
+    }
+    if (words.size() < 3) {
+        error = "an object is written `object KIND X Y`, then its width and height if they are not the kind's own, then its choices if any, such as `stack 2`";
+        return false;
+    }
+    b = Building{};
+    b.kind = std::string(words[0]);
+    const ObjectKind* kind = find_object_kind(b.kind);
+    if (!kind) {
+        std::string known;
+        for (const ObjectKind& k : object_kinds()) known += (known.empty() ? "" : ", ") + std::string(k.name);
+        error = "no kind of object called '" + b.kind + "' (there are: " + known + ")";
+        return false;
+    }
+    uint64_t v = 0;
+    std::size_t next = 3;
+    int* place[4] = {&b.x, &b.y, &b.w, &b.h};
+    for (std::size_t k = 0; k < 2; ++k) {
+        if (!read_number(words[k + 1], v) || v > 4096) {
+            error = "an object's place is two whole numbers: `object " + b.kind + " X Y`";
+            return false;
+        }
+        *place[k] = static_cast<int>(v);
+    }
+    b.w = kind->w;
+    b.h = kind->h;
+    // a size: two numbers after the place
+    if (words.size() >= 4 && read_number(words[3], v)) {
+        uint64_t h = 0;
+        if (words.size() < 5 || !read_number(words[4], h) || v > 4096 || h > 4096) {
+            error = "an object's size is two whole numbers after its place: `object " + b.kind + " X Y W H`";
+            return false;
+        }
+        b.w = static_cast<int>(v);
+        b.h = static_cast<int>(h);
+        next = 5;
+    }
+    if ((words.size() - next) % 2 != 0) {
+        error = "the choices of an object come in pairs, a name and a value: `" + std::string(words.back()) + "` has no value";
+        return false;
+    }
+    for (std::size_t k = next; k + 1 < words.size(); k += 2) {
+        const std::string_view key = words[k], value = words[k + 1];
+        if (key == "seed") {
+            if (!read_number(value, v) || v == 0) {
+                error = "an object's seed is a whole number above 0";
+                return false;
+            }
+            b.seed = v;
+            continue;
+        }
+        int* choice = object_choice(b, key);
+        const BuildingChoice* c = nullptr;
+        for (const BuildingChoice& e : object_choices(b.kind))
+            if (key == e.key) c = &e;
+        if (!choice || !c) {
+            std::string known = "seed";
+            for (const BuildingChoice& e : object_choices(b.kind)) known += ", " + std::string(e.key);
+            error = "'" + std::string(key) + "' is not a choice of a " + b.kind + " (" + known + ")";
+            return false;
+        }
+        *choice = -1;
+        for (std::size_t n = 0; n < c->values.size(); ++n)
+            if (value == c->values[n]) *choice = static_cast<int>(n);
+        if (*choice < 0) {
+            std::string known;
+            for (const char* n : c->values) known += (known.empty() ? "" : ", ") + std::string(n);
+            error = "'" + std::string(value) + "' is not a " + std::string(key) + " of a " + b.kind + " (there are: " + known + ")";
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string write_object(const Building& b) {
+    std::string out = "object " + b.kind + " " + std::to_string(b.x) + " " + std::to_string(b.y);
+    const ObjectKind* kind = find_object_kind(b.kind);
+    if (!kind || b.w != kind->w || b.h != kind->h) out += " " + std::to_string(b.w) + " " + std::to_string(b.h);
+    for (const BuildingChoice& c : object_choices(b.kind)) {
+        const int v = object_choice(b, c.key);
+        if (v >= 0 && v < static_cast<int>(c.values.size())) out += std::string(" ") + c.key + " " + c.values[static_cast<std::size_t>(v)];
+    }
+    if (b.seed) out += " seed " + std::to_string(b.seed);
+    return out + "\n";
+}
+
 std::string write_building(const Building& b) {
     std::string out = "building " + b.kind + " " + std::to_string(b.x) + " " + std::to_string(b.y) + " " + std::to_string(b.w) + " " + std::to_string(b.h);
     for (const BuildingChoice& c : building_choices(b.kind)) {
@@ -497,6 +632,7 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
     };
     std::vector<Seen> seen;  // per layer
     std::vector<int> building_line;  // where each building is named
+    std::vector<int> object_line;    // where each object is named
     std::vector<int> poles_line;     // where each line of poles is named
     std::vector<Seen> lines_seen;    // per line: where it is named, and its rows so far
     std::size_t width = 0;   // corners in a row; 0: not known yet
@@ -581,6 +717,12 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
             if (!read_building(value, b, why)) return fail(why);
             spec.buildings.push_back(b);
             building_line.push_back(line_no);
+        } else if (key == "object") {
+            Building b;
+            std::string why;
+            if (!read_object(value, b, why)) return fail(why);
+            spec.objects.push_back(b);
+            object_line.push_back(line_no);
         } else if (key == "poles") {
             // the points of a path, a column and a row each
             PoleLine poles;
@@ -632,7 +774,7 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
             spec.layers.push_back({std::string(value), {}});
             seen.push_back({line_no, 0, e->make().size()});
         } else {
-            return fail("'" + std::string(key) + "' is not something a map says (view, tile, biome, seed, style, weather, codes, details, layer, lines, building, poles)");
+            return fail("'" + std::string(key) + "' is not something a map says (view, tile, biome, seed, style, weather, codes, details, layer, lines, building, object, poles)");
         }
     }
     if (spec.layers.empty()) {
@@ -658,6 +800,11 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
         std::string why;
         if (spec.view != View::top) return fail_at(building_line[k], "buildings stand on top-down maps only");
         if (!check_building(spec.buildings[k], spec.W, spec.H, why, spec.tile)) return fail_at(building_line[k], why);
+    }
+    for (std::size_t k = 0; k < spec.objects.size(); ++k) {
+        std::string why;
+        if (spec.view != View::top) return fail_at(object_line[k], "objects stand on top-down maps only");
+        if (!check_object(spec.objects[k], spec.W, spec.H, why)) return fail_at(object_line[k], why);
     }
     for (std::size_t k = 0; k < spec.lines.size(); ++k) {
         if (lines_seen[k].rows != spec.H)
@@ -689,6 +836,10 @@ std::string write_map(const MapSpec& spec) {
     if (!spec.buildings.empty()) {
         out += "\n# buildings: kind, top left tile, width and height in tiles, and choices (see buildings.hpp)\n";
         for (const Building& b : spec.buildings) out += write_building(b);
+    }
+    if (!spec.objects.empty()) {
+        out += "\n# objects: kind, top left tile, width and height in tiles if not the kind's own, and choices (see objects.hpp)\n";
+        for (const Building& b : spec.objects) out += write_object(b);
     }
     if (!spec.poles.empty()) {
         out += "\n# poles with wires along a path: the column and row of each point (see lines.hpp)\n";
@@ -757,12 +908,14 @@ bool sample_map(std::string_view name, uint64_t seed, MapSpec& spec) {
     else if (name == "town") {
         layer("town", town_map(seed, g));
         spec.buildings = town_buildings(seed, g);
+        spec.objects = town_objects(seed, g);
         spec.lines = town_lines(seed, g);
     }
     else if (name == "winter") layer("winter", winter_map(seed, g));
     else if (name == "works") {
         layer("works", works_map(seed, g));
         spec.buildings = works_buildings(seed, g);
+        spec.objects = works_objects(seed, g);
         spec.lines = works_lines(seed, g);
         spec.poles = works_poles(seed, g);
     } else if (name == "station") {
@@ -786,13 +939,14 @@ bool sample_map(std::string_view name, uint64_t seed, MapSpec& spec) {
 namespace {
 
 // The detail layer of a map: scattered over the grounds of its main layer,
-// and clear of its buildings, their shadows and their steps, of the tiles
-// of its lines, and of the feet of its poles.
+// and clear of its buildings, their shadows and their steps, of its objects
+// and their shadows, of the tiles of its lines, and of the feet of its poles.
 std::vector<Placed> things_of(const MapSpec& spec, const DetailSet& set, Tiler& tiler, const TileMap& m, const std::vector<Ground>& stack) {
     ScatterOptions so;
     so.density = spec.details;
     std::vector<Placed> placed = set.scatter(tiler.grounds(m), stack, spec.seed, so);
     std::vector<Box> keep_out = building_keep_out(spec.buildings, spec.seed, spec.tile);
+    for (const Box& b : object_keep_out(spec.objects, spec.seed, spec.tile)) keep_out.push_back(b);
     for (const MapLines& lines : spec.lines)
         for (int j = 0; j < spec.H; ++j)
             for (int i = 0; i < spec.W; ++i)
@@ -811,6 +965,9 @@ std::vector<Placed> things_of(const MapSpec& spec, const DetailSet& set, Tiler& 
                  placed.end());
     return placed;
 }
+
+// Does anything lie in layers over the ground of a map (lines, what stands, poles)? Then its things are drawn after them all.
+bool stands_over(const MapSpec& spec) { return !spec.buildings.empty() || !spec.objects.empty() || !spec.lines.empty() || !spec.poles.empty(); }
 
 // A line of a map as the baker draws it: its look, and its grid with the fittings that the automaton chooses.
 LineLook look_of(const MapSpec& spec, std::size_t k) {
@@ -850,21 +1007,22 @@ Image render_map(const MapSpec& spec, int frame) {
         if (static_cast<int>(l) != main) continue;
         set = std::make_unique<DetailSet>(spec.view, tint, spec.seed, g.T);
         placed = things_of(spec, *set, tiler, m, stack);
-        if (spec.buildings.empty() && spec.lines.empty() && spec.poles.empty()) set->draw(img, placed);
+        if (!stands_over(spec)) set->draw(img, placed);
     }
     for (std::size_t k = 0; k < spec.lines.size(); ++k) {
         const LineDrawer drawer(look_of(spec, k));
         over(img, drawer.draw(line_grid(spec, k), frame));
     }
-    if (!spec.buildings.empty()) over(img, draw_buildings(spec.buildings, spec.W, spec.H, tint, spec.seed, spec.weather, frame, spec.tile));
+    if (!spec.buildings.empty() || !spec.objects.empty())
+        over(img, draw_standing(spec.buildings, spec.objects, spec.W, spec.H, tint, spec.seed, spec.weather, frame, spec.tile));
     if (!spec.poles.empty()) over(img, draw_poles(spec.poles, spec.W, spec.H, tint, spec.seed, spec.weather, spec.tile));
-    if (set && (!spec.buildings.empty() || !spec.lines.empty() || !spec.poles.empty())) set->draw(img, placed);
+    if (set && stands_over(spec)) set->draw(img, placed);
     return img;
 }
 
 namespace {
 
-// What is drawn whole (the buildings, the poles) in every frame of its
+// What is drawn whole (what stands, the poles) in every frame of its
 // loop, cut into the tiles of a layer: places that look alike in every
 // frame share a tile, and a place where nothing moves has one frame. Frame
 // 0 of every tile first, in the order they were met; then the other frames
@@ -873,7 +1031,7 @@ BakedLayer cut_whole(const std::vector<Image>& pics, int W, int H, int T, const 
     const int frames = static_cast<int>(pics.size());
     BakedLayer layer;
     layer.name = name;
-    layer.buildings = true;
+    layer.whole = true;
     std::map<std::vector<uint64_t>, int> number;
     std::vector<std::vector<Image>> looks;  // per tile: its frames
     for (int j = 0; j < H; ++j)
@@ -1017,8 +1175,8 @@ Baked bake(const MapSpec& spec) {
         for (const Placed& p : placed) b.placed.push_back({thing_of[static_cast<std::size_t>(p.detail)], p.x, p.y});
     }
     // The lines, each a layer of its own tiles: every tile it needs once, in
-    // the order of their shapes and fittings; then the other frames of a
-    // line that moves.
+    // the order of their shapes, fittings and patterns; then the other frames
+    // of a line that moves.
     for (std::size_t k = 0; k < spec.lines.size(); ++k) {
         LineDrawer drawer(look_of(spec, k));
         const LineGrid grid = line_grid(spec, k);
@@ -1034,12 +1192,12 @@ Baked bake(const MapSpec& spec) {
         for (int j = 0; j < grid.H; ++j)
             for (int i = 0; i < grid.W; ++i)
                 if (grid.mask(i, j)) found.push_back(grid.tile(i, j));
-        const auto order = [](const LineTile& a, const LineTile& c) { return a.mask != c.mask ? a.mask < c.mask : a.variant < c.variant; };
-        std::sort(found.begin(), found.end(), order);
+        const auto key = [](const LineTile& t) { return (t.mask * 256 + t.variant) * 256 + t.pattern; };
+        std::sort(found.begin(), found.end(), [&](const LineTile& a, const LineTile& c) { return key(a) < key(c); });
         found.erase(std::unique(found.begin(), found.end()), found.end());
         std::map<int, int> number;
         for (const LineTile& t : found) {
-            number[t.mask * 256 + t.variant] = static_cast<int>(layer.tiles.size());
+            number[key(t)] = static_cast<int>(layer.tiles.size());
             layer.tiles.push_back({TileId{}, {static_cast<int>(layer.tiles.size())}});
             layer.line.push_back(t);
         }
@@ -1059,19 +1217,20 @@ Baked bake(const MapSpec& spec) {
         for (int j = 0; j < grid.H; ++j)
             for (int i = 0; i < grid.W; ++i) {
                 const LineTile t = grid.tile(i, j);
-                layer.index.push_back(t.mask ? number[t.mask * 256 + t.variant] : -1);
+                layer.index.push_back(t.mask ? number[key(t)] : -1);
             }
         b.layers.push_back(std::move(layer));
     }
-    if (!spec.buildings.empty()) {
-        // The buildings, drawn whole in every frame of their loop and cut
-        // into tiles. Places that look alike in every frame share a tile; a
-        // place where nothing moves has one frame.
-        for (const Building& building : spec.buildings) b.buildings.push_back(settled(building, spec.seed));
-        const int frames = building_frames(spec.buildings, spec.seed);
+    for (const Building& building : spec.buildings) b.buildings.push_back(settled(building, spec.seed));
+    for (const Building& object : spec.objects) b.objects.push_back(settled_object(object, spec.seed));
+    if (!spec.buildings.empty() || !spec.objects.empty()) {
+        // What stands, the buildings and the objects, drawn whole in every
+        // frame of their loop and cut into tiles. Places that look alike in
+        // every frame share a tile; a place where nothing moves has one frame.
+        const int frames = standing_frames(spec.buildings, spec.objects, tint, spec.seed);
         std::vector<Image> pics;
-        for (int f = 0; f < frames; ++f) pics.push_back(draw_buildings(spec.buildings, spec.W, spec.H, tint, spec.seed, spec.weather, f, spec.tile));
-        b.layers.push_back(cut_whole(pics, spec.W, spec.H, T, "buildings", b.frames));
+        for (int f = 0; f < frames; ++f) pics.push_back(draw_standing(spec.buildings, spec.objects, spec.W, spec.H, tint, spec.seed, spec.weather, f, spec.tile));
+        b.layers.push_back(cut_whole(pics, spec.W, spec.H, T, "standing", b.frames));
     }
     if (!spec.poles.empty()) {
         // The poles and their wires, drawn whole and cut into tiles as the buildings are.
@@ -1079,8 +1238,8 @@ Baked bake(const MapSpec& spec) {
         b.layers.push_back(cut_whole({draw_poles(spec.poles, spec.W, spec.H, tint, spec.seed, spec.weather, spec.tile)}, spec.W, spec.H, T, "poles", b.frames));
         b.layers.back().poles = true;
     }
-    // what stands on the ground is drawn after all the layers, clear of the lines, the buildings and the poles
-    if (b.things_after >= 0 && (!spec.lines.empty() || !spec.buildings.empty() || !spec.poles.empty())) b.things_after = static_cast<int>(b.layers.size()) - 1;
+    // the things are drawn after all the layers, clear of the lines, of what stands and of the poles
+    if (b.things_after >= 0 && stands_over(spec)) b.things_after = static_cast<int>(b.layers.size()) - 1;
     return b;
 }
 

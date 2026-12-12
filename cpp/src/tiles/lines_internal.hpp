@@ -127,9 +127,10 @@ struct KindDef {
     // The run from the node of the pen's tile to that of its neighbour to
     // the east (vertical false) or to the south (vertical true).
     void (*run)(Pen& p, bool vertical);
-    // The node of the pen's tile with that mask (not 0) and variant (0 on a
-    // tile that is not straight).
-    void (*node)(Pen& p, uint8_t mask, int variant);
+    // The node of the pen's tile with that mask (not 0), variant (0 on a
+    // tile that is not straight) and pattern (0 but on a straight tile
+    // without a fitting, of a kind with patterns).
+    void (*node)(Pen& p, uint8_t mask, int variant, int pattern);
 };
 
 const KindDef& fence_kind();

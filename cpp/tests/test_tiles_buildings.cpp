@@ -10,7 +10,7 @@
 //    their doors in the middle of their fronts and fronts that are mirror images; every kind has its own choices
 //  * buildings_walled: the sample walled town: a rampart, a moat crossed by one causeway to the gate, houses in the
 //    court with their doors on its street
-//  * buildings_bake: a map with houses bakes into a layer of buildings cut from the houses drawn whole: the baked
+//  * buildings_bake: a map with houses bakes into a layer of what stands, cut from the houses drawn whole: the baked
 //    map in every frame is the ground with the houses over it; no thing of the detail layer stands on a house; a map
 //    with buildings reads back from text, and a wrong building line names its line
 #include <algorithm>
@@ -443,7 +443,7 @@ TEST_SUITE(buildings_bake) {
     std::string why;
     CHECK(check_map(spec, why), "the street is refused: %s", why.c_str());
     const Baked b = bake(spec);
-    CHECK(b.layers.size() == 2 && b.layers[1].buildings && b.layers[1].name == "buildings" && !b.layers[0].buildings, "a map with houses bakes into %zu layers", b.layers.size());
+    CHECK(b.layers.size() == 2 && b.layers[1].whole && b.layers[1].name == "standing" && !b.layers[0].whole, "a map with houses bakes into %zu layers", b.layers.size());
     CHECK(b.frames == kSmokeFrames && b.buildings.size() == 3 && b.buildings[1].smoke == 1 && b.buildings[0].wall >= 0, "the loop, or the buildings of the baked map");
     if (b.layers.size() != 2) return;
     const Tint tint{0, spec.seed};
@@ -478,7 +478,7 @@ TEST_SUITE(buildings_bake) {
     // the JSON says where the doors are
     const std::string json = baked_json(b, "map");
     const BuildingOpening door = building_openings(spec.buildings[0], spec.seed)[0];
-    CHECK(json.find("\"kind\": \"buildings\"") != std::string::npos &&
+    CHECK(json.find("\"kind\": \"standing\"") != std::string::npos &&
               json.find("{\"door\": true, \"box\": [" + std::to_string(door.x0) + ", " + std::to_string(door.y0) + ", " + std::to_string(door.x1) + ", " + std::to_string(door.y1) +
                         "]}") != std::string::npos,
           "the JSON does not name the layer of buildings or the door of the first house");

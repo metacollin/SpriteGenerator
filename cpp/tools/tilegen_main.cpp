@@ -46,6 +46,10 @@
 //                                 a baked map: the tiles one map needs, each
 //                                 once, the table of which lies where, the
 //                                 detail layer, and a map for Tiled
+//   tilegen objects [--out DIR]   objects among the buildings: crates, barrels,
+//                                 street lamps, signs, goods, each with all its
+//                                 choices at three sizes in four worlds; the
+//                                 sample maps with objects; the lamps' loop
 //   tilegen gallery [--out DIR]   the pictures of the README (docs/tiles)
 //   tilegen hero [--out DIR]      the hero materials in full colour (32 px)
 //   tilegen lab [--out DIR]       the automata lab: every candidate rule at
@@ -122,6 +126,9 @@ void usage(FILE* f) {
                  "           styles, the static sets, the conduits in motion, poles with wires, the scenes with lines\n"
                  "  buildings buildings designed whole from their footprints: the town in every palette and at\n"
                  "           three ages, its smoke in motion; every wall, roof and shape of a house\n"
+                 "  objects  objects among the buildings (crates, barrels, lamps, signs, goods): every kind with all its\n"
+                 "           choices at 32, 24 and 16 pixels in four worlds and two styles, the sample maps with objects,\n"
+                 "           the lamps at dusk in their loop\n"
                  "  hero     the hero materials in full colour (32 px)\n"
                  "  lab      the automata lab: every candidate rule on labelled sheets\n"
                  "  legacy   the first look prototype (16 px): scenes, swatches, corner sets\n"
@@ -1872,6 +1879,7 @@ int main(int argc, char** argv) {
     else if (o.command == "bake") run_bake(o);
     else if (o.command == "gallery") run_gallery(o);
     else if (o.command == "lines") run_lines(o);
+    else if (o.command == "objects") run_objects(o);
     else if (o.command == "lab") run_lab(o);
     else if (o.command == "hero") run_hero(o);
     else if (o.command == "legacy") run_legacy(o);

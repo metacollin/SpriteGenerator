@@ -55,6 +55,8 @@ void run_gallery(const Options& o);
 // tilegen_lines.cpp
 void run_line_set(const Options& o);
 void run_lines(const Options& o);
+// tilegen_objects.cpp
+void run_objects(const Options& o);
 // A small map of a line on its ground, and the line drawn whole over it, for
 // tiles of `tile` pixels: what the pictures of lines show it on.
 spritegen::Image line_scene(const std::string& kind, int design, const spritegen::tiles::Tint& tint, int weather, int tile, uint64_t seed, int frame = 0);

@@ -1,8 +1,8 @@
 // Tile generator checks for lines on maps (see lines.hpp and sheets.hpp):
 //  * lines_text: a map with lines and poles reads from text and writes back as the same map; a row of a line is
 //    not taken for a comment; a wrong line of the text is refused, and the error names it
-//  * lines_bake: a map with lines, buildings and poles bakes into a layer per line after its ground, then the
-//    buildings, then the poles; every frame of the baked map is the map drawn whole (render_map) at every size;
+//  * lines_bake: a map with lines, buildings and poles bakes into a layer per line after its ground, then what
+//    stands, then the poles; every frame of the baked map is the map drawn whole (render_map) at every size;
 //    the tiles of a line layer are those of its drawer, and of the static set; no thing stands on a line or at a
 //    pole; the JSON names the layers of lines and their tiles' shapes and fittings, the map for Tiled has them
 //  * lines_poles: poles stand at the points of their path and every few tiles between; a path off the map or a
@@ -10,7 +10,7 @@
 //    poles, and its shadow falls on the ground to the right, in two steps
 //  * lines_scenes: the sample maps with lines (the village, the town, the works, the station, the mine) for
 //    several seeds: their lines keep to their ground, every layer has a line, and the map baked is the map drawn
-//    whole
+//    whole; the mine has a line of poles from north to south, and no pole stands on its rails
 #include <algorithm>
 #include <cstring>
 #include <set>
@@ -166,8 +166,8 @@ TEST_SUITE(lines_bake) {
         const Baked b = bake(spec);
         // the layers: the ground, a layer per line, the buildings, the poles; the things after them all
         const bool order = b.layers.size() == 6 && !b.layers[0].is_line && b.layers[1].is_line && b.layers[1].name == "fence" && b.layers[2].name == "wall" &&
-                           b.layers[3].name == "conduit" && b.layers[4].buildings && b.layers[4].name == "buildings" && b.layers[5].poles && b.layers[5].name == "poles";
-        CHECK(order, "at %d: the farm bakes into %zu layers, not ground, fence, wall, conduit, buildings and poles", T, b.layers.size());
+                           b.layers[3].name == "conduit" && b.layers[4].whole && b.layers[4].name == "standing" && b.layers[5].poles && b.layers[5].name == "poles";
+        CHECK(order, "at %d: the farm bakes into %zu layers, not ground, fence, wall, conduit, standing and poles", T, b.layers.size());
         CHECK(b.frames == kLineFrames && (b.things_after < 0 || b.things_after == static_cast<int>(b.layers.size()) - 1), "at %d: %d frames, things after layer %d", T, b.frames,
               b.things_after);
         for (const int f : {0, 3, 7}) {
@@ -337,5 +337,12 @@ TEST_SUITE(lines_scenes) {
                 if (spec.lines[0].on[static_cast<std::size_t>(j) * spec.W + i])
                     for (int c = 0; c < 4; ++c) off += mine.get(i + c % 2, j + c / 2) == 4;
         CHECK(off == 0, "mine seed %d: %d corners of the rails on the mesa", static_cast<int>(seed), off);
+        // the mine's poles: one line of them from north to south, and none of them on a tile of the rails
+        int on_rails = 0, north_south = 0;
+        for (const PoleLine& line : spec.poles) {
+            north_south += line.points.size() == 2 && line.points[0].first == line.points[1].first;
+            for (const auto& [i, j] : pole_sites(line)) on_rails += spec.lines[0].on[static_cast<std::size_t>(j) * spec.W + i] != 0;
+        }
+        CHECK(north_south == 1 && on_rails == 0, "mine seed %d: %d lines of poles from north to south, %d poles on the rails", static_cast<int>(seed), north_south, on_rails);
     }
 }

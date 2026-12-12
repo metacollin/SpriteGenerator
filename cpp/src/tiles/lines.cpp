@@ -109,12 +109,26 @@ uint8_t LineGrid::mask(int i, int j) const {
 LineTile LineGrid::tile(int i, int j) const {
     LineTile t;
     t.mask = mask(i, j);
-    if (t.mask && straight_mask(t.mask)) t.variant = variant[static_cast<std::size_t>(j) * W + i];
+    if (t.mask && straight_mask(t.mask)) {
+        const std::size_t k = static_cast<std::size_t>(j) * W + i;
+        t.variant = variant[k];
+        if (t.variant == 0 && k < pattern.size()) t.pattern = pattern[k];
+    }
     return t;
 }
 
 void fit_fittings(LineGrid& grid, const LineKind& kind, uint64_t seed, uint64_t salt_value) {
     std::fill(grid.variant.begin(), grid.variant.end(), 0);
+    grid.pattern.assign(grid.on.size(), 0);
+    // the patterns of the middles of straight tiles: from the seed and the place of the tile alone
+    if (kind.patterns > 1)
+        for (int j = 0; j < grid.H; ++j)
+            for (int i = 0; i < grid.W; ++i)
+                if (straight_mask(grid.mask(i, j)))
+                    grid.pattern[static_cast<std::size_t>(j) * grid.W + i] = static_cast<uint8_t>(
+                        mix64(seed ^ mix64(salt("line_patterns") + salt_value * 0x9E3779B97F4A7C15ull) ^
+                              mix64(static_cast<uint64_t>(i) * 0x10001ull + static_cast<uint64_t>(j) * 0x1000193ull)) %
+                        static_cast<uint64_t>(kind.patterns));
     const int K = static_cast<int>(kind.fittings.size());
     if (K == 0) return;
     for (int dir = 0; dir < 2; ++dir) {
@@ -207,7 +221,7 @@ struct LineDrawer::Impl {
         const int T = c.T;
         for (const PieceRef& p : pieces) {
             Pen pen(b, c, p.i * T - x0, p.j * T - y0);
-            if (p.type == 2) def->node(pen, p.t.mask, straight_mask(p.t.mask) ? p.t.variant : 0);
+            if (p.type == 2) def->node(pen, p.t.mask, straight_mask(p.t.mask) ? p.t.variant : 0, p.t.pattern);
             else def->run(pen, p.type == 0);
             pen.finish();
         }
@@ -242,8 +256,9 @@ struct LineDrawer::Impl {
 
     LineTile normal(LineTile t) const {
         t.mask &= 15;
-        const int K = static_cast<int>(def->info.fittings.size());
+        const int K = static_cast<int>(def->info.fittings.size()), P = def->info.patterns;
         t.variant = straight_mask(t.mask) && K > 0 ? static_cast<uint8_t>(t.variant % (K + 1)) : 0;
+        t.pattern = straight_mask(t.mask) && t.variant == 0 && P > 1 ? static_cast<uint8_t>(t.pattern % P) : 0;
         return t;
     }
 };
@@ -256,12 +271,13 @@ const LineLook& LineDrawer::look() const { return impl_->look; }
 int LineDrawer::tile_size() const { return impl_->base.T; }
 int LineDrawer::frames() const { return impl_->frames; }
 int LineDrawer::fittings() const { return static_cast<int>(impl_->def->info.fittings.size()); }
+int LineDrawer::patterns() const { return impl_->def->info.patterns; }
 int LineDrawer::reach() const { return impl_->base.R; }
 
 const Image& LineDrawer::tile(LineTile t, int frame) {
     t = impl_->normal(t);
     const int f = impl_->wrap_frame(frame);
-    const uint32_t key = static_cast<uint32_t>(t.mask) | (static_cast<uint32_t>(t.variant) << 4) | (static_cast<uint32_t>(f) << 12);
+    const uint32_t key = static_cast<uint32_t>(t.mask) | (static_cast<uint32_t>(t.variant) << 4) | (static_cast<uint32_t>(t.pattern) << 8) | (static_cast<uint32_t>(f) << 12);
     const auto found = impl_->tiles.find(key);
     if (found != impl_->tiles.end()) return found->second;
     const int T = impl_->base.T;

@@ -2,12 +2,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "spritegen/tiles/automata.hpp"
+#include "spritegen/tiles/objects.hpp"
 
 namespace spritegen::tiles {
 
@@ -606,6 +609,119 @@ std::vector<MapLines> town_lines(uint64_t seed, const Staging& g) {
     return {railing.line, pickets.line};
 }
 
+namespace {
+
+// A row of cells of rule 90 run for a few steps from a start that is its own mirror image (bits of `h`), with nothing
+// beyond either end: a rhythm that is symmetric along its row.
+std::vector<uint8_t> rhythm(int n, uint64_t h) {
+    std::vector<uint8_t> row(static_cast<std::size_t>(std::max(n, 0)), 0);
+    for (int k = 0; k < (n + 1) / 2; ++k)
+        if ((h >> (k % 48)) & 1) row[static_cast<std::size_t>(k)] = row[static_cast<std::size_t>(n - 1 - k)] = 1;
+    const int steps = 1 + static_cast<int>((h >> 52) % 3);
+    for (int s = 0; s < steps; ++s) {
+        std::vector<uint8_t> next(row.size(), 0);
+        for (int k = 0; k < n; ++k) {
+            const int l = k > 0 ? row[static_cast<std::size_t>(k - 1)] : 0, r = k + 1 < n ? row[static_cast<std::size_t>(k + 1)] : 0;
+            next[static_cast<std::size_t>(k)] = static_cast<uint8_t>(l ^ r);
+        }
+        row = next;
+    }
+    return row;
+}
+
+Building an_object(const char* kind, int x, int y, int w, int h) {
+    Building b;
+    b.kind = kind;
+    b.x = x, b.y = y, b.w = w, b.h = h;
+    return b;
+}
+
+// The tiles of a map that something stands or lies on: buildings, lines, objects.
+struct Taken {
+    int W, H;
+    std::vector<uint8_t> at;
+    Taken(int W_, int H_) : W(W_), H(H_), at(static_cast<std::size_t>(W_) * H_, 0) {}
+    bool taken(int i, int j) const { return i < 0 || j < 0 || i >= W || j >= H || at[static_cast<std::size_t>(j) * W + i]; }
+    void take(int x0, int y0, int x1, int y1) {
+        for (int j = std::max(0, y0); j < std::min(H, y1); ++j)
+            for (int i = std::max(0, x0); i < std::min(W, x1); ++i) at[static_cast<std::size_t>(j) * W + i] = 1;
+    }
+    // is a tile free, with no lamp or sign within two tiles of it?
+    bool clear(int i, int j, const std::vector<Building>& near) const {
+        if (taken(i, j)) return false;
+        for (const Building& b : near)
+            if (std::abs(b.x - i) <= 2 && std::abs(b.y - j) <= 2) return false;
+        return true;
+    }
+};
+
+}  // namespace
+
+std::vector<Building> town_objects(uint64_t seed, const Staging& g) {
+    enum : uint8_t { kWater, kDirt, kGrass, kCobble };
+    const TownPlan t = town_plan(seed, g);
+    const TileMap& m = t.ground;
+    Taken taken(m.W, m.H);
+    for (const Building& b : t.houses) taken.take(b.x, b.y, b.x + b.w, b.y + b.h);
+    for (const MapLines& l : town_lines(seed, g))
+        for (int j = 0; j < m.H; ++j)
+            for (int i = 0; i < m.W; ++i)
+                if (l.on[static_cast<std::size_t>(j) * m.W + i]) taken.take(i, j, i + 1, j + 1);
+    FeatureRng r(seed, salt("town_objects"));
+    std::vector<Building> out;
+    // Signs where the street from the north crosses the two upper streets, at the corners on their south side,
+    // pointing along the street toward the canal.
+    for (const auto& [i, j, points] : {std::tuple<int, int, int>{14, 8, 0}, std::tuple<int, int, int>{16, 18, 1}}) {
+        if (!taken.clear(i, j, out)) continue;
+        Building sign = an_object("sign", i, j, 1, 1);
+        sign.shape = 0;  // an arrow
+        sign.roof = points;
+        out.push_back(sign);
+        taken.take(i, j, i + 1, j + 1);
+    }
+    // Lamps along a run of tiles, at most one in every `every`, in a rhythm of rule 90 that is symmetric along the run.
+    const auto lamps = [&](std::vector<std::pair<int, int>> run, int make, int every) {
+        if (static_cast<int>(run.size()) < every) return;
+        const int n = (static_cast<int>(run.size()) + every - 1) / every, first = (static_cast<int>(run.size()) - (every * (n - 1) + 1)) / 2;
+        const uint64_t h = r.next();
+        std::vector<uint8_t> row = rhythm(n, h);
+        int lit = 0;
+        for (const uint8_t v : row) lit += v;
+        if (lit < 2 && n >= 2) row.front() = row.back() = 1;  // a street has a lamp at each end at least
+        for (int k = 0; k < n; ++k) {
+            if (!row[static_cast<std::size_t>(k)]) continue;
+            const auto [i, j] = run[static_cast<std::size_t>(first + every * k)];
+            if (!taken.clear(i, j, out)) continue;
+            Building lamp = an_object("lamp", i, j, 1, 1);
+            lamp.wall = make;
+            out.push_back(lamp);
+            taken.take(i, j, i + 1, j + 1);
+        }
+    };
+    // along the quay, by the railing, between the streets that cross the canal: lanterns, further apart than along a
+    // street (they stand one behind another on the screen), none so near the top of the map that its lantern is cut off
+    std::vector<std::pair<int, int>> quay;
+    for (int j = 3; j <= m.H; ++j) {
+        const bool on = j < m.H && m.get(27, j) == kCobble && m.get(28, j) == kCobble && m.get(27, j + 1) == kCobble && m.get(28, j + 1) == kCobble &&
+                        m.get(29, j) == kWater && m.get(29, j + 1) == kWater;
+        if (on) quay.push_back({27, j});
+        else {
+            lamps(quay, 0, 4);
+            quay.clear();
+        }
+    }
+    // along the south side of the two upper streets, west and east of the street from the north: one kind of lamp to a street
+    for (const int row : {8, 18}) {
+        const int make = r.chance(0.5) ? 1 : 0;
+        for (const auto& [a, b] : {std::pair<int, int>{0, 13}, std::pair<int, int>{17, 26}}) {
+            std::vector<std::pair<int, int>> run;
+            for (int i = a; i <= b; ++i) run.push_back({i, row});
+            lamps(run, make, 3);
+        }
+    }
+    return out;
+}
+
 TileMap winter_map(uint64_t seed, const Staging& g) {
     enum : uint8_t { kWater, kIce, kDirt, kGrass, kSnow, kCobble };
     TileMap m(18, 12, g, seed);
@@ -833,6 +949,46 @@ std::vector<PoleLine> works_poles(uint64_t seed, const Staging& g) {
     return {line};
 }
 std::vector<Building> works_buildings(uint64_t seed, const Staging& g) { return works_plan(seed, g).buildings; }
+
+std::vector<Building> works_objects(uint64_t seed, const Staging& g) {
+    const Plan t = works_plan(seed, g);
+    const WorksSite w = works_site(seed);
+    Taken taken(t.ground.W, t.ground.H);
+    for (const Building& b : t.buildings) taken.take(b.x, b.y, b.x + b.w, b.y + b.h);
+    for (const MapLines& l : works_lines(seed, g))
+        for (int j = 0; j < t.ground.H; ++j)
+            for (int i = 0; i < t.ground.W; ++i)
+                if (l.on[static_cast<std::size_t>(j) * t.ground.W + i]) taken.take(i, j, i + 1, j + 1);
+    taken.take(w.bridge - 1, 9, w.bridge + 2, t.ground.H);  // the walk
+    FeatureRng r(seed, salt("works_goods"));
+    std::vector<Building> out;
+    // Goods on the apron by the door of a hall, to one side of it: the way in, a tile either side of the door, stays clear.
+    for (const Building& h : t.buildings) {
+        const bool here = r.chance(0.75);
+        const bool left = r.chance(0.5);
+        const int wide = 2 + r.below(2), deep = 1 + r.below(2);
+        if (!here) continue;
+        const BuildingOpening door = building_openings(h, seed)[0];
+        const int d0 = door.x0 / 32 - 1, d1 = (door.x1 - 1) / 32 + 1;  // the door's tiles, and one more each side
+        for (const bool side : {left, !left}) {
+            // as wide as there is room for, up to `wide`, beside the way in and in front of the hall
+            int x0 = side ? std::max(h.x, d0 - wide) : d1 + 1, x1 = side ? d0 : std::min(h.x + h.w, d1 + 1 + wide);
+            const int y0 = h.y + h.h, y1 = y0 + deep;
+            const auto free = [&](int a, int b) {
+                for (int j = y0; j < y1; ++j)
+                    for (int i = a; i < b; ++i)
+                        if (taken.taken(i, j)) return false;
+                return b > a;
+            };
+            while (x1 > x0 && !free(x0, x1)) side ? ++x0 : --x1;
+            if (x1 - x0 < 1) continue;
+            out.push_back(an_object("goods", x0, y0, x1 - x0, deep));
+            taken.take(x0, y0, x1, y1);
+            break;
+        }
+    }
+    return out;
+}
 TileMap station_map(uint64_t seed, const Staging& g) { return station_plan(seed, g).ground; }
 
 std::vector<MapLines> station_lines(uint64_t seed, const Staging& g) {
@@ -918,8 +1074,9 @@ std::vector<MapLines> mine_lines(uint64_t seed, const Staging& g) {
 std::vector<PoleLine> mine_poles(uint64_t seed, const Staging& g) {
     (void)g;
     const MineSite s = mine_site(seed);
-    // beside the track along the mesa, a few tiles south of it, up to the track that crosses it
-    return {PoleLine{{{1, s.main + 4}, {s.cross - 2, s.main + 4}}}};
+    // beside the track along the mesa, a few tiles south of it, up to the track that crosses it; and one from north to
+    // south by the east edge, over the siding to the yard (its cross-arms face the viewer, its wires run up the screen)
+    return {PoleLine{{{1, s.main + 4}, {s.cross - 2, s.main + 4}}}, PoleLine{{{20, 7}, {20, 13}}}};
 }
 std::vector<Building> walled_buildings(uint64_t seed, const Staging& g) { return walled_plan(seed, g).buildings; }
 

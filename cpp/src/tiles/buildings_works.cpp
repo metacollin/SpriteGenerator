@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "buildings_internal.hpp"
+#include "solids.hpp"
 #include "spritegen/tiles/layout.hpp"
 
 namespace spritegen::tiles::building_detail {
@@ -295,63 +296,11 @@ void draw_hall(const Scale& S, Pic& p, const Building& s, const Tint& tint, int 
             }
         for (int x = lx0; x < lx1 + S.px(4); ++x) p.shade(x, ly1, -2), p.shade(x, ly1 + 1, -1);
     }
-    // ---- the stack: a round chimney of brick, banded with stone, two tiles above the ridge. Seen as everything is,
-    // the front half of its round side shows, and the top of its crown whole: a circle that lies flat keeps its
-    // shape, a ring of stone round the dark flue, the far side of the flue's inside catching a little light.
-    const int sx = h.stack_x, sw = S.px(18), base = ridge_bot + S.px(16), top = -S.px(26);
-    const int hc = S.px(3);                                                  // the rows of the crown's round side
-    const double r = sw / 2, rc = r + S.px(2), rh = r - S.px(2), yc = top - 1 - rc;  // the stack, its crown, the flue; the middle of the crown's top
-    for (int y = top + S.px(6); y < base + S.px(6); ++y)  // its shade on the roof
-        for (int x = sx + sw / 2; x < sx + sw / 2 + S.px(6); ++x)
-            if (y > ridge_top) p.shade(x, y, x < sx + sw / 2 + S.px(4) ? -2 : -1);
-    {
-        const int band = S.px(24), stone = S.px(4), bc2 = S.px(4), bl2 = S.px(5);  // bands of stone; courses and bricks
-        for (int x = sx - sw / 2; x < sx + sw / 2; ++x) {
-            // its side, from where it meets the crown (a half circle) down to the roof
-            const double dx = x + 0.5 - sx, edge = yc + hc + std::sqrt(std::max(0.0, r * r - dx * dx));
-            for (int y = static_cast<int>(std::floor(yc + hc)); y < base; ++y) {
-                if (y + 0.5 <= edge) continue;
-                // round: lit on the left, in shade on the right, in bands
-                const int u = x - (sx - sw / 2);
-                static const int across[18] = {4, 5, 6, 7, 7, 6, 6, 5, 5, 5, 4, 4, 4, 3, 3, 2, 2, 1};
-                int tone = across[u * 18 / sw];
-                const int v = base - 1 - y;
-                if (v % band < stone) {
-                    p.put(x, y, kStonePale, tone + (v % band == stone - 1 ? 1 : 0));  // a band of stone
-                    continue;
-                }
-                if (v % bc2 == bc2 - 1 || floor_mod(u + (v / bc2 % 2) * S.px(2), bl2) == bl2 - 1) tone -= 1;  // the courses of brick
-                p.put(x, y, kBrick, tone - (y < top + S.px(14) ? 1 : 0));                                   // soot near its top
-                if (!S.small() && y < top + S.px(14) && hash3(s.seed, x, y) % 3 == 0) p.put(x, y, kSoot, 3);
-            }
-        }
-        for (int x = sx - sw / 2 - S.px(2); x < sx + sw / 2 + S.px(2); ++x) {
-            const double dx = x + 0.5 - sx;
-            if (std::abs(dx) >= rc) continue;
-            // the crown's round side, under the front of its top
-            const int first = static_cast<int>(std::floor(yc + std::sqrt(rc * rc - dx * dx) + 0.5));
-            for (int k = 0; k < hc; ++k) p.put(x, first + k, kStonePale, k == 0 ? 7 : (k == hc - 1 ? 3 : 5));
-            // its top: the ring of stone, sooty, lit toward the upper left; in the flue the inside of its far side,
-            // which faces us, brick by the rim and darker the deeper it goes
-            for (int y = static_cast<int>(std::floor(yc - rc)); y < first; ++y) {
-                const double dy = y + 0.5 - yc, d2 = dx * dx + dy * dy;
-                if (d2 > rc * rc) continue;
-                if (d2 <= rh * rh) {
-                    const double deep = dy + std::sqrt(rh * rh - dx * dx);  // below the far rim
-                    if (deep < S.px(4)) p.put(x, y, kBrick, deep < S.px(2) ? 3 : 2);
-                    else p.put(x, y, kSoot, deep < S.px(8) ? 2 : 1);
-                    continue;
-                }
-                if (!S.small() && d2 < (rh + S.px(2)) * (rh + S.px(2)) && hash3(s.seed, x, y) % 3 == 0) {
-                    p.put(x, y, kSoot, 3);
-                    continue;
-                }
-                p.put(x, y, kStonePale, dx + dy < -0.5 * rc ? 5 : (dx + dy > 0.6 * rc ? 3 : 4));
-            }
-        }
-    }
     cast_shadow(S, p, W, H);
-    if (s.smoke == 1) smoke(S, p, sx - S.px(2), static_cast<int>(std::floor(yc)), frame, true);
+    // ---- the stack, on the ridge (drawn after the shadow of the hall: its own falls on the roof)
+    const StackPlan st = hall_stack(S, H, Hf, ridge_bot, h.stack_x);
+    draw_stack(S, p, st, s.seed, snowy, ridge_bot, eave);
+    if (s.smoke == 1) smoke(S, p, static_cast<int>(st.mouth_x()) - S.px(2), static_cast<int>(std::floor(st.mouth_y())), frame, true);
 }
 
 void settle_hall(Building& s, FeatureRng& rng) {
@@ -633,6 +582,94 @@ bool hall_moves(const Building& b) { return b.smoke == 1; }
 bool module_moves(const Building&) { return true; }
 
 }  // namespace
+
+// ================================================================ stack ==
+
+StackPlan hall_stack(const Scale& S, int H, int Hf, int ridge, int x) {
+    StackPlan st;
+    st.x = x;
+    st.r = S.px(18) / 2;
+    st.crown = st.r + S.px(2);
+    st.flue = st.r - S.px(2);
+    st.crown_h = S.px(3);
+    // the south slope of the roof: from the eaves (the top of the front, Hf up over the foot of the front on row
+    // H) it rises 0.9 of its run; a point of it on the ground at depth y is on row 1.9 y - Hf - 0.9 H of the screen
+    st.roof_y0 = H;
+    st.roof_z0 = Hf;
+    st.roof_slope = -0.9;
+    // the axis stands on the ridge, where the slope meets the row on which the ridge ends; the middle of the top
+    // of the crown is as high on the screen as it always was, 38 pixels above the hall on tiles of 32
+    st.gy = (ridge + Hf + 0.9 * H) / 1.9;
+    st.top = st.gy + S.px(38);
+    return st;
+}
+
+void draw_stack(const Scale& S, Pic& p, const StackPlan& st, uint64_t seed, bool snowy, int roof_from, int roof_to) {
+    Solids so(p);
+    so.floor(st.roof_y0, st.roof_z0, st.roof_slope);
+    const auto roof_at = [&](double y) { return st.roof_z0 + st.roof_slope * (y - st.roof_y0); };
+    const double foot = roof_at(st.gy + st.crown), neck = st.top - st.crown_h;
+    // the inside of the flue, seen through its mouth: the far side faces us, brick by the rim, soot further down
+    const auto flue = [&](const Surf& f) {
+        if (f.v < S.px(4)) return Paint{kBrick, f.v < S.px(2) ? 3 : 2};
+        return Paint{kSoot, f.v < S.px(8) ? 2 : 1};
+    };
+    // the shaft: courses of brick, half a brick apart, and every so far a band of stone, all of them level rings
+    // round it; a darker course where it meets the roof; soot near the top
+    const int band = S.px(24), stone = S.px(4), course = S.px(4), brick = S.px(5), bond = S.px(2), soot = S.px(14);
+    so.cylinder(V3{st.x, st.gy, foot}, st.r, neck - foot, [&](const Surf& f) {
+        if (f.face == Face::inside) return flue(f);
+        if (f.face != Face::side) return Paint{kSoot, 1};  // under the crown
+        const int down = static_cast<int>(std::floor(neck - f.p.z));  // rows below the crown
+        const bool low = f.p.z - roof_at(f.p.y) < 1;
+        int tone = f.band - (low ? 1 : 0);
+        const int in_band = floor_mod(down, band);
+        if (in_band >= band - stone) return Paint{kStonePale, tone + (in_band == band - stone ? 1 : 0)};
+        const int c = floor_div(down, course);
+        const int along = static_cast<int>(std::floor(f.u)) + (c % 2) * bond;
+        if (floor_mod(down, course) == course - 1 || floor_mod(along, brick) == brick - 1) tone -= 1;
+        if (down < soot) {
+            if (!S.small() && hash3(seed, along, down) % 3 == 0) return Paint{kSoot, 3};
+            tone -= 1;
+        }
+        return Paint{kBrick, tone};
+    }, st.flue);
+    // the crown: a ring of stone round the mouth, seen whole from above; its round side under it, lit under the
+    // rim; snow on it in a frost, but not by the warm mouth
+    const double sooty = st.flue + S.px(2);
+    so.cylinder(V3{st.x, st.gy, neck}, st.crown, st.crown_h, [&](const Surf& f) {
+        if (f.face == Face::inside) return flue(f);
+        if (f.face == Face::side) {
+            const int row = static_cast<int>(std::floor(st.crown_h - f.v));  // 0 under the rim
+            return Paint{kStonePale, f.band + (row == 0 ? 2 : (row >= st.crown_h - 1 ? -2 : 0))};
+        }
+        const double d2 = f.u * f.u + f.v * f.v, lean = f.u + f.v;
+        if (snowy && d2 > sooty * sooty) return Paint{kSnow, lean < -0.3 * st.crown ? 8 : 7};
+        if (!S.small() && d2 < sooty * sooty && hash3(seed, static_cast<int>(std::floor(f.u)) + 4096, static_cast<int>(std::floor(f.v)) + 4096) % 3 == 0)
+            return Paint{kSoot, 3};
+        return Paint{kStonePale, lean < -0.5 * st.crown ? 5 : (lean > 0.6 * st.crown ? 3 : 4)};
+    }, st.flue);
+    // its shade on the roof, by the one light: the pixels of the south slope whose point the stack keeps from it,
+    // two tones darker, and one along the far side of the shade
+    const double tall = st.top - foot;
+    const int x0 = static_cast<int>(std::floor(st.x)) - st.crown - 1, x1 = static_cast<int>(std::ceil(st.x + st.crown + tall)) + 1;
+    const int w = x1 - x0 + 1, rows = std::max(0, roof_to - roof_from);
+    std::vector<uint8_t> core(static_cast<std::size_t>(w) * static_cast<std::size_t>(rows), 0);
+    const auto roof = [&](int x, int y) { return y >= roof_from && y < roof_to && x >= x0 && x <= x1 && so.owner(x, y) < 0 && p.solid(x, y); };
+    const auto shaded = [&](int x, int y) { return roof(x, y) && core[static_cast<std::size_t>(y - roof_from) * w + (x - x0)]; };
+    for (int y = roof_from; y < roof_to; ++y)
+        for (int x = x0; x <= x1; ++x) {
+            if (!roof(x, y)) continue;
+            const double gy = (y + 0.5 + st.roof_z0 - st.roof_slope * st.roof_y0) / (1 - st.roof_slope);
+            if (!so.lit(V3{x + 0.5, gy, roof_at(gy)})) core[static_cast<std::size_t>(y - roof_from) * w + (x - x0)] = 1;
+        }
+    for (int y = roof_from; y < roof_to; ++y)
+        for (int x = x0; x <= x1; ++x) {
+            if (!roof(x, y)) continue;
+            if (shaded(x, y)) p.shade(x, y, -2);
+            else if (shaded(x - 1, y) || shaded(x, y - 1)) p.shade(x, y, -1);
+        }
+}
 
 const Kind& hall_kind() {
     static const Kind kind = {

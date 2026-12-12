@@ -14,7 +14,9 @@
 #include "spritegen/rng.hpp"
 #include "spritegen/tiles/automata.hpp"
 #include "spritegen/tiles/style.hpp"
+#include "lines_internal.hpp"
 #include "spritegen/tiles/details.hpp"
+#include "spritegen/tiles/objects.hpp"
 #include "spritegen/tiles/paint.hpp"
 
 namespace spritegen::tiles {
@@ -31,6 +33,11 @@ Inks building_inks(const Tint& t) {
     const Ramp shade = ramp_of(t, Stuff::gloom, shade_light, 0.040, world_of(t) == 0 ? 270 : 255, 0.5);
     k.add(with_alpha(shade, 120));
     k.add(with_alpha(shade, 60));
+    // the shadow of an object: that of the things and the poles, in their two steps
+    Ramp thing;
+    thing.fill(thing_shadow(t));
+    k.add(with_alpha(thing, 92));
+    k.add(with_alpha(thing, 46));
     k.add(fr.ramps[0]);
     k.add(fr.ramps[1]);
     k.add(fr.ramps[2]);
@@ -93,6 +100,11 @@ Inks building_inks(const Tint& t) {
     const Ramp coal = ramp_of(t, Stuff::gloom, 0.620, 0.010, 250, 0.6);
     k.add(with_alpha(coal, 215));
     k.add(with_alpha(coal, 140));
+    // objects: wood as the fences have it, new, worn and old; hessian; the light of a bulb; white paint
+    for (int w = 0; w < 3; ++w) k.add(line_detail::wood_ramp(t, w));
+    k.add(ramp_of(t, Stuff::straw, 0.640, 0.055, 72, 0.9));
+    k.add(ramp_of(t, Stuff::glow, 0.860, 0.050, 95));
+    k.add(ramp_of(t, Stuff::dye, 0.800, 0.018, 95, 0.9));
     return k;
 }
 
@@ -203,7 +215,7 @@ void cast_shadow(const Scale& S, Pic& p, int W, int H) {
     const Canvas before = p.c;
     const auto stood = [&](int x, int y) {
         if (!p.in(x, y)) return false;
-        return before.px[p.at(x, y)].ramp > kShade2;
+        return stands(before.px[p.at(x, y)].ramp);
     };
     const int reach = S.px(9), strong = S.px(5);
     for (int y = -p.M; y < H + p.M; ++y)
@@ -223,17 +235,21 @@ const std::vector<const Kind*>& kinds() {
     return all;
 }
 
+}  // namespace
+
 const Kind* kind_of(std::string_view name) {
     for (const Kind* k : kinds())
         if (name == k->info.name) return k;
     return nullptr;
 }
 
-// The scale of tiles of `tile` pixels; a size that is not one of 16, 24 and
-// 32 counts as the nearest of them.
 Scale scale_of(int tile) { return Scale{tile <= 16 ? 16 : (tile <= 24 ? 24 : 32)}; }
 
-}  // namespace
+Image drawn(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, int part) {
+    Pic p(S.T * s.w, S.T * s.h, S.px(kBuildingReach));
+    kind_of(s.kind)->draw(S, p, s, tint, std::clamp(weather, 0, 2), ((frame % kSmokeFrames) + kSmokeFrames) % kSmokeFrames, part);
+    return render(p.c, inks, sprite_smoothing(S.T));
+}
 
 }  // namespace building_detail
 
@@ -331,17 +347,6 @@ Building settled(const Building& b, uint64_t map_seed) {
     return s;
 }
 
-namespace {
-
-// A building, or a part of it, drawn alone for tiles of S.T pixels.
-Image drawn(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, int part) {
-    Pic p(S.T * s.w, S.T * s.h, S.px(kBuildingReach));
-    kind_of(s.kind)->draw(S, p, s, tint, std::clamp(weather, 0, 2), ((frame % kSmokeFrames) + kSmokeFrames) % kSmokeFrames, part);
-    return render(p.c, inks, sprite_smoothing(S.T));
-}
-
-}  // namespace
-
 Image draw_building(const Building& b, const Tint& tint, uint64_t map_seed, int weather, int frame, int tile) {
     const Building s = settled(b, map_seed);
     if (!kind_of(s.kind)) return Image{};
@@ -349,30 +354,7 @@ Image draw_building(const Building& b, const Tint& tint, uint64_t map_seed, int 
 }
 
 Image draw_buildings(const std::vector<Building>& list, int W, int H, const Tint& tint, uint64_t map_seed, int weather, int frame, int tile) {
-    const Scale S = scale_of(tile);
-    const int T = S.T, M = S.px(kBuildingReach);
-    Image img;
-    img.resize(W * T, H * T);
-    const Inks inks = building_inks(tint);
-    std::vector<Building> all;
-    for (const Building& b : list)
-        if (kind_of(b.kind)) all.push_back(settled(b, map_seed));
-    std::vector<std::size_t> order(all.size());
-    for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
-    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
-        const Building &p = all[a], &q = all[b];
-        return p.y + p.h != q.y + q.h ? p.y + p.h < q.y + q.h : p.x < q.x;
-    });
-    // what lies behind everything else first (the far sides of town walls), then the rest from north to south
-    for (const std::size_t i : order) {
-        const Building& b = all[i];
-        if (kind_of(b.kind)->has_back) over_at(img, drawn(S, b, tint, inks, weather, frame, 1), b.x * T - M, b.y * T - M);
-    }
-    for (const std::size_t i : order) {
-        const Building& b = all[i];
-        over_at(img, drawn(S, b, tint, inks, weather, frame, kind_of(b.kind)->has_back ? 2 : 0), b.x * T - M, b.y * T - M);
-    }
-    return img;
+    return draw_standing(list, {}, W, H, tint, map_seed, weather, frame, tile);
 }
 
 std::vector<BuildingOpening> building_openings(const Building& b, uint64_t map_seed, int tile) {

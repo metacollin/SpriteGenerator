@@ -77,6 +77,13 @@ TileMap maze_map(uint64_t seed, const Staging& g);
 // their doors on a street.
 TileMap town_map(uint64_t seed, const Staging& g);
 std::vector<Building> town_buildings(uint64_t seed, const Staging& g);
+// The town's objects (see objects.hpp): lanterns along the quay by the canal
+// (one in every four tiles at most) and lamps along the south side of the two
+// upper streets (one in every three), one kind to a street, in a rhythm of
+// rule 90 that is symmetric along each run, none within two tiles of
+// another; signs where the street from the north crosses them. They keep off
+// the houses and the lines.
+std::vector<Building> town_objects(uint64_t seed, const Staging& g);
 // Winter for winter_grounds(): a pond frozen over, with open water in its
 // middle, in a field of snow; a patch where the grass shows through, a path
 // and a little paving.
@@ -88,6 +95,10 @@ TileMap winter_map(uint64_t seed, const Staging& g);
 // the canal.
 TileMap works_map(uint64_t seed, const Staging& g);
 std::vector<Building> works_buildings(uint64_t seed, const Staging& g);
+// Goods (see objects.hpp) on the apron of most halls, beside the door: the
+// way in and a tile on either side of it stay clear, and so do the pipes and
+// the walk.
+std::vector<Building> works_objects(uint64_t seed, const Staging& g);
 // A station for station_grounds(): plating with two rows of modules
 // (station_buildings()), their fronts on decks with loops of light in them,
 // a deck from north to south across both rows, and a pit under a grating
@@ -112,7 +123,8 @@ std::vector<Building> walled_buildings(uint64_t seed, const Staging& g);
 // canal, pipes across the yard, and poles with wires along the quay. The
 // station: conduits across the plating. The mine (for badlands_grounds()): a
 // mesa along the top with two adits, tracks from them down to a loading yard
-// of cobbles, with a siding and buffer stops; poles beside the tracks.
+// of cobbles, with a siding and buffer stops; poles beside the tracks, and a
+// line of them from north to south over the siding by the east edge.
 std::vector<MapLines> village_lines(uint64_t seed, const Staging& g);
 std::vector<MapLines> town_lines(uint64_t seed, const Staging& g);
 std::vector<MapLines> works_lines(uint64_t seed, const Staging& g);

@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "materials_internal.hpp"
@@ -29,6 +30,7 @@ namespace spritegen::tiles::building_detail {
 // The ramps of all buildings, in one set of inks.
 enum : uint8_t {
     kAir, kShade, kShade2,                            // nothing; shadow on the ground, strong and light
+    kThingShade, kThingShade2,                        // the shadow of an object, as things and poles cast it (thing_shadow)
     kPlaster, kBeam, kGlass, kLamp, kWattle,          // the framed wall; a window lit from within
     kStone, kStonePale, kStoneWarm, kJoint,           // stone
     kMortar, kBrick, kBrickOrange, kBrickBurnt,       // brick
@@ -42,7 +44,13 @@ enum : uint8_t {
     kHull, kHullDark, kHazard, kSolar,                        // the plating of a station; solar cells
     kCyan, kAmber, kLime, kCrimson,                           // lights
     kSmokeHeavy, kSmokeHeavyThin,                             // the smoke of a stack: coal
+    // objects
+    kWood, kWoodWorn, kWoodOld,                               // wood as the fences have it: new, worn, old
+    kSack, kBulb, kWhite,                                     // hessian; the light of a bulb; white paint
 };
+
+// What is drawn that stands: not the air, not a shadow on the ground.
+inline bool stands(uint8_t ramp) { return ramp > kThingShade2; }
 
 inline Ramp with_alpha(Ramp r, uint32_t a) {
     for (uint32_t& c : r) c = (c & 0x00FFFFFFu) | (a << 24);
@@ -68,11 +76,11 @@ struct Pic {
         if (in(x, y)) c.px[at(x, y)] = Ink{ramp, static_cast<uint8_t>(std::clamp(tone, 0, kTones - 1)), 1};
     }
     Ink get(int x, int y) const { return in(x, y) ? c.px[at(x, y)] : Ink{kAir, 0, 0}; }
-    bool solid(int x, int y) const { return get(x, y).ramp > kShade2; }
+    bool solid(int x, int y) const { return stands(get(x, y).ramp); }
     void shade(int x, int y, int d) {
         if (!in(x, y)) return;
         Ink& i = c.px[at(x, y)];
-        if (i.ramp > kShade2) i.tone = Canvas::moved(i.tone, d);
+        if (stands(i.ramp)) i.tone = Canvas::moved(i.tone, d);
     }
     void rect(int x0, int y0, int x1, int y1, uint8_t ramp, int tone) {
         for (int y = y0; y < y1; ++y)
@@ -155,5 +163,13 @@ const Kind& house_kind();
 const Kind& rampart_kind();
 const Kind& hall_kind();
 const Kind& module_kind();
+// The kind of building of that name; null if there is none.
+const Kind* kind_of(std::string_view name);
+// The scale of tiles of `tile` pixels; a size that is not one of 16, 24 and
+// 32 counts as the nearest of them.
+Scale scale_of(int tile);
+// A settled building, or a part of it (see Kind::draw), drawn alone for tiles
+// of S.T pixels on a picture of its rectangle with building_reach around it.
+Image drawn(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, int part);
 
 }  // namespace spritegen::tiles::building_detail

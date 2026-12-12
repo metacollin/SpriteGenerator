@@ -5,7 +5,8 @@
 //    round in eight; a style, the weather and a frost change what is drawn
 //  * lines_reach: the rule that keeps seams, piece by piece: a node draws inside its tile, its anti-aliasing
 //    reaching no further than the tile; a run inside the two tiles of its edge; their shadows fall inside those
-//    tiles; for every kind, design, size, two styles, three worlds, two weathers and every frame
+//    tiles; for every kind, design, size, two styles, three worlds, two weathers and every frame, and every
+//    fitting and pattern of a straight tile
 //  * lines_seams: maps of lines at random, put together from their tiles, are the lines drawn whole, in every
 //    frame, at every size, in two styles; the cells of a static set are the tiles of the drawer, and its small
 //    maps from the sheet are the maps drawn whole
@@ -145,6 +146,8 @@ TEST_SUITE(lines_reach) {
                                 std::vector<std::pair<int, LineTile>> jobs = {{1, {}}, {2, {}}};
                                 for (int m = 1; m < 16; ++m) jobs.push_back({0, LineTile{static_cast<uint8_t>(m), 0}});
                                 for (int v = 1; v <= d.fittings(); ++v) jobs.push_back({0, LineTile{5, static_cast<uint8_t>(v)}}), jobs.push_back({0, LineTile{10, static_cast<uint8_t>(v)}});
+                                for (int q = 1; q < d.patterns(); ++q)
+                                    jobs.push_back({0, LineTile{5, 0, static_cast<uint8_t>(q)}}), jobs.push_back({0, LineTile{10, 0, static_cast<uint8_t>(q)}});
                                 for (const auto& [run, tile] : jobs) {
                                     const LineDrawer::Piece p = d.piece(run, tile, f);
                                     const int x0 = 2 * T, y0 = 2 * T, x1 = 3 * T + (run == 1 ? T : 0), y1 = 3 * T + (run == 2 ? T : 0);
@@ -159,7 +162,8 @@ TEST_SUITE(lines_reach) {
                                     ++pieces;
                                     if (ink > 0 && ink_out == 0 && shade_out == 0) continue;
                                     const std::string piece = run == 1 ? "the run east" : (run == 2 ? "the run south" : "the node of mask " + std::to_string(tile.mask) +
-                                                                                                                    (tile.variant ? " with fitting " + std::to_string(tile.variant) : ""));
+                                                                                                                    (tile.variant ? " with fitting " + std::to_string(tile.variant) : "") +
+                                                                                                                    (tile.pattern ? " in pattern " + std::to_string(tile.pattern) : ""));
                                     if (++broken <= 12)
                                         CHECK(false, "%s/%s at %d, style %d, %s, weather %d, frame %d: %s draws %ld pixels, %ld beyond its reach, %ld of shadow beyond its tiles",
                                               kind.name, kind.designs[static_cast<std::size_t>(design)], T, static_cast<int>(style), biome, weather, f, piece.c_str(), ink, ink_out,
@@ -201,15 +205,17 @@ TEST_SUITE(lines_seams) {
                         const LineSet::Cell at = set.at(c);
                         if (at.mask < 0) continue;
                         ++cells;
-                        const LineTile t{static_cast<uint8_t>(at.mask), static_cast<uint8_t>(at.variant)};
+                        const LineTile t{static_cast<uint8_t>(at.mask), static_cast<uint8_t>(at.variant), static_cast<uint8_t>(at.pattern)};
                         Image cut;
                         cut.resize(T, T);
                         for (int y = 0; y < T; ++y) std::memcpy(cut.pixel(0, y), sheet.pixel((c % 16) * T, (c / 16) * T + y), static_cast<std::size_t>(T) * 4);
                         wrong += set.cell(t, at.frame) != c || cut.rgba != d.tile(t, at.frame).rgba;
                     }
-                    CHECK(wrong == 0 && cells == d.frames() * (16 + 2 * d.fittings()), "%s: %d of %d cells of the set are not the tiles they say", what.c_str(), wrong, cells);
-                    CHECK(set.cell(LineTile{3, 1}) == -1 && set.cell(LineTile{5, static_cast<uint8_t>(d.fittings() + 1)}) == -1, "%s: the set has cells it should not have",
-                          what.c_str());
+                    CHECK(wrong == 0 && cells == d.frames() * (16 + 2 * d.fittings() + 2 * (d.patterns() - 1)), "%s: %d of %d cells of the set are not the tiles they say",
+                          what.c_str(), wrong, cells);
+                    CHECK(set.cell(LineTile{3, 1}) == -1 && set.cell(LineTile{5, static_cast<uint8_t>(d.fittings() + 1)}) == -1 &&
+                              set.cell(LineTile{10, 0, static_cast<uint8_t>(d.patterns())}) == -1 && set.cell(LineTile{3, 0, 1}) == -1,
+                          "%s: the set has cells it should not have", what.c_str());
                 }
 }
 

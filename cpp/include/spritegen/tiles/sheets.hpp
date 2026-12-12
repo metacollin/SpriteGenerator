@@ -56,6 +56,10 @@
 //                              top left tile, its width and height in tiles,
 //                              and any of its choices: `wall stone`, `roof
 //                              thatch`, `storeys 2`, `seed 12` ...
+//     object crate 4 7         an object (see objects.hpp): its kind, its top
+//     object goods 9 7 2 2     left tile, its width and height in tiles if
+//                              they are not the kind's own, and any of its
+//                              choices: `stack 2`, `make iron`, `seed 5` ...
 //     poles 1 9 12 9 12 2      poles with wires (see lines.hpp) along a path
 //                              of tiles: column and row of each point
 //     lines fence pickets      a line (see lines.hpp), after the layers of
@@ -65,8 +69,8 @@
 //                              is, a dot where it is not
 //
 // A top-down map has one layer of ground, and may have lines over it,
-// buildings and poles standing on it. A side view may have several layers,
-// drawn in the order given (a wall in the background, the terrain,
+// buildings, objects and poles standing on it. A side view may have several
+// layers, drawn in the order given (a wall in the background, the terrain,
 // platforms), all of one size. Lines that start with # are comments.
 #pragma once
 
@@ -81,6 +85,7 @@
 #include "spritegen/tiles/details.hpp"
 #include "spritegen/tiles/staged.hpp"
 #include "spritegen/tiles/lines.hpp"
+#include "spritegen/tiles/objects.hpp"
 #include "spritegen/tiles/terrain.hpp"
 
 namespace spritegen::tiles {
@@ -184,10 +189,14 @@ struct MapSpec {
     double details = 1.0;  // density of the detail layer; 0: none
     int W = 0, H = 0;      // tiles
     std::vector<MapLayer> layers;
-    std::vector<Building> buildings;  // top-down maps: what stands on the ground
+    // Top-down maps: what stands on the ground, buildings and objects (see
+    // objects.hpp), drawn together from north to south; no two of them may
+    // stand on one tile.
+    std::vector<Building> buildings;
+    std::vector<Building> objects;
     // Top-down maps: lines over the ground, each in a layer of its own,
-    // drawn in the order given after the ground and before the buildings;
-    // and poles with wires, drawn after the buildings.
+    // drawn in the order given after the ground and before what stands;
+    // and poles with wires, drawn after what stands.
     std::vector<MapLines> lines;
     std::vector<PoleLine> poles;
 };
@@ -227,11 +236,11 @@ struct BakedTile {
 };
 
 struct BakedLayer {
-    std::string name;                  // the stack's name (with a number, if two layers share a stack), or "buildings"
-    // The layer of buildings (or of poles: `poles` is set as well): its tiles
-    // are cut from what is drawn whole, and have no grounds (their TileId is
-    // all zeros).
-    bool buildings = false, poles = false;
+    std::string name;                  // the stack's name (with a number, if two layers share a stack), a line's kind, "standing" or "poles"
+    // A layer cut from what is drawn whole: what stands (the buildings and
+    // the objects), or the poles (`poles` is set as well). Its tiles have no
+    // grounds (their TileId is all zeros).
+    bool whole = false, poles = false;
     // A layer of a line: its tiles are those of the kind (see lines.hpp),
     // and `line` holds the shape and fitting of each entry of `tiles`.
     bool is_line = false;
@@ -267,8 +276,9 @@ struct Baked {
     uint64_t seed = 1;
     int64_t style = -1;  // as the map said (see MapSpec::style)
     int weather = 0, codes = 0;
-    std::vector<BakedLayer> layers;  // in drawing order: the ground, then the buildings, if there are any
+    std::vector<BakedLayer> layers;  // in drawing order: the ground, the lines, what stands, the poles
     std::vector<Building> buildings;   // with all their choices made (see settled())
+    std::vector<Building> objects;     // with all their choices made (see settled_object())
     std::vector<PoleLine> poles;
     // The detail layer: drawn after layer `things_after` (-1: there is none),
     // in the order of `placed`.
@@ -317,11 +327,15 @@ std::string set_tsx(const StaticSet& set, const Image& sheet, const SetInfo& inf
 //
 // A static set of a kind of line (see lines.hpp): the 16 shapes of a tile,
 // mask 0 (no line, an empty cell) to 15; then the fittings of straight
-// tiles, variant k of mask 5 and of mask 10 side by side; then all of that
-// again for every other frame of its loop, a frame starting a row:
+// tiles, variant k of mask 5 and of mask 10 side by side; then the patterns
+// of the middle of straight tiles without a fitting (of a kind that has
+// them: the wall), pattern p of mask 5 and of mask 10 side by side; then all
+// of that again for every other frame of its loop, a frame starting a row:
 //
-//     index = mask                                     (variant 0)
-//           = 16 + 2 * (variant - 1) + (1 if mask is 10)  (variant k of 5 or 10)
+//     index = mask                                             (variant 0, pattern 0)
+//           = 16 + 2 * (variant - 1) + (1 if mask is 10)       (variant k of 5 or 10)
+//           = 16 + 2 * F + 2 * (pattern - 1) + (1 if mask is 10)  (pattern p of 5 or 10,
+//                                                               F the number of fittings)
 //     cell  = frame * cells_per_frame + index
 //     column = cell % 16, row = cell / 16
 class LineSet {
@@ -333,12 +347,12 @@ public:
     int cells_per_frame() const { return per_frame_; }
     int rows() const { return frames() * per_frame_ / 16; }
     // The cell of a tile in a frame (counting around the loop); -1 for a
-    // fitting the kind has not (on a straight tile), or for a fitting of a
-    // tile that is not straight.
+    // fitting or a pattern the kind has not (on a straight tile), for one of
+    // a tile that is not straight, or for a pattern with a fitting.
     int cell(LineTile t, int frame = 0) const;
     // What a cell shows, and in which frame; mask -1 for a cell that is not used.
     struct Cell {
-        int mask = -1, variant = 0, frame = 0;
+        int mask = -1, variant = 0, pattern = 0, frame = 0;
     };
     Cell at(int cell) const;
     Image sheet() const;
@@ -348,8 +362,8 @@ private:
     LineDrawer* drawer_;
     int per_frame_ = 16;
 };
-// The set as JSON: the size of the tiles, every tile with its mask, variant
-// and cells, and the formula. `info.stack` is unused.
+// The set as JSON: the size of the tiles, every tile with its mask, variant,
+// pattern and cells, and the formula. `info.stack` is unused.
 std::string line_set_json(const LineSet& set, const SetInfo& info);
 // The set as a Tiled tileset: an edge set (wangset type "edge") with one
 // colour, the line, so that Tiled's terrain brush draws lines; the fittings

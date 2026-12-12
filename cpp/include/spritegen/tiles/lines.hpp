@@ -44,7 +44,12 @@
 // (a flange, a valve, a lamp on a railing, a post with a cap): a tile's
 // variant. On a baked map they come from an elementary automaton read along
 // each straight run of a line (fit_fittings); in a static set they are cells
-// of their own.
+// of their own. A kind may also lay the middle of its straight tiles in
+// patterns (the stones of a dry-stone wall): a tile's pattern, drawn by its
+// node, which re-lays what the runs drew there between joints that the runs
+// share, so that the seams stay as they are. On a baked map the pattern of a
+// tile comes from the seed and the tile's place; in a static set each pattern
+// is a cell of its own.
 #pragma once
 
 #include <cstdint>
@@ -78,6 +83,9 @@ struct LineKind {
     std::vector<const char*> fittings;
     int frames = 1;      // 1, or kLineFrames for a line that moves
     bool stands = true;  // it stands up (and its node lies low in the tile)
+    // How many patterns the middle of a straight tile without a fitting comes
+    // in (pattern 0 is what the runs lay there): 1 for most kinds.
+    int patterns = 1;
 };
 const std::vector<LineKind>& line_kinds();
 const LineKind* find_line_kind(std::string_view name);
@@ -94,12 +102,15 @@ struct LineLook {
     uint64_t seed = 1;
 };
 
-// A tile of a line: its mask, and the fitting at its node (0: none; a
-// fitting on a tile that is not straight counts as none).
+// A tile of a line: its mask, the fitting at its node (0: none; a fitting on
+// a tile that is not straight counts as none), and the pattern of its middle
+// (0: as the runs lay it; a pattern counts only on a straight tile without a
+// fitting, of a kind that has patterns).
 struct LineTile {
     uint8_t mask = 0;
     uint8_t variant = 0;
-    bool operator==(const LineTile& o) const { return mask == o.mask && variant == o.variant; }
+    uint8_t pattern = 0;
+    bool operator==(const LineTile& o) const { return mask == o.mask && variant == o.variant && pattern == o.pattern; }
 };
 inline bool straight_mask(uint8_t mask) { return mask == (kLineN | kLineS) || mask == (kLineE | kLineW); }
 
@@ -108,8 +119,9 @@ struct LineGrid {
     int W = 0, H = 0;
     std::vector<uint8_t> on;       // W x H, row by row: 1 where the line is
     std::vector<uint8_t> variant;  // W x H: the fitting of each tile (0 none)
+    std::vector<uint8_t> pattern;  // W x H: the pattern of the middle of each tile (0 as the runs lay it)
     LineGrid() = default;
-    LineGrid(int W_, int H_) : W(W_), H(H_), on(static_cast<std::size_t>(W_) * H_, 0), variant(on.size(), 0) {}
+    LineGrid(int W_, int H_) : W(W_), H(H_), on(static_cast<std::size_t>(W_) * H_, 0), variant(on.size(), 0), pattern(on.size(), 0) {}
     bool at(int i, int j) const { return i >= 0 && j >= 0 && i < W && j < H && on[static_cast<std::size_t>(j) * W + i] != 0; }
     // The sides by which the line leaves the tile: its neighbours on the line; 0 off the line.
     uint8_t mask(int i, int j) const;
@@ -132,7 +144,10 @@ struct MapLines {
 // start that is its own mirror image, as the windows of a front are; a tile
 // whose cell is alive and stands alone gets a fitting, the same at both ends
 // of the run. So most of a line is plain, and its fittings lie symmetric
-// along each straight stretch. `salt` keeps the lines of a map apart.
+// along each straight stretch. Then, for a kind with patterns, the pattern of
+// every straight tile without a fitting: a hash of the seed, the salt and the
+// tile's place, not the automaton, so that the stones of a wall keep no
+// rhythm. `salt` keeps the lines of a map apart.
 void fit_fittings(LineGrid& grid, const LineKind& kind, uint64_t seed, uint64_t salt = 0);
 
 // Draws the tiles of a kind of line, and maps of it.
@@ -148,6 +163,7 @@ public:
     int tile_size() const;
     int frames() const;    // of its loop: 1 if nothing moves
     int fittings() const;  // variants beyond 0 that a straight tile can have
+    int patterns() const;  // patterns of the middle of a straight tile, 0 included
     // A tile in a frame of the loop (a frame counts around it); made when
     // first asked for, then kept. Transparent where there is nothing.
     const Image& tile(LineTile t, int frame = 0);
@@ -159,7 +175,7 @@ public:
 
     // For checks of the rule above: what one piece draws alone, on a
     // picture of 5 x 5 tiles whose middle tile is the tile the piece
-    // belongs to. A node (of that tile, with that mask and variant), or the
+    // belongs to. A node (of that tile, with its mask, variant and pattern), or the
     // run that leaves it to the east (`run` 1) or to the south (`run` 2).
     // `ink` is 1 where the piece draws or takes away what is drawn, `shade`
     // where its shadow falls (as drawn, before the anti-aliasing and the
