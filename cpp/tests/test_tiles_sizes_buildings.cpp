@@ -9,6 +9,10 @@
 //  * a town wall is refused and passed alike at every size, and the height its refusal names is enough
 //  * smoke comes round in eight frames and stays above the roof; old roofs grow moss, frost lays snow, dusk lights
 //    the windows
+//  * nothing is smoothed at 16: a building has only the alphas of its inks; at 24 and 32 its outline takes others
+//  * a map of tiles of 16 or 24 draws its buildings for that size: baked, it is its ground with the buildings drawn
+//    for the size over it; the JSON gives the doors in its pixels; things keep clear of the buildings; drawn whole,
+//    it is the map baked
 // and that every building is seen in one projection, at 16, 24 and 32 (buildings_perspective): a point z above the
 // ground at a depth gy is drawn z rows above gy, so that what lies flat keeps its shape and what runs straight back
 // runs straight up the screen
@@ -270,6 +274,85 @@ TEST_SUITE(sizes_buildings) {
             }
         CHECK(white_snow > (T * 6) * roof_rows / 2 && white_plain < 100 * area, "%d: %ld white pixels on a roof in frost, %ld in the temperate world", T, white_snow, white_plain);
         CHECK(warm > 100 * area, "%d: at dusk only %ld pixels of lit windows", T, warm);
+    }
+
+    // Nothing is smoothed at 16, as the tiles there are not: a building alone has only the alphas of its inks (opaque;
+    // its shadow, the smoke and the soot); at 24 and 32 its outline takes alphas in between.
+    {
+        const int sizes[3] = {16, 24, 32};
+        long between[3] = {0, 0, 0};
+        for (int t = 0; t < 3; ++t)
+            for (std::size_t d = 0; d < all.size(); d += 2) {
+                const Image img = draw_building(all[d], tint, 9, 1, 3, sizes[t]);
+                for (std::size_t i = 3; i < img.rgba.size(); i += 4) {
+                    const int a = img.rgba[i];
+                    between[t] += a != 0 && a != 60 && a != 120 && a != 130 && a != 140 && a != 200 && a != 215 && a != 255;
+                }
+            }
+        CHECK(between[0] == 0 && between[1] > 0 && between[2] > 0, "pixels of buildings with alphas between those of their inks: %ld at 16, %ld at 24, %ld at 32",
+              between[0], between[1], between[2]);
+    }
+
+    // A map of tiles of 16 or 24 draws its buildings for that size. A street: grass, cobbles, three houses on it.
+    for (const int T : {16, 24}) {
+        MapSpec spec;
+        spec.tile = T;
+        spec.W = 18;
+        spec.H = 10;
+        spec.seed = 4;
+        spec.weather = 1;
+        spec.details = 0;
+        spec.layers = {{"town", std::vector<uint8_t>(static_cast<std::size_t>(19 * 11), 2)}};
+        for (int j = 7; j <= 8; ++j)
+            for (int i = 0; i <= 18; ++i) spec.layers[0].ground[static_cast<std::size_t>(j * 19 + i)] = 3;
+        const int boxes[3][4] = {{1, 2, 5, 5}, {7, 1, 5, 6}, {13, 2, 4, 5}};
+        for (const auto& box : boxes) {
+            Building b;
+            b.x = box[0], b.y = box[1], b.w = box[2], b.h = box[3];
+            spec.buildings.push_back(b);
+        }
+        spec.buildings[1].smoke = 1;
+        std::string why;
+        CHECK(check_map(spec, why), "%d: the street is refused: %s", T, why.c_str());
+        const Baked baked = bake(spec);
+        CHECK(baked.T == T && baked.layers.size() == 2 && baked.layers[1].buildings, "%d: the street bakes into %zu layers of tiles of %d", T, baked.layers.size(), baked.T);
+        if (baked.layers.size() != 2) continue;
+        // baked: the ground with the buildings drawn for the size over it, in every frame
+        const Tint street{0, spec.seed};
+        Tiler tiler(weathered(stack_of("town"), spec.weather), staging_of(spec), street, spec.seed);
+        const TileMap m = tile_map(spec, 0);
+        for (const int f : {0, 3}) {
+            Image expect = tiler.assemble(m, f);
+            over(expect, draw_buildings(spec.buildings, spec.W, spec.H, street, spec.seed, spec.weather, f, T));
+            CHECK(differing_pixels(baked.picture(f), expect) == 0, "%d: frame %d: %ld pixels of the baked street are not the ground with the houses drawn for %d over it",
+                  T, f, differing_pixels(baked.picture(f), expect), T);
+        }
+        // the JSON gives the doors in pixels of the size
+        const BuildingOpening door = building_openings(spec.buildings[0], spec.seed, T)[0];
+        const std::string json = baked_json(baked, "map");
+        CHECK(json.find("{\"door\": true, \"box\": [" + std::to_string(door.x0) + ", " + std::to_string(door.y0) + ", " + std::to_string(door.x1) + ", " +
+                        std::to_string(door.y1) + "]}") != std::string::npos,
+              "%d: the JSON does not give the door of the first house in pixels of %d", T, T);
+        // with the detail layer, no thing comes near a pixel of the houses (their smoke aside); drawn whole, the map is
+        // the map baked
+        MapSpec dressed = spec;
+        dressed.details = 2;
+        for (Building& h : dressed.buildings) h.smoke = 0;
+        const Baked d = bake(dressed);
+        const Image houses = draw_buildings(dressed.buildings, spec.W, spec.H, street, spec.seed, spec.weather, 0, T);
+        int on_house = 0;
+        for (const BakedPlaced& p : d.placed) {
+            const BakedThing& t = d.thing[static_cast<std::size_t>(p.thing)];
+            const int x0 = p.x - t.foot_x, y0 = p.y - t.foot_y;
+            bool hit = false;
+            for (int y = std::max(0, y0); y < std::min(houses.height, y0 + t.h) && !hit; ++y)
+                for (int x = std::max(0, x0); x < std::min(houses.width, x0 + t.w) && !hit; ++x) hit = alpha(houses.get(x, y)) != 0;
+            on_house += hit;
+        }
+        CHECK(!d.placed.empty() && on_house == 0, "%d: %zu things placed, %d of them on a house or its shadow", T, d.placed.size(), on_house);
+        for (const int f : {0, 4})
+            CHECK(differing_pixels(render_map(dressed, f), d.picture(f)) == 0, "%d: frame %d: the street drawn whole is not the street baked (%ld pixels differ)", T, f,
+                  differing_pixels(render_map(dressed, f), d.picture(f)));
     }
 }
 

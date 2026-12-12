@@ -4,8 +4,8 @@
 //  * sizes_seams: at every size a map put together from its tiles is the map
 //    drawn in one piece, in every frame, for every stack drawn at that size
 //  * sizes_phases: water and lava are in step from tile to tile at every size
-//  * sizes_things: the things of the detail layer shrink with the tiles, and
-//    are scattered as thickly to a tile
+//  * sizes_things: the things of the detail layer shrink with the tiles, are
+//    scattered as thickly to a tile, and are not smoothed at 16
 //  * sizes_maps: a map says how large its tiles are; it reads back from text,
 //    bakes to tiles of that size, and the baked map is the map drawn whole
 #include <algorithm>
@@ -191,6 +191,22 @@ TEST_SUITE(sizes_things) {
         int outside = 0;
         for (const Placed& p : placed) outside += p.x < 0 || p.y < 0 || p.x >= 10 * T || p.y >= 8 * T;
         CHECK(outside == 0, "%d: %d things stand off the map", T, outside);
+    }
+    // Nothing is smoothed at 16, as the tiles there are not: a thing has no alphas but clear, opaque and those of its
+    // shadow; at 24 and 32 its outline takes alphas in between.
+    for (const View view : {View::top, View::side}) {
+        const int sizes[3] = {16, 24, 32};
+        long between[3] = {0, 0, 0};
+        for (int t = 0; t < 3; ++t) {
+            const DetailSet set(view, Tint{0, 5}, 5, sizes[t]);
+            for (const Detail& d : set.details())
+                for (std::size_t i = 3; i < d.image.rgba.size(); i += 4) {
+                    const int a = d.image.rgba[i];
+                    between[t] += a != 0 && a != 46 && a != 92 && a != 255;
+                }
+        }
+        CHECK(between[0] == 0 && between[1] > 0 && between[2] > 0, "%s: pixels of things with alphas in between: %ld at 16, %ld at 24, %ld at 32",
+              view == View::top ? "top-down" : "side view", between[0], between[1], between[2]);
     }
 }
 
