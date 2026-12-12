@@ -315,7 +315,7 @@ TEST_SUITE(sheets_sets) {
 
 TEST_SUITE(sheets_text) {
     // The samples: written and read back they are the same maps; and they are the maps of scenes.hpp.
-    CHECK(sample_names().size() == 12, "there are %zu samples", sample_names().size());
+    CHECK(sample_names().size() == 13, "there are %zu samples", sample_names().size());
     for (const std::string& name : sample_names()) {
         MapSpec spec;
         CHECK(sample_map(name, 3, spec), "there is no sample %s", name.c_str());

@@ -97,6 +97,9 @@ target_link_libraries(spritegen-cli PRIVATE spritegen Threads::Threads)
 add_library(spritetiles STATIC
   cpp/src/tiles/automata.cpp
   cpp/src/tiles/buildings.cpp
+  cpp/src/tiles/buildings_house.cpp
+  cpp/src/tiles/buildings_walls.cpp
+  cpp/src/tiles/buildings_works.cpp
   cpp/src/tiles/core.cpp
   cpp/src/tiles/details.cpp
   cpp/src/tiles/details_side.cpp
@@ -186,7 +189,7 @@ if(SPRITEGEN_BUILD_TESTS)
                 woods_materials woods_terrain woods_maze cave_scene
                 built_floors built_roofs built_walls built_terrain winter_grounds
                 machine_floors machine_sheets machine_scifi machine_terrain
-                buildings_choices buildings_draw buildings_motion buildings_weather buildings_bake
+                buildings_choices buildings_draw buildings_motion buildings_weather buildings_kinds buildings_walled buildings_bake
                 palettes_list palettes_inks palettes_terrain
                 sheets_sets sheets_text sheets_bake golden_tiles)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})

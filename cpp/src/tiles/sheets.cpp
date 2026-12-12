@@ -258,7 +258,10 @@ bool check_map(const MapSpec& spec, std::string& error) {
         if (!check_building(b, spec.W, spec.H, why)) return fail(why);
         for (std::size_t o = 0; o < k; ++o) {
             const Building& c = spec.buildings[o];
-            if (b.x < c.x + c.w && c.x < b.x + b.w && b.y < c.y + c.h && c.y < b.y + b.h)
+            bool overlap = false;
+            for (const Box& p : building_ground(b, spec.seed))
+                for (const Box& q : building_ground(c, spec.seed)) overlap = overlap || (p.x0 < q.x1 && q.x0 < p.x1 && p.y0 < q.y1 && q.y0 < p.y1);
+            if (overlap)
                 return fail("the buildings at " + std::to_string(c.x) + ", " + std::to_string(c.y) + " and at " + std::to_string(b.x) + ", " + std::to_string(b.y) +
                             " overlap");
         }
@@ -344,12 +347,12 @@ bool read_building(std::string_view text, Building& b, std::string& error) {
         }
         int* choice = building_choice(b, key);
         const BuildingChoice* c = nullptr;
-        for (const BuildingChoice& e : building_choices())
+        for (const BuildingChoice& e : building_choices(b.kind))
             if (key == e.key) c = &e;
         if (!choice || !c) {
             std::string known = "seed";
-            for (const BuildingChoice& e : building_choices()) known += ", " + std::string(e.key);
-            error = "'" + std::string(key) + "' is not a choice of a building (" + known + ")";
+            for (const BuildingChoice& e : building_choices(b.kind)) known += ", " + std::string(e.key);
+            error = "'" + std::string(key) + "' is not a choice of a " + b.kind + " (" + known + ")";
             return false;
         }
         *choice = -1;
@@ -367,7 +370,7 @@ bool read_building(std::string_view text, Building& b, std::string& error) {
 
 std::string write_building(const Building& b) {
     std::string out = "building " + b.kind + " " + std::to_string(b.x) + " " + std::to_string(b.y) + " " + std::to_string(b.w) + " " + std::to_string(b.h);
-    for (const BuildingChoice& c : building_choices()) {
+    for (const BuildingChoice& c : building_choices(b.kind)) {
         const int v = building_choice(b, c.key);
         if (v >= 0 && v < static_cast<int>(c.values.size())) out += std::string(" ") + c.key + " " + c.values[static_cast<std::size_t>(v)];
     }
@@ -519,7 +522,7 @@ std::string write_map(const MapSpec& spec) {
 }
 
 const std::vector<std::string>& sample_names() {
-    static const std::vector<std::string> names = {"coast", "raised", "village", "badlands", "woods", "maze", "town", "winter", "works", "station", "side", "cave"};
+    static const std::vector<std::string> names = {"coast", "raised", "village", "badlands", "woods", "maze", "town", "walled", "winter", "works", "station", "side", "cave"};
     return names;
 }
 
@@ -552,8 +555,16 @@ bool sample_map(std::string_view name, uint64_t seed, MapSpec& spec) {
         spec.buildings = town_buildings(seed, g);
     }
     else if (name == "winter") layer("winter", winter_map(seed, g));
-    else if (name == "works") layer("works", works_map(seed, g));
-    else if (name == "station") layer("station", station_map(seed, g));
+    else if (name == "works") {
+        layer("works", works_map(seed, g));
+        spec.buildings = works_buildings(seed, g);
+    } else if (name == "station") {
+        layer("station", station_map(seed, g));
+        spec.buildings = station_buildings(seed, g);
+    } else if (name == "walled") {
+        layer("town", walled_map(seed, g));
+        spec.buildings = walled_buildings(seed, g);
+    }
     else return false;
     return true;
 }
@@ -568,13 +579,13 @@ std::vector<Placed> things_of(const MapSpec& spec, const DetailSet& set, Tiler& 
     ScatterOptions so;
     so.density = spec.details;
     std::vector<Placed> placed = set.scatter(tiler.grounds(m), stack, spec.seed, so);
-    const std::vector<PixelRect> keep_out = building_keep_out(spec.buildings);
+    const std::vector<Box> keep_out = building_keep_out(spec.buildings, spec.seed);
     const std::vector<Detail>& all = set.details();
     placed.erase(std::remove_if(placed.begin(), placed.end(),
                                 [&](const Placed& p) {
                                     const Detail& d = all[static_cast<std::size_t>(p.detail)];
                                     const int x0 = p.x - d.foot_x, y0 = p.y - d.foot_y, x1 = x0 + d.image.width, y1 = y0 + d.image.height;
-                                    for (const PixelRect& r : keep_out)
+                                    for (const Box& r : keep_out)
                                         if (x0 < r.x1 && r.x0 < x1 && y0 < r.y1 && r.y0 < y1) return true;
                                     return false;
                                 }),

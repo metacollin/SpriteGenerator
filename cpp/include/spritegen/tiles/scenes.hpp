@@ -80,14 +80,25 @@ std::vector<Building> town_buildings(uint64_t seed, const Staging& g);
 // middle, in a field of snow; a patch where the grass shows through, a path
 // and a little paving.
 TileMap winter_map(uint64_t seed, const Staging& g);
-// Works for works_grounds(): a yard of concrete with a canal across it and a
-// bridge of tread plate over the canal; sheds under sheet metal, a hall under
-// copper with an apron of riveted iron before it, a grating over a pit, and
-// rough ground beyond the canal.
+// Works for works_grounds(), at the scale of their buildings: a yard of
+// concrete with halls along its top (works_buildings()), their fronts on an
+// apron of tread plate; a pit under a grating; a canal along the bottom with
+// a quay of riveted iron, and a walk of tread plate down the yard and over
+// the canal.
 TileMap works_map(uint64_t seed, const Staging& g);
-// A station for station_grounds(): plating, two decks with lights that cross
-// it, bulkheads, two pits under gratings with walks of tread plate round them.
+std::vector<Building> works_buildings(uint64_t seed, const Staging& g);
+// A station for station_grounds(): plating with two rows of modules
+// (station_buildings()), their fronts on decks with loops of light in them,
+// a deck from north to south across both rows, and a pit under a grating
+// with a walk of tread plate round it.
 TileMap station_map(uint64_t seed, const Staging& g);
+std::vector<Building> station_buildings(uint64_t seed, const Staging& g);
+// A walled town for town_grounds(): a rampart round a court (see
+// walled_buildings()), a moat round the rampart and a causeway over it to the
+// gate; in the court a street with a row of houses on it, a square of mosaic
+// and glazed tiles before the gate.
+TileMap walled_map(uint64_t seed, const Staging& g);
+std::vector<Building> walled_buildings(uint64_t seed, const Staging& g);
 
 // Side-view sample map: rolling ground with a chasm, rock below and an
 // outcrop, a floating island, a brick ruin with a doorway in front of a

@@ -146,6 +146,7 @@ Rows compute_rows() {
     sample_rows(out, "woods", 1, {0, 3});
     sample_rows(out, "maze", 1, {0});
     sample_rows(out, "town", 1, {0, 3});
+    sample_rows(out, "walled", 1, {0, 3});
     sample_rows(out, "winter", 1, {0});
     sample_rows(out, "works", 1, {0, 3});
     sample_rows(out, "station", 1, {0, 3});
@@ -196,6 +197,31 @@ Rows compute_rows() {
             uint64_t h = kStart;
             for (const BuildingOpening& o : building_openings(b, 3)) h = add(add(add(add(add(h, o.door), o.x0), o.y0), o.x1), o.y1);
             out.push_back({name + "/openings", h});
+        }
+    }
+    // ---- the other kinds of building: every wall and roof of a rampart, a hall and a module, in two frames
+    {
+        const struct {
+            const char* kind;
+            int w, h, wall, roof, shape, storeys, weather;
+            const char* biome;
+        } kOthers[] = {{"rampart", 16, 16, 0, 0, -1, 0, 0, "temperate"}, {"rampart", 18, 20, 1, 1, -1, 1, 2, "frost"},
+                       {"hall", 8, 7, 0, 0, 1, 0, 1, "temperate"},     {"hall", 7, 8, 1, 2, 0, 1, 2, "autumn"},
+                       {"hall", 6, 6, 0, 1, 0, 0, 0, "twilight"},      {"module", 6, 6, 0, -1, 0, 0, 0, "temperate"},
+                       {"module", 8, 7, 1, -1, 1, 1, 2, "twilight"},   {"module", 4, 5, 0, -1, 1, 0, 1, "lagoon"}};
+        for (const auto& k : kOthers) {
+            Building b;
+            b.kind = k.kind;
+            b.x = 1, b.y = 1, b.w = k.w, b.h = k.h;
+            b.wall = k.wall, b.roof = k.roof, b.shape = k.shape, b.storeys = k.storeys;
+            if (std::string_view(k.kind) == "hall") b.smoke = 1;
+            const std::string name = std::string(k.kind) + "s/" + std::to_string(k.w) + "x" + std::to_string(k.h) + "/" + k.biome + "/w" + std::to_string(k.weather);
+            out.push_back({name + "/f0", add(kStart, draw_building(b, Tint{find_biome(k.biome), 4}, 4, k.weather, 0))});
+            out.push_back({name + "/f5", add(kStart, draw_building(b, Tint{find_biome(k.biome), 4}, 4, k.weather, 5))});
+            uint64_t h = kStart;
+            for (const BuildingOpening& o : building_openings(b, 4)) h = add(add(add(add(add(h, o.door), o.x0), o.y0), o.x1), o.y1);
+            for (const Box& r : building_ground(b, 4)) h = add(add(add(add(h, r.x0), r.y0), r.x1), r.y1);
+            out.push_back({name + "/plan", h});
         }
     }
     // ---- the things of every biome

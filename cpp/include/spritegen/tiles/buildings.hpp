@@ -70,16 +70,17 @@ struct BuildingKind {
 const std::vector<BuildingKind>& building_kinds();
 const BuildingKind* find_building_kind(std::string_view name);
 
-// The choices a building has, by the names that maps written as text use:
-// "storeys" 1 or 2; "wall" timber, stone, brick, boards; "roof" shakes,
-// slate, pantiles, thatch; "shape" gable, hip, facing; "paint" green, blue,
-// red, ochre; "smoke" no, yes. The value of a choice is its place in the list
-// (storeys: one less than the number).
+// The choices a kind of building has, by the names that maps written as text
+// use. A house: "storeys" 1 or 2; "wall" timber, stone, brick, boards;
+// "roof" shakes, slate, pantiles, thatch; "shape" gable, hip, facing; "paint"
+// green, blue, red, ochre; "smoke" no, yes. The value of a choice is its
+// place in the list (storeys: one less than the number). Empty for a kind
+// that does not exist.
 struct BuildingChoice {
     const char* key;
     std::vector<const char*> values;
 };
-const std::vector<BuildingChoice>& building_choices();
+const std::vector<BuildingChoice>& building_choices(std::string_view kind);
 // The choice of that key on a building, to read or set; null if there is none.
 int* building_choice(Building& b, std::string_view key);
 int building_choice(const Building& b, std::string_view key);
@@ -108,12 +109,18 @@ std::vector<BuildingOpening> building_openings(const Building& b, uint64_t map_s
 // How many frames the buildings of a map have: kSmokeFrames if smoke rises
 // from any of them, else 1.
 int building_frames(const std::vector<Building>& list, uint64_t map_seed);
-// Where a thing of the detail layer may not stand, as rectangles of the map's
-// pixels: each building's rectangle, with its shadow, step and chimney (the
-// smoke may drift over things).
-struct PixelRect {
-    int x0, y0, x1, y1;  // [x0, x1) x [y0, y1)
+// A rectangle: [x0, x1) x [y0, y1).
+struct Box {
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
 };
-std::vector<PixelRect> building_keep_out(const std::vector<Building>& list);
+// The tiles of the map that a building stands on: its rectangle, or for a
+// building with a court (a town wall) the parts of it that are not the court,
+// which may depend on its choices (as the seed makes them). Two buildings of
+// a map may not stand on one tile.
+std::vector<Box> building_ground(const Building& b, uint64_t map_seed);
+// Where a thing of the detail layer may not stand, in pixels of the map: what
+// the buildings stand on, with their shadows, steps and chimneys (the smoke
+// may drift over things).
+std::vector<Box> building_keep_out(const std::vector<Building>& list, uint64_t map_seed);
 
 }  // namespace spritegen::tiles

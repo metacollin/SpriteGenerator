@@ -1,0 +1,142 @@
+// Tile generator: what the kinds of building share (private; see
+// buildings.hpp). Each kind lives in a file of its own and is listed in
+// buildings.cpp.
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+#include "materials_internal.hpp"
+#include "spritegen/rng.hpp"
+#include "spritegen/tiles/automata.hpp"
+#include "spritegen/tiles/buildings.hpp"
+#include "spritegen/tiles/paint.hpp"
+
+namespace spritegen::tiles::building_detail {
+
+// =============================================================== inks ==
+
+// The ramps of all buildings, in one set of inks.
+enum : uint8_t {
+    kAir, kShade, kShade2,                            // nothing; shadow on the ground, strong and light
+    kPlaster, kBeam, kGlass, kLamp, kWattle,          // the framed wall; a window lit from within
+    kStone, kStonePale, kStoneWarm, kJoint,           // stone
+    kMortar, kBrick, kBrickOrange, kBrickBurnt,       // brick
+    kBoard, kBoardPale,                               // boards
+    kShake, kShakeDark, kSlate, kSlateDark, kClay, kClayDark, kThatch, kThatchDark,
+    kIron, kGreen, kBlue, kRed, kOchre, kLeaf, kBloom, kMoss, kSmoke, kSmokeThin, kSnow, kSnowShade, kIce,
+    // works and stations
+    kTin, kTinDark, kTinRed, kTinGreen, kRust,                // sheet metal
+    kCopper, kCopperBrown, kVerdigris, kBrass,                // copper and brass
+    kPlate, kSoot,                                            // riveted iron; soot
+    kHull, kHullDark, kHazard, kSolar,                        // the plating of a station; solar cells
+    kCyan, kAmber, kLime, kCrimson,                           // lights
+    kSmokeHeavy, kSmokeHeavyThin,                             // the smoke of a stack: coal
+};
+
+inline Ramp with_alpha(Ramp r, uint32_t a) {
+    for (uint32_t& c : r) c = (c & 0x00FFFFFFu) | (a << 24);
+    return r;
+}
+
+// The inks of buildings: those of the grounds they are made of (the framed
+// wall, dressed stone, brick, planks, shingles, thatch), so that a house is
+// the colour of the street it stands in, and a few of their own.
+Inks building_inks(const Tint& t);
+
+// ============================================================ picture ==
+
+// A building's canvas: its rectangle, with the reach around it. Coordinates
+// are those of the rectangle: (0, 0) is its top left pixel.
+struct Pic {
+    Canvas c;
+    int M;
+    Pic(int W, int H, int margin) : c(W + 2 * margin, H + 2 * margin, Ink{kAir, 0, 0}, false), M(margin) {}
+    bool in(int x, int y) const { return x + M >= 0 && y + M >= 0 && x + M < c.w && y + M < c.h; }
+    std::size_t at(int x, int y) const { return static_cast<std::size_t>(y + M) * c.w + static_cast<std::size_t>(x + M); }
+    void put(int x, int y, uint8_t ramp, int tone) {
+        if (in(x, y)) c.px[at(x, y)] = Ink{ramp, static_cast<uint8_t>(std::clamp(tone, 0, kTones - 1)), 1};
+    }
+    Ink get(int x, int y) const { return in(x, y) ? c.px[at(x, y)] : Ink{kAir, 0, 0}; }
+    bool solid(int x, int y) const { return get(x, y).ramp > kShade2; }
+    void shade(int x, int y, int d) {
+        if (!in(x, y)) return;
+        Ink& i = c.px[at(x, y)];
+        if (i.ramp > kShade2) i.tone = Canvas::moved(i.tone, d);
+    }
+    void rect(int x0, int y0, int x1, int y1, uint8_t ramp, int tone) {
+        for (int y = y0; y < y1; ++y)
+            for (int x = x0; x < x1; ++x) put(x, y, ramp, tone);
+    }
+};
+
+inline uint64_t hash3(uint64_t seed, int64_t a, int64_t b) { return mix64(seed ^ mix64(static_cast<uint64_t>(a) * 0x9E3779B97F4A7C15ull + static_cast<uint64_t>(b))); }
+inline int floor_mod(int a, int b) { return ((a % b) + b) % b; }
+
+// A row of n cells run by an elementary rule for `steps` steps from a start
+// that is its own mirror image (the low bits of `bits`, mirrored), with
+// nothing beyond either end. A rule that treats its left and right neighbour
+// alike keeps the row a mirror image.
+std::vector<uint8_t> symmetric_row(int n, int rule, int steps, uint64_t bits);
+
+// Every pixel of a line from (x0, y0) to (x1, y1) once.
+template <class F>
+void line(int x0, int y0, int x1, int y1, F f) {
+    const int dx = std::abs(x1 - x0), dy = -std::abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy;
+    for (;;) {
+        f(x0, y0);
+        if (x0 == x1 && y0 == y1) break;
+        const int e2 = 2 * err;
+        if (e2 >= dy) err += dy, x0 += sx;
+        if (e2 <= dx) err += dx, y0 += sy;
+    }
+}
+
+// ============================================================== smoke ==
+
+// The loop of smoke from a flue at (fx, fy) (see buildings.cpp); heavy: the
+// wider, darker smoke of coal from a stack.
+void smoke(Pic& p, int fx, int fy, int frame, bool heavy = false);
+
+// ========================================================= the shadow ==
+
+// The shadow of what stands, on the ground: all that has been drawn of a
+// building in a rectangle of W x H pixels, moved right and a little down,
+// in two steps.
+void cast_shadow(Pic& p, int W, int H);
+
+// ============================================================== kinds ==
+
+struct Kind {
+    BuildingKind info;
+    std::vector<BuildingChoice> choices;
+    // Makes the choices left at -1, drawing from rng in a fixed order (the
+    // same whether a choice is left or made, so that making one does not
+    // change the others).
+    void (*settle)(Building& b, FeatureRng& rng);
+    // The kind's own reason to refuse a building that fits its sizes; empty if none.
+    std::string (*refuse)(const Building& b);
+    // Draws a settled building. Part 0 is all of it; a kind that has parts
+    // behind everything else (the far side of a town wall) draws them as
+    // part 1 and the rest as part 2; the others draw nothing as part 1.
+    void (*draw)(Pic& p, const Building& b, const Tint& tint, int weather, int frame, int part);
+    bool has_back;
+    // Its doors and windows, in pixels of its own rectangle, the door first.
+    std::vector<BuildingOpening> (*openings)(const Building& b);
+    // The tiles it stands on, in tiles of its own rectangle.
+    std::vector<Box> (*ground)(const Building& b);
+    // Does it move (smoke)?
+    bool (*moves)(const Building& b);
+};
+
+const Kind& house_kind();
+const Kind& rampart_kind();
+const Kind& hall_kind();
+const Kind& module_kind();
+
+}  // namespace spritegen::tiles::building_detail

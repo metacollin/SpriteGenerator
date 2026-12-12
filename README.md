@@ -384,10 +384,11 @@ shingles, hedges, a rampart of dressed stone; concrete, tread plate,
 gratings, corrugated sheet metal, riveted iron, copper, the plating and the
 lit decks of a station) and for side views (soil with turf, rock, brick,
 platforms, a background wall, the rock at the back of a cave), with things
-to scatter over them, from flowers to trees, in nine palettes. Houses stand
-on the ground at the scale of the tiles, each designed whole from the
-rectangle a map gives it. Tiles are 32 x 32 pixels in full colour, with
-anti-aliased edges where that helps.
+to scatter over them, from flowers to trees, in nine palettes. Buildings
+stand on the ground at the scale of the tiles (houses, town walls, the halls
+of works, the modules of a station), each designed whole from the rectangle
+a map gives it. Tiles are 32 x 32 pixels in full colour, with anti-aliased
+edges where that helps.
 
 ![A top-down map: a pond, a path, a cobbled square and a plank floor on grass](docs/tiles/coast.png)
 
@@ -511,20 +512,23 @@ in its middle.
 
 ![Winter on the pine coast: a frozen pond](docs/tiles/winter.png)
 
-**The machine age.** The stack `works` is a yard of concrete with a canal, a
-quay of riveted iron, a bridge of tread plate, sheds under corrugated sheet
-metal and a hall under copper; with the years iron and sheet metal rust,
-concrete cracks, and copper turns brown and then green. The stack `station`
-is plating, gratings over pits, the busy housing of machines, and decks with
-loops of light set into them: each loop is a circuit of Wireworld, its
-corners cut so that every cell touches two others, with an electron every
-eight cells, so that the deck comes round in eight frames. Every lattice of
-these grounds is that of the tiles moved by half a tile: its seams lie where
-a straight border runs, so a floor that ends there is made of whole plates.
+**The machine age.** The stack `works` has a yard of concrete, a canal with a
+quay of riveted iron, tread plate and gratings over pits, and two grounds
+that stand nine pixels high (knee high at the scale of buildings): low sheds
+under corrugated sheet metal and under copper. With the years iron and sheet
+metal rust, concrete cracks, and copper turns brown and then green. The
+stack `station` is plating, gratings over pits, the busy housing of machines
+(a low bulkhead), and decks with loops of light set into them: each loop is
+a circuit of Wireworld, its corners cut so that every cell touches two
+others, with an electron every eight cells, so that the deck comes round in
+eight frames. Every lattice of these grounds is that of the tiles moved by
+half a tile: its seams lie where a straight border runs, so a floor that
+ends there is made of whole plates. The sample maps `works` and `station`
+stand halls and modules on them (see Buildings, below).
 
-![Works: concrete, a canal, sheds under sheet metal, a hall under copper](docs/tiles/works.png)
+![Works: halls of brick and iron with stacks, a yard of concrete, a canal with a quay](docs/tiles/works.png)
 
-![A station in motion: the lights of the decks run as Wireworld](docs/tiles/station.png)
+![A station in motion: modules whose lights run, decks whose lights run as Wireworld](docs/tiles/station.png)
 
 **Biomes.** A biome is a palette and a set of habits (how much there is of
 each kind of thing): temperate, pine coast, autumn, frost, savanna, swamp,
@@ -572,16 +576,27 @@ building house 7 1 5 5 wall stone roof slate shape facing storeys 2
 ```
 
 that is the kind, the top left tile, the width and the height in tiles, then
-any choices: `wall` (`timber`, `stone`, `brick`, `boards`), `roof`
-(`shakes`, `slate`, `pantiles`, `thatch`), `shape` (`gable`: the ridge along
-the front; `hip`; `facing`: the gable facing the front), `storeys` (`1`,
-`2`; two need a house five tiles high), `paint` (of shutters and doors:
-`green`, `blue`, `red`, `ochre`), `smoke` (`no`, `yes`) and `seed`. What a
-map leaves out, the seed chooses. A house is 3 to 12 tiles wide and 4 to 10
-high; buildings may not overlap.
+any of the kind's choices and `seed`. What a map leaves out, the seed
+chooses. Buildings may not stand on the same tiles.
 
-A house's door is in the middle of its front, and it has a place for a
-window on every tile of its front. Which places have one is a row of a
+| kind | tiles | choices |
+| --- | --- | --- |
+| `house` | 3 to 12 wide, 4 to 10 high | `wall` (`timber`, `stone`, `brick`, `boards`), `roof` (`shakes`, `slate`, `pantiles`, `thatch`), `shape` (`gable`: the ridge along the front; `hip`; `facing`: the gable facing the front), `storeys` (`1`, `2`; two need five tiles of height), `paint` (of shutters and doors: `green`, `blue`, `red`, `ochre`), `smoke` (`no`, `yes`) |
+| `rampart` | 12 to 64 wide, 14 to 64 high | a town wall round a court, with a tower at each corner and a gatehouse in the south wall: `wall` (`stone`, `brick`), `roof` (of the towers: `battlements`, `slate`), `storeys` (`1`: three tiles high, `2`: four), `paint` (of the banners) |
+| `hall` | 5 to 16 wide, 5 to 12 high | a hall of the machine age with tall arched windows and a stack of brick: `wall` (`brick`, `iron`), `roof` (`tin`, `copper`, `slate`), `shape` (`gable`, `lantern`: a row of louvres along the ridge), `storeys`, `paint` (of the door), `smoke` (from the stack) |
+| `module` | 3 to 12 wide, 3 to 10 high | a module of a station: `wall` (`plating`, `housing`), `shape` (of its roof: `vents`, `solar`), `storeys`, `paint` (its lights: `cyan`, `amber`, `green`, `red`) |
+
+A rampart stands on the ring of its walls: the court inside is the map's,
+and houses may stand in it. Its north wall shows its walk and the face it
+turns to the court, its side walls their walks, its south wall its walk and
+its outer face with the gate; the far side is drawn before every other
+building, the near side in its turn.
+
+![A walled town: a rampart with towers and a gatehouse, a moat, houses in the court](docs/tiles/walled.png)
+
+A house's door is in the middle of its front (and so are the doors of halls
+and modules), and it has a place for a window on every tile of its front.
+Which places have one is a row of a
 one-dimensional automaton that treats its left and its right neighbour alike
 (rule 90 or 150), run for a few steps from a start that is its own mirror
 image: every front is symmetric about its door, and no two in a street are
@@ -590,7 +605,9 @@ with the map (`weather`): moss gathers where the damp stays (low on the
 slopes, on the slopes in shade), shingles fall, plaster comes away from the
 wattle. In frost their roofs are under snow, with icicles at the eaves; at
 dusk (the biome `twilight`) their windows are lit. Smoke rises from the
-chimneys of some, in the loop of eight frames.
+chimneys of some and the stacks of halls, in the loop of eight frames; the
+lights of modules run along a band under their roofs, and their beacons
+blink.
 
 ![The town at dusk](docs/tiles/town_dusk.png)
 
@@ -603,7 +620,8 @@ buildings. In C++, `draw_buildings` draws the buildings of a map over a
 transparent picture, `building_openings` says where a door is, and
 `render_map` draws a whole map (ground, buildings and things) without baking
 it. `tilegen buildings` writes the town in every palette and at three ages,
-its smoke in motion, and every wall and roofing of a house in each shape.
+its smoke in motion, every wall and roofing of a house in each shape, the
+walled town, and the halls, modules and ramparts in their choices.
 
 ### Static sets
 
@@ -684,8 +702,8 @@ On the command line `--biome`, `--seed`, `--weather`, `--codes` and
 `--details` go before what the file says. A top-down map can also list
 buildings (see Buildings, above). `tilegen bake --scene NAME` bakes a sample
 map (`coast`, `raised`, `village`, `badlands`, `woods`, `maze`, `town`,
-`winter`, `works`, `station`, `side`, `cave`) and writes it as text too, as a
-starting point.
+`walled`, `winter`, `works`, `station`, `side`, `cave`) and writes it as text
+too, as a starting point.
 
 ![A baked map, the sheet of its tiles and the sheet of its things](docs/tiles/baked.png)
 
@@ -844,12 +862,13 @@ that share it.
   where a taller thing would hide it, trees stand thick on the floor of a
   forest and never under a roof, every walk of a hedge maze can be reached
   from its gate, every part of the cave can be reached from the sky.
-* `buildings_draw`, `buildings_bake` and the others check that a house draws
-  inside its rectangle and reach, that its front is solid and a mirror image
-  about its door, that smoke comes round in eight frames, that a baked map
-  with houses is its ground with the houses drawn over it, in every frame,
-  that no thing stands on a house, and that a map with houses reads back
-  from text.
+* `buildings_draw`, `buildings_kinds`, `buildings_bake` and the others check
+  that a building draws inside its rectangle and reach, that its front is
+  solid and a mirror image about its door, that a rampart leaves its court
+  clear, that smoke rises two pixels a frame and comes round in eight
+  frames, that a baked map with buildings is its ground with the buildings
+  drawn over it, in every frame, that no thing stands on a building, and
+  that a map with buildings reads back from text.
 * `golden_tiles` holds hashes of the inks of every biome, of the sample maps,
   the things and the written files. gcc and clang give the same hashes. The
   look is still worked on, so a round of look work writes this table anew

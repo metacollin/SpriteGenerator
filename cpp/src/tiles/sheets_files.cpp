@@ -241,7 +241,7 @@ std::string baked_json(const Baked& b, const std::string& base) {
     for (std::size_t k = 0; k < b.buildings.size(); ++k) {
         const Building& bd = b.buildings[k];
         s += "    {\"kind\": " + quoted(bd.kind) + ", \"x\": " + num(bd.x) + ", \"y\": " + num(bd.y) + ", \"w\": " + num(bd.w) + ", \"h\": " + num(bd.h);
-        for (const BuildingChoice& c : building_choices()) {
+        for (const BuildingChoice& c : building_choices(bd.kind)) {
             const int v = building_choice(bd, c.key);
             if (v >= 0 && v < static_cast<int>(c.values.size())) s += ", " + quoted(c.key) + ": " + quoted(c.values[static_cast<std::size_t>(v)]);
         }

@@ -1450,19 +1450,21 @@ void run_machine(const Options& o) {
         std::vector<Ground> (*stack)();
     };
     const Sample samples[] = {{"works", works_map, works_grounds}, {"station", station_map, station_grounds}};
-    // a map dressed with its things, at frame `frame`
+    // a map with its buildings and things, at frame `frame`; the ground put together from tiles must be the ground drawn whole
     const auto dressed = [&](const Sample& s, int level, const Tint& tint, int frame, const char* what) {
-        const std::vector<Ground> stack = weathered(s.stack(), level);
-        const TileMap m = s.map(seed, rich);
-        Tiler tiler(stack, rich, tint, seed);
-        Image scene = tiler.assemble(m, frame);
-        const long differ = differing_pixels(scene, tiler.render(m, frame));
-        const DetailSet things(View::top, tint, seed);
-        const std::vector<Placed> placed = things.scatter(tiler.grounds(m), stack, seed);
-        things.draw(scene, placed);
-        if (frame == 0)
-            std::printf("%s in %s: %zu tiles, %zu things, %d colours; the ground assembled vs whole: %ld pixels differ\n", s.name, what, tiler.tiles_made(), placed.size(),
-                        count_colors(scene), differ);
+        MapSpec spec;
+        sample_map(s.name, seed, spec);
+        spec.biome = biomes()[static_cast<std::size_t>(std::clamp(tint.biome, 0, static_cast<int>(biomes().size()) - 1))].name;
+        spec.weather = level;
+        if (o.codes > 0) spec.codes = o.codes;
+        const Image scene = render_map(spec, frame);
+        if (frame == 0) {
+            const std::vector<Ground> stack = weathered(s.stack(), level);
+            const TileMap m = tile_map(spec, 0);
+            Tiler tiler(stack, staging_of(spec), Tint{tint.biome, seed}, seed);
+            const long differ = differing_pixels(tiler.assemble(m, frame), tiler.render(m, frame));
+            std::printf("%s in %s: %zu buildings, %d colours; the ground assembled vs whole: %ld pixels differ\n", s.name, what, spec.buildings.size(), count_colors(scene), differ);
+        }
         return scene;
     };
     std::vector<SheetItem> sheets[2];
@@ -1478,8 +1480,8 @@ void run_machine(const Options& o) {
         }
     }
     if (!o.biome.empty()) return;
-    static const char* const kTitle[2] = {"Works in every palette: concrete, a canal with a quay, sheds under sheet metal, a hall under copper on riveted iron",
-                                          "A station in every palette: plating, decks with loops of light (Wireworld), bulkheads, gratings over pits"};
+    static const char* const kTitle[2] = {"Works in every palette: halls of brick and riveted iron with stacks, a yard of concrete, a canal with a quay",
+                                          "A station in every palette: modules with lights that run, decks with loops of light (Wireworld), a pit under a grating"};
     for (int n = 0; n < 2; ++n) {
         SheetOptions so;
         so.columns = 3;
@@ -1621,7 +1623,7 @@ void run_buildings(const Options& o) {
         spec.buildings = {house};
         return render_map(spec, 0);
     };
-    const std::vector<BuildingChoice>& choices = building_choices();
+    const std::vector<BuildingChoice>& choices = building_choices("house");
     const auto value = [&](const char* key, int v) {
         for (const BuildingChoice& c : choices)
             if (std::string_view(c.key) == key) return std::string(c.values[static_cast<std::size_t>(v)]);
@@ -1645,6 +1647,77 @@ void run_buildings(const Options& o) {
              make_sheet("Houses with the roof's " + std::string(shape == 0 ? "gable along the front" : shape == 1 ? "four sides hipped" : "gable facing the front") +
                             ": every wall and roofing",
                         designs, ds));
+    }
+    // the walled town in four palettes
+    {
+        MapSpec walled;
+        sample_map("walled", seed, walled);
+        if (o.codes > 0) walled.codes = o.codes;
+        std::vector<SheetItem> moods;
+        for (const char* biome : {"temperate", "autumn", "frost", "twilight"}) {
+            walled.biome = biome;
+            walled.weather = 1;
+            moods.push_back({render_map(walled, 0), {biome}, 0});
+        }
+        SheetOptions ws;
+        ws.columns = 2;
+        ws.zoom = 1;
+        save(o.out + "/walled_palettes.png", make_sheet("A walled town in four palettes", moods, ws));
+    }
+    // every wall and roofing of a hall and of a module, every wall and top of a rampart
+    {
+        const auto on_ground = [&](const Building& b, const char* stack, uint8_t under, uint8_t street, const std::string& biome, int weather, int frame) {
+            MapSpec spec;
+            spec.W = b.x + b.w + 1;
+            spec.H = b.y + b.h + 2;
+            spec.seed = seed;
+            spec.biome = biome;
+            spec.weather = weather;
+            spec.details = 0;
+            spec.layers = {{stack, std::vector<uint8_t>(static_cast<std::size_t>((spec.W + 1) * (spec.H + 1)), under)}};
+            for (int j = b.y + b.h; j <= spec.H; ++j)
+                for (int i = 0; i <= spec.W; ++i) spec.layers[0].ground[static_cast<std::size_t>(j * (spec.W + 1) + i)] = street;
+            spec.buildings = {b};
+            return render_map(spec, frame);
+        };
+        const auto name_of_choice = [&](const char* kind, const char* key, int v) {
+            for (const BuildingChoice& c : building_choices(kind))
+                if (std::string_view(c.key) == key) return std::string(c.values[static_cast<std::size_t>(v)]);
+            return std::string("?");
+        };
+        std::vector<SheetItem> halls, modules, walls;
+        for (int wall = 0; wall < 2; ++wall)
+            for (int roof = 0; roof < 3; ++roof) {
+                Building b;
+                b.kind = "hall", b.x = 1, b.y = 1, b.w = 7, b.h = 7, b.wall = wall, b.roof = roof, b.shape = (wall + roof) % 2, b.smoke = 1;
+                b.seed = seed * 37 + static_cast<uint64_t>(wall * 3 + roof) + 1;
+                halls.push_back({on_ground(b, "works", 2, 3, "temperate", roof == 0 ? 1 : 0, 0),
+                                 {name_of_choice("hall", "wall", wall) + ", " + name_of_choice("hall", "roof", roof), name_of_choice("hall", "shape", b.shape)}, 0});
+            }
+        for (int wall = 0; wall < 2; ++wall)
+            for (int shape = 0; shape < 2; ++shape)
+                for (int paint = 0; paint < 4; paint += 3) {
+                    Building b;
+                    b.kind = "module", b.x = 1, b.y = 1, b.w = 6, b.h = 6, b.wall = wall, b.shape = shape, b.paint = (paint + wall + shape) % 4, b.storeys = shape;
+                    b.seed = seed * 41 + static_cast<uint64_t>(wall * 4 + shape * 2 + paint) + 1;
+                    modules.push_back({on_ground(b, "station", 1, 2, wall ? "twilight" : "temperate", 0, 2),
+                                       {name_of_choice("module", "wall", wall) + ", " + name_of_choice("module", "shape", shape), name_of_choice("module", "paint", b.paint)}, 0});
+                }
+        for (int wall = 0; wall < 2; ++wall)
+            for (int roof = 0; roof < 2; ++roof) {
+                Building b;
+                b.kind = "rampart", b.x = 1, b.y = 1, b.w = 14, b.h = 16, b.wall = wall, b.roof = roof, b.storeys = 0;
+                b.seed = seed * 43 + static_cast<uint64_t>(wall * 2 + roof) + 1;
+                walls.push_back({on_ground(b, "town", 2, 3, roof ? "frost" : "temperate", 1, 0), {name_of_choice("rampart", "wall", wall) + ", " + name_of_choice("rampart", "roof", roof)}, 0});
+            }
+        SheetOptions ks;
+        ks.columns = 3;
+        ks.zoom = 1;
+        save(o.out + "/halls.png", make_sheet("Halls: brick or iron; tin, copper or slate", halls, ks));
+        ks.columns = 4;
+        save(o.out + "/modules.png", make_sheet("Modules: plating or housing, vents or solar cells", modules, ks));
+        ks.columns = 2;
+        save(o.out + "/ramparts.png", make_sheet("Ramparts: stone or brick; battlements or slate", walls, ks));
     }
     // one house as new, worn and old, and in the lights of the palettes
     {

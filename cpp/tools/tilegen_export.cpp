@@ -445,13 +445,14 @@ void run_gallery(const Options& o) {
     // Built grounds, and winter: a walled town, a frozen pond.
     report("town.png", render_map(sample("town", seed, "temperate")), "a town at the scale of its houses: houses designed whole from their footprints, cobbled streets, a square, a canal");
     report("town_dusk.png", render_map(sample("town", seed, "twilight")), "the town at dusk: lit windows");
+    report("walled.png", render_map(sample("walled", seed, "temperate")), "a walled town: a rampart with towers and a gatehouse, a moat, houses in the court");
     report("winter.png", bake(sample("winter", seed, "pine coast")).picture(0), "winter on the pine coast: a frozen pond, snow, pines under snow");
     // The machine age: works, and a station in motion.
-    report("works.png", bake(sample("works", seed, "temperate")).picture(0), "works: concrete, a canal, sheds under sheet metal, a hall under copper");
+    report("works.png", render_map(sample("works", seed, "temperate")), "works: halls of brick and iron with stacks, a yard of concrete, a canal with a quay");
     {
-        const Baked station = bake(sample("station", seed, "temperate"));
+        const MapSpec station = sample("station", seed, "temperate");
         std::vector<Image> frames;
-        for (int f = 0; f < station.frames; ++f) frames.push_back(crop(station.picture(f), 6 * 32, 0, 14 * 32, 9 * 32));
+        for (int f = 0; f < kSmokeFrames; ++f) frames.push_back(crop(render_map(station, f), 0, 0, 16 * 32, 10 * 32));
         std::vector<ApngFrame> apng;
         for (const Image& f : frames) apng.push_back({&f, static_cast<uint16_t>(kFrameMs), 1000});
         if (!write_file(dir + "station.png", encode_apng(apng))) fail("cannot write " + dir + "station.png");

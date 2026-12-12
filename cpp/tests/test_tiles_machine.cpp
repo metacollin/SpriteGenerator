@@ -8,8 +8,9 @@
 //  * machine_scifi: plating is calm and the housing of a machine busy; the front of plating is a wall with a trim at
 //    its top; the lights of a deck are circuits of Wireworld, frame by frame, and come round in eight frames
 //  * machine_terrain: the stacks of the works and of the station fit together from tiles, at every age and in every
-//    frame; the works have a canal across them with a bridge and a quay; in the station the decks cross it and every
-//    pit has a walk round it
+//    frame; the works have a canal across them with a bridge and a quay, and halls on the concrete with their doors on
+//    the apron; in the station the decks cross it, every pit has a walk round it, and modules stand on the plating
+//    with their doors on a deck
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -382,7 +383,10 @@ TEST_SUITE(machine_terrain) {
     std::set<uint64_t> seen_works, seen_stations;
     for (const uint64_t seed : {1ULL, 2ULL, 3ULL, 4ULL}) {
         TileMap m = works_map(seed, g);
-        seen_works.insert(sgtest::fnv64(m.ground.data(), m.ground.size()));
+        const std::vector<Building> halls = works_buildings(seed, g);
+        std::vector<int> layout(m.ground.begin(), m.ground.end());
+        for (const Building& b : halls) layout.insert(layout.end(), {b.x, b.y, b.w, b.h});
+        seen_works.insert(sgtest::fnv64(layout.data(), layout.size() * sizeof(int)));
         const int W = m.W + 1, H = m.H + 1;
         // the canal: two rows of water from one side of the map to the other, but for the bridge; the quay above it
         int canal = -1;
@@ -400,35 +404,72 @@ TEST_SUITE(machine_terrain) {
             }
         CHECK(canal >= 1 && bridge >= 2 && bridge <= 3 && quay == W, "works seed %d: the canal at row %d, a bridge %d corners wide, a quay of %d of %d", static_cast<int>(seed), canal, bridge,
               quay, W);
-        CHECK(count[4] >= 4 && count[6] >= 8 && count[7] >= 20 && count[1] > 0, "works seed %d: %d grating, %d shed, %d hall, %d dirt corners", static_cast<int>(seed), count[4], count[6],
-              count[7], count[1]);
+        CHECK(count[4] >= 4 && count[6] == 0 && count[7] == 0 && count[1] > 0, "works seed %d: %d grating, %d shed, %d hall, %d dirt corners", static_cast<int>(seed), count[4],
+              count[6], count[7], count[1]);
+        // the halls: three or more, on concrete, their doors on the apron of tread plate; the map passes
+        MapSpec spec;
+        spec.W = m.W, spec.H = m.H, spec.seed = seed;
+        spec.layers = {{"works", m.ground}};
+        spec.buildings = halls;
+        std::string why;
+        CHECK(check_map(spec, why), "works seed %d: %s", static_cast<int>(seed), why.c_str());
+        int on_concrete = 0, under = 0, doors_on_tread = 0;
+        for (const Building& b : halls) {
+            on_concrete += b.kind == "hall";
+            for (int j = b.y + 1; j < b.y + b.h; ++j)
+                for (int i = b.x + 1; i < b.x + b.w; ++i) under += m.at(i, j) != 2;
+            const BuildingOpening door = building_openings(b, seed)[0];
+            doors_on_tread += m.at(((door.x0 + door.x1) / 2 + 16) / 32, b.y + b.h) == 3;
+        }
+        CHECK(halls.size() >= 3 && on_concrete == static_cast<int>(halls.size()) && under == 0 && doors_on_tread == static_cast<int>(halls.size()),
+              "works seed %d: %zu halls, %d corners under them not concrete, %d doors on tread plate", static_cast<int>(seed), halls.size(), under, doors_on_tread);
 
         TileMap s = station_map(seed, g);
-        seen_stations.insert(sgtest::fnv64(s.ground.data(), s.ground.size()));
+        const std::vector<Building> modules = station_buildings(seed, g);
+        std::vector<int> slayout(s.ground.begin(), s.ground.end());
+        for (const Building& b : modules) slayout.insert(slayout.end(), {b.x, b.y, b.w, b.h});
+        seen_stations.insert(sgtest::fnv64(slayout.data(), slayout.size() * sizeof(int)));
         // the decks cross the map; every corner of a pit has a walk or the pit around it
         int deck_rows = 0, deck_cols = 0, open = 0, bulkheads = 0;
-        for (int j = 0; j < H; ++j) {
+        const int SW = s.W + 1, SH = s.H + 1;  // (the station is not the works' size)
+        for (int j = 0; j < SH; ++j) {
             int d = 0;
-            for (int i = 0; i < W; ++i) d += s.at(i, j) == 2;
-            deck_rows += d >= W - 2;
+            for (int i = 0; i < SW; ++i) d += s.at(i, j) == 2;
+            deck_rows += d >= SW - 2;
         }
-        for (int i = 0; i < W; ++i) {
+        for (int i = 0; i < SW; ++i) {
             int d = 0;
-            for (int j = 0; j < H; ++j) d += s.at(i, j) == 2;
-            deck_cols += d >= H - 2;
+            for (int j = 0; j < SH; ++j) d += s.at(i, j) == 2;
+            deck_cols += d >= SH - 2;
         }
-        for (int j = 0; j < H; ++j)
-            for (int i = 0; i < W; ++i) {
+        for (int j = 0; j < SH; ++j)
+            for (int i = 0; i < SW; ++i) {
                 bulkheads += s.at(i, j) == 4;
                 if (s.at(i, j) != 0) continue;
                 for (int dj = -1; dj <= 1; ++dj)
                     for (int di = -1; di <= 1; ++di) {
                         const int a = i + di, b = j + dj;
-                        if (a >= 0 && b >= 0 && a < W && b < H) open += s.at(a, b) != 0 && s.at(a, b) != 3;
+                        if (a >= 0 && b >= 0 && a < SW && b < SH) open += s.at(a, b) != 0 && s.at(a, b) != 3;
                     }
             }
-        CHECK(deck_rows >= 2 && deck_cols >= 2 && open == 0 && bulkheads >= 20, "station seed %d: %d rows and %d columns of deck, %d corners beside a pit with no walk, %d of bulkhead",
+        CHECK(deck_rows >= 2 && deck_cols >= 1 && open == 0 && bulkheads == 0, "station seed %d: %d rows and %d columns of deck, %d corners beside a pit with no walk, %d of bulkhead",
               static_cast<int>(seed), deck_rows, deck_cols, open, bulkheads);
+        // the modules: four or more, on plating, their doors on a deck; the map passes
+        MapSpec sspec;
+        sspec.W = s.W, sspec.H = s.H, sspec.seed = seed;
+        sspec.layers = {{"station", s.ground}};
+        sspec.buildings = modules;
+        std::string swhy;
+        CHECK(check_map(sspec, swhy), "station seed %d: %s", static_cast<int>(seed), swhy.c_str());
+        int off_plating = 0, doors_on_deck = 0;
+        for (const Building& b : modules) {
+            for (int j = b.y + 1; j < b.y + b.h; ++j)
+                for (int i = b.x + 1; i < b.x + b.w; ++i) off_plating += s.at(i, j) != 1;
+            const BuildingOpening door = building_openings(b, seed)[0];
+            doors_on_deck += s.at(((door.x0 + door.x1) / 2 + 16) / 32, b.y + b.h) == 2;
+        }
+        CHECK(modules.size() >= 4 && off_plating == 0 && doors_on_deck == static_cast<int>(modules.size()), "station seed %d: %zu modules, %d corners under them not plating, %d doors on a deck",
+              static_cast<int>(seed), modules.size(), off_plating, doors_on_deck);
     }
     CHECK(seen_works.size() == 4 && seen_stations.size() == 4, "four seeds give %zu works and %zu stations", seen_works.size(), seen_stations.size());
 }

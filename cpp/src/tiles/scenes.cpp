@@ -505,57 +505,143 @@ TileMap winter_map(uint64_t seed, const Staging& g) {
     return m;
 }
 
-TileMap works_map(uint64_t seed, const Staging& g) {
-    enum : uint8_t { kWater, kDirt, kConcrete, kTread, kGrating, kIron, kShed, kHall };
-    TileMap m(20, 14, g, seed);
-    FeatureRng r(seed, salt("works_map"));
-    const auto box = [&](int x0, int y0, int x1, int y1, uint8_t v) {
-        for (int j = std::max(0, y0); j <= std::min(m.H, y1); ++j)
-            for (int i = std::max(0, x0); i <= std::min(m.W, x1); ++i) m.at(i, j) = v;
-    };
-    box(0, 0, m.W, m.H, kConcrete);
-    const int canal = 9 + r.below(2);
-    const int bridge = 7 + r.below(3);
-    const int hall = 11 + r.below(2);
-    box(0, canal + 3, m.W, m.H, kDirt);              // rough ground beyond the canal
-    box(hall + 1, canal + 3, m.W, m.H, kConcrete);   // ... and a corner of yard there
-    box(0, canal - 1, m.W, canal - 1, kIron);        // the quay, of riveted iron
-    box(0, canal, m.W, canal + 1, kWater);           // the canal
-    box(bridge, 3, bridge + 1, canal + 3, kTread);   // a walk of tread plate, and the bridge
-    box(1, 1, 3 + r.below(2), 3, kShed);             // sheds
-    box(1, 6, 2 + r.below(2), 7, kShed);
-    box(hall, 1, hall + 5 + r.below(2), 5, kHall);   // the hall,
-    box(hall, 6, hall + 5, 6, kTread);               // and its apron
-    box(4, 5, 5 + r.below(2), 6, kGrating);          // a pit under a grating
-    fit_codes(m, works_grounds(), g);
-    return m;
+namespace {
+
+struct Plan {
+    TileMap ground;
+    std::vector<Building> buildings;
+};
+
+// A row of buildings of a kind with their fronts on row `foot`, from column
+// `from` to `to` (exclusive), w and h of each drawn from the ranges given,
+// with a gap of up to `gap` tiles between them; none on the columns in skip.
+void row_of(std::vector<Building>& out, FeatureRng& r, const char* kind, int foot, int from, int to, int w0, int w1, int h0, int h1, int gap,
+            std::pair<int, int> skip = {-1, -1}) {
+    int x = from + r.below(2);
+    while (x + w0 <= to) {
+        int w = std::min(w0 + r.below(w1 - w0 + 1), to - x);
+        if (skip.first >= 0 && x < skip.second && x + w > skip.first) {
+            if (x + w0 <= skip.first) w = skip.first - x;
+            else {
+                x = skip.second;
+                continue;
+            }
+        }
+        const int h = h0 + r.below(h1 - h0 + 1);
+        Building b;
+        b.kind = kind;
+        b.x = x;
+        b.y = foot - h;
+        b.w = w;
+        b.h = h;
+        out.push_back(b);
+        const int gap_now = r.below(gap + 1);
+        x += w + gap_now;
+    }
 }
 
-TileMap station_map(uint64_t seed, const Staging& g) {
-    enum : uint8_t { kGrating, kHull, kDeck, kTread, kBulkhead };
-    TileMap m(20, 14, g, seed);
-    FeatureRng r(seed, salt("station_map"));
+Plan works_plan(uint64_t seed, const Staging& g) {
+    enum : uint8_t { kWater, kDirt, kConcrete, kTread, kGrating, kIron };
+    Plan t{TileMap(30, 20, g, seed), {}};
+    TileMap& m = t.ground;
+    FeatureRng r(seed, salt("works_plan"));
     const auto box = [&](int x0, int y0, int x1, int y1, uint8_t v) {
         for (int j = std::max(0, y0); j <= std::min(m.H, y1); ++j)
             for (int i = std::max(0, x0); i <= std::min(m.W, x1); ++i) m.at(i, j) = v;
     };
-    box(0, 0, m.W, m.H, kHull);
-    const int row = 6 + r.below(2), col = 9 + r.below(2);
-    box(0, row, m.W, row + 1, kDeck);   // the decks that cross the station
-    box(col, 0, col + 1, m.H, kDeck);
-    // two pits under gratings, with walks of tread plate round them
-    const int ax = 2 + r.below(2), bx = 13 + r.below(2);
-    box(ax - 1, 1, ax + 3, 4, kTread);
-    box(ax, 2, ax + 2, 3, kGrating);
-    box(bx - 1, row + 3, bx + 4, row + 6, kTread);
-    box(bx, row + 4, bx + 3, row + 5, kGrating);
-    // bulkheads
-    box(12 + r.below(2), 1, 17, 4, kBulkhead);
-    box(1, row + 3, 3 + r.below(2), row + 6, kBulkhead);
-    box(5 + r.below(2), row + 4, 7, row + 6, kBulkhead);
-    fit_codes(m, station_grounds(), g);
-    return m;
+    // a yard of concrete; halls along its top, their fronts on an apron of
+    // tread plate; a canal along the bottom with a quay of riveted iron, and
+    // a walk of tread plate down the yard and over the canal
+    box(0, 0, m.W, m.H, kConcrete);
+    const int canal = 16 + r.below(2);
+    box(0, canal - 1, m.W, canal - 1, kIron);
+    box(0, canal, m.W, canal + 1, kWater);
+    box(0, canal + 2, m.W, m.H, kDirt);
+    box(0, 9, m.W, 10, kTread);
+    const int bridge = 12 + r.below(4);
+    box(bridge, 9, bridge + 1, m.H, kTread);
+    // a pit under a grating, clear of the walk
+    const int pit = bridge > 15 ? 4 + r.below(4) : 20 + r.below(4);
+    box(pit - 1, 11, pit + 4, 14, kTread);
+    box(pit, 12, pit + 3, 13, kGrating);
+    row_of(t.buildings, r, "hall", 9, 1, m.W - 1, 6, 9, 6, 8, 2);
+    fit_codes(m, works_grounds(), g);
+    return t;
 }
+
+Plan station_plan(uint64_t seed, const Staging& g) {
+    enum : uint8_t { kGrating, kHull, kDeck, kTread };
+    Plan t{TileMap(28, 18, g, seed), {}};
+    TileMap& m = t.ground;
+    FeatureRng r(seed, salt("station_plan"));
+    const auto box = [&](int x0, int y0, int x1, int y1, uint8_t v) {
+        for (int j = std::max(0, y0); j <= std::min(m.H, y1); ++j)
+            for (int i = std::max(0, x0); i <= std::min(m.W, x1); ++i) m.at(i, j) = v;
+    };
+    // plating; two rows of modules with their fronts on decks with lights in
+    // them, and a deck from north to south across both; a pit under a
+    // grating with a walk of tread plate round it, among the lower row
+    box(0, 0, m.W, m.H, kHull);
+    box(0, 8, m.W, 9, kDeck);
+    box(0, 16, m.W, 17, kDeck);
+    const int col = 12 + r.below(3);
+    box(col, 0, col + 1, m.H, kDeck);
+    const int pit = col > 13 ? 3 + r.below(3) : 18 + r.below(3);
+    box(pit - 1, 10, pit + 4, 14, kTread);
+    box(pit, 11, pit + 3, 13, kGrating);
+    row_of(t.buildings, r, "module", 8, 1, m.W - 1, 4, 7, 4, 6, 1, {col, col + 2});
+    row_of(t.buildings, r, "module", 16, 1, m.W - 1, 3, 6, 4, 5, 1, {std::min(col, pit - 1), std::max(col + 2, pit + 5)});
+    // (the lower row keeps clear of the deck and of the pit: they lie side by side)
+    t.buildings.erase(std::remove_if(t.buildings.begin(), t.buildings.end(),
+                                     [&](const Building& b) {
+                                         return b.y >= 9 && ((b.x < col + 2 && b.x + b.w > col) || (b.x < pit + 5 && b.x + b.w > pit - 1));
+                                     }),
+                      t.buildings.end());
+    fit_codes(m, station_grounds(), g);
+    return t;
+}
+
+Plan walled_plan(uint64_t seed, const Staging& g) {
+    enum : uint8_t { kWater, kDirt, kGrass, kCobble, kMosaic, kGlazed };
+    Plan t{TileMap(34, 28, g, seed), {}};
+    TileMap& m = t.ground;
+    FeatureRng r(seed, salt("walled_plan"));
+    const auto box = [&](int x0, int y0, int x1, int y1, uint8_t v) {
+        for (int j = std::max(0, y0); j <= std::min(m.H, y1); ++j)
+            for (int i = std::max(0, x0); i <= std::min(m.W, x1); ++i) m.at(i, j) = v;
+    };
+    // A rampart round a court, a moat round the rampart, a causeway over the
+    // moat to the gate and a road away from it; in the court a street with a
+    // row of houses on it, and a square of mosaic before the gate.
+    box(0, 0, m.W, m.H, kGrass);
+    box(1, 0, 33, 27, kWater);
+    box(3, 2, 31, 25, kGrass);
+    Building wall;
+    wall.kind = "rampart";
+    wall.x = 3, wall.y = 2, wall.w = 28, wall.h = 23;
+    t.buildings.push_back(wall);
+    const int gate = 3 + 28 / 2;  // the corner below the middle of the gate
+    box(gate - 1, 15, gate, m.H, kCobble);  // the road, through the gate and over the moat
+    box(5, 15, 29, 16, kCobble);            // the street
+    box(gate - 5, 17, gate + 4, 19, kMosaic);
+    box(gate - 3, 18, gate + 2, 18, kGlazed);
+    box(gate - 1, 17, gate, m.H, kCobble);
+    std::vector<Building> houses;
+    row_of(houses, r, "house", 15, 5, 29, 4, 6, 4, 6, 1);
+    for (Building& b : houses) b.y = std::max(b.y, 15 - 6);
+    t.buildings.insert(t.buildings.end(), houses.begin(), houses.end());
+    fit_codes(m, town_grounds(), g);
+    return t;
+}
+
+}  // namespace
+
+TileMap works_map(uint64_t seed, const Staging& g) { return works_plan(seed, g).ground; }
+std::vector<Building> works_buildings(uint64_t seed, const Staging& g) { return works_plan(seed, g).buildings; }
+TileMap station_map(uint64_t seed, const Staging& g) { return station_plan(seed, g).ground; }
+std::vector<Building> station_buildings(uint64_t seed, const Staging& g) { return station_plan(seed, g).buildings; }
+TileMap walled_map(uint64_t seed, const Staging& g) { return walled_plan(seed, g).ground; }
+std::vector<Building> walled_buildings(uint64_t seed, const Staging& g) { return walled_plan(seed, g).buildings; }
 
 std::vector<LayerDef> top_stack() {
     std::vector<LayerDef> st(6);
