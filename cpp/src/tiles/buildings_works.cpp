@@ -13,7 +13,8 @@
 //
 // Both lay their fronts out as houses do: places a tile apart, the door in
 // the middle, the rhythm a row of rule 90 or 150 from a start that is its own
-// mirror image.
+// mirror image. Their lengths are given for tiles of 32 pixels and scaled
+// for the tile in hand; a pixel or two at 32 is chosen for each size.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -30,11 +31,12 @@ namespace spritegen::tiles::building_detail {
 namespace {
 
 // The places of a front, a tile apart, the middle one the door's (see the house).
-std::vector<int> slots_of(int w, int x0, int x1) {
+std::vector<int> slots_of(const Scale& S, int w, int x0, int x1) {
+    const int T = S.T;
     std::vector<int> slot;
     for (int k = 0; k <= w; ++k) {
-        const int cx = w % 2 ? 16 + 32 * k : 32 * k;
-        if (cx - 16 >= x0 + 2 && cx + 16 <= x1 - 2) slot.push_back(cx);
+        const int cx = w % 2 ? T / 2 + T * k : T * k;
+        if (cx - T / 2 >= x0 + S.px(2) && cx + T / 2 <= x1 - S.px(2)) slot.push_back(cx);
     }
     return slot;
 }
@@ -43,7 +45,7 @@ std::vector<int> slots_of(int w, int x0, int x1) {
 
 const int kHallInset = 4;  // the roof reaches this far beyond the walls
 
-int hall_front(const Building& b) { return b.storeys == 1 ? 128 : 96; }
+int hall_front(const Scale& S, const Building& b) { return S.px(b.storeys == 1 ? 128 : 96); }
 
 struct HallPlan {
     int W, H, Hf, R, x0, x1;
@@ -53,15 +55,15 @@ struct HallPlan {
     bool lantern;
 };
 
-HallPlan plan_hall(const Building& s, FeatureRng& rng) {
+HallPlan plan_hall(const Scale& S, const Building& s, FeatureRng& rng) {
     HallPlan h;
-    h.W = 32 * s.w;
-    h.H = 32 * s.h;
-    h.Hf = hall_front(s);
+    h.W = S.T * s.w;
+    h.H = S.T * s.h;
+    h.Hf = hall_front(S, s);
     h.R = h.H - h.Hf;
-    h.x0 = kHallInset;
-    h.x1 = h.W - kHallInset;
-    h.slot = slots_of(s.w, h.x0, h.x1);
+    h.x0 = S.px(kHallInset);
+    h.x1 = h.W - h.x0;
+    h.slot = slots_of(S, s.w, h.x0, h.x1);
     const int n = static_cast<int>(h.slot.size());
     const int rule = rng.chance(0.5) ? 90 : 150;
     const int steps = 1 + rng.below(3);
@@ -70,230 +72,286 @@ HallPlan plan_hall(const Building& s, FeatureRng& rng) {
     int any = 0;
     for (int i = 0; i < n; ++i) any += i != n / 2 && h.windows[static_cast<std::size_t>(i)];
     if (any * 3 < n) std::fill(h.windows.begin(), h.windows.end(), 1);  // a hall wants light
-    h.stack_x = rng.chance(0.5) ? 28 : h.W - 28;
+    h.stack_x = rng.chance(0.5) ? S.px(28) : h.W - S.px(28);
     h.lantern = s.shape == 1;
     return h;
 }
 
-void draw_hall(Pic& p, const Building& s, const Tint& tint, int weather, int frame, int part) {
+// The rows of a hall's front: the plinth; its windows' heads below the cornice, their sills above the plinth.
+const int kHallPlinth = 10, kHallHead = 18, kHallSill = 8;
+
+void draw_hall(const Scale& S, Pic& p, const Building& s, const Tint& tint, int weather, int frame, int part) {
     if (part == 1) return;
     FeatureRng rng(s.seed, salt("hall"));
-    const HallPlan h = plan_hall(s, rng);
-    const int W = h.W, H = h.H, Hf = h.Hf, R = h.R, x0 = h.x0, x1 = h.x1;
+    const HallPlan h = plan_hall(S, s, rng);
+    const int W = h.W, H = h.H, Hf = h.Hf, R = h.R, x0 = h.x0, x1 = h.x1, T = S.T;
     const bool dusk = std::string_view(biome_of(tint).name) == "twilight";
     const bool snowy = std::string_view(biome_of(tint).name) == "frost";
     const bool iron = s.wall == 1;
-    TorusLayout L(W, H, s.seed);
+    TorusLayout L = patches_of(s);
     const Grid stain = L.blobs(1, life_rule("B4678/S35678"), 0.44, 30);
+    const auto stained = [&](int x, int y) { return patch_at(S, stain, x, y) != 0; };
     const uint8_t door_paint = static_cast<uint8_t>(kGreen + s.paint);
 
     // ---- the front
-    const int plinth = 10, cornice = H - Hf;  // the cornice runs along the top of the front
+    const int plinth = S.px(kHallPlinth), cornice = H - Hf;  // the cornice runs along the top of the front
+    // bricks: courses of four rows on tiles of 32, three on smaller ones; the plinth's of five, in proportion
+    const int bc = S.pick(3, 3, 4), bl = S.pick(6, 8, 10), bond = bl / 2, pc = S.px(5), pl = S.px(12);
+    // iron: plates two tiles wide and a storey high, rivets four pixels apart on tiles of 16
+    const int plate_w = S.px(64), plate_h = S.px(40), rivet = S.pick(4, 5, 6), inset = S.pick(2, 3, 4);
     for (int y = cornice; y < H; ++y)
         for (int x = x0; x < x1; ++x) {
             const int v = H - 1 - y;
             if (v < plinth) {
                 // a plinth of blue engineering brick
-                const int course = v / 5, lv = v % 5, lu = floor_mod(x + (course % 2) * 6, 12);
-                p.put(x, y, lv == 4 || lu == 11 ? kMortar : kPlate, lv == 4 || lu == 11 ? 3 : (lv == 3 ? 5 : 4));
+                const int course = v / pc, lv = v % pc, lu = floor_mod(x + (course % 2) * (pl / 2), pl);
+                p.put(x, y, lv == pc - 1 || lu == pl - 1 ? kMortar : kPlate, lv == pc - 1 || lu == pl - 1 ? 3 : (lv == pc - 2 ? 5 : 4));
                 continue;
             }
             if (iron) {
                 // riveted plates, two tiles wide and a storey high, lapped
-                const int lu = floor_mod(x - x0, 64), lv = floor_mod(v - plinth, 40);
+                const int lu = floor_mod(x - x0, plate_w), lv = floor_mod(v - plinth, plate_h);
                 int tone = 4;
-                if (lu == 0 || lv == 39) tone = 2;
-                else if (lu == 1 || lv == 38) tone = 5;
-                if ((lu == 4 || lu == 60) && lv % 6 == 3) tone = 6;          // rivets
-                if ((lv == 35 || lv == 4) && lu % 6 == 3) tone = 6;
-                p.put(x, y, kPlate, tone + (stain.get(x, y) ? -1 : 0));
+                if (lu == 0 || lv == plate_h - 1) tone = 2;
+                else if (lu == 1 || lv == plate_h - 2) tone = 5;
+                if ((lu == inset || lu == plate_w - inset) && lv % rivet == rivet / 2) tone = 6;  // rivets
+                if ((lv == plate_h - 1 - inset || lv == inset) && lu % rivet == rivet / 2) tone = 6;
+                p.put(x, y, kPlate, tone + (stained(x, y) ? -1 : 0));
                 continue;
             }
-            const int course = (v - plinth) / 4, lv = (v - plinth) % 4;
-            const int u = x + (course % 2) * 5, lu = floor_mod(u, 10);
-            if (lv == 3 || lu == 9) {
+            const int course = (v - plinth) / bc, lv = (v - plinth) % bc;
+            const int u = x + (course % 2) * bond, lu = floor_mod(u, bl);
+            if (lv == bc - 1 || lu == bl - 1) {
                 p.put(x, y, kMortar, 4);
                 continue;
             }
-            const uint64_t r = hash3(s.seed, course, floor_div(u, 10));
+            const uint64_t r = hash3(s.seed, course, floor_div(u, bl));
             const uint8_t ramp = r % 7 == 0 ? static_cast<uint8_t>(kBrickBurnt) : (r % 7 == 1 ? static_cast<uint8_t>(kBrickOrange) : static_cast<uint8_t>(kBrick));
-            p.put(x, y, ramp, (lv == 2 ? 5 : (lv == 0 ? 3 : 4)) - (stain.get(x, y) ? 1 : 0));
+            p.put(x, y, ramp, (lv == bc - 2 ? 5 : (lv == 0 ? 3 : 4)) - (stained(x, y) ? 1 : 0));
         }
-    // pilasters between the places, and at the ends
-    std::vector<int> piers = {x0, x1 - 10};
-    for (std::size_t i = 0; i + 1 < h.slot.size(); ++i) piers.push_back((h.slot[i] + h.slot[i + 1]) / 2 - 5);
+    // pilasters between the places, and at the ends (their shaded side a pixel on tiles of 16)
+    const int pw = S.px(10), dark = S.small() ? 1 : 2;
+    std::vector<int> piers = {x0, x1 - pw};
+    for (std::size_t i = 0; i + 1 < h.slot.size(); ++i) piers.push_back((h.slot[i] + h.slot[i + 1]) / 2 - pw / 2);
     for (const int px : piers)
-        for (int y = cornice + 8; y < H - plinth; ++y)
-            for (int x = px; x < px + 10; ++x) {
+        for (int y = cornice + S.px(8); y < H - plinth; ++y)
+            for (int x = px; x < px + pw; ++x) {
                 const int u = x - px, v = H - plinth - 1 - y;
-                int tone = u == 0 ? 6 : (u >= 8 ? 2 : (u == 7 ? 3 : 5));
-                if (!iron && (v % 4 == 3)) tone -= 1;
+                int tone = u == 0 ? 6 : (u >= pw - dark ? 2 : (u == pw - dark - 1 ? 3 : 5));
+                if (!iron && (v % bc == bc - 1)) tone -= 1;
                 p.put(x, y, iron ? kPlate : kBrick, tone);
-                if (v < 4) p.put(x, y, kStonePale, u == 0 ? 6 : (u >= 8 ? 3 : 5));  // its base
+                if (v < S.px(4)) p.put(x, y, kStonePale, u == 0 ? 6 : (u >= pw - dark ? 3 : 5));  // its base
             }
     // the cornice: a band of stone with dentils under it, in the shade of the eaves
-    for (int x = x0; x < x1; ++x) {
-        for (int k = 0; k < 6; ++k) p.put(x, cornice + 2 + k, kStonePale, k == 0 ? 7 : (k == 5 ? 3 : 5));
-        if (floor_mod(x, 6) < 3) p.put(x, cornice + 8, kStonePale, 4), p.put(x, cornice + 9, kStonePale, 2);
+    {
+        const int band = S.px(6), dentil = S.pick(4, 5, 6), gap = dentil / 2;
+        for (int x = x0; x < x1; ++x) {
+            for (int k = 0; k < band; ++k) p.put(x, cornice + S.px(2) + k, kStonePale, k == 0 ? 7 : (k == band - 1 ? 3 : 5));
+            if (floor_mod(x, dentil) < gap) p.put(x, cornice + S.px(8), kStonePale, 4), p.put(x, cornice + S.px(8) + 1, kStonePale, 2);
+        }
     }
     // the windows: tall, round at the top, of small panes in iron frames
+    // (on tiles of 16 a mullion down the middle and transoms only)
     const int n = static_cast<int>(h.slot.size());
-    const int sill = H - plinth - 8, head = cornice + 18;
+    const int sill = H - plinth - S.px(kHallSill), head = cornice + S.px(kHallHead);
+    const int pane_w = S.pick(0, 5, 6), pane_h = S.pick(4, 6, 7), sill_rows = S.small() ? 1 : 2;
     for (int i = 0; i < n; ++i) {
         const int cx = h.slot[static_cast<std::size_t>(i)];
         if (i == n / 2) continue;
         if (!h.windows[static_cast<std::size_t>(i)]) {
             // a blank bay: a ventilator of louvres
-            for (int y = head + 10; y < head + 26; ++y)
-                for (int x = cx - 8; x < cx + 8; ++x) p.put(x, y, kTinDark, (y - head) % 4 == 0 ? 6 : ((y - head) % 4 == 3 ? 1 : 3));
+            const int lv = S.px(4);
+            for (int y = head + S.px(10); y < head + S.px(26); ++y)
+                for (int x = cx - S.px(8); x < cx + S.px(8); ++x) p.put(x, y, kTinDark, (y - head) % lv == 0 ? 6 : ((y - head) % lv == lv - 1 ? 1 : 3));
             continue;
         }
-        const int half = 11, spring = head + half;
+        const int half = S.px(11), spring = head + half, arch = S.px(3);
         const bool lit = dusk && (i % 2 == 0 || i == n - 1 - n / 2);
-        for (int y = head - 3; y <= sill + 2; ++y)
-            for (int x = cx - half - 3; x < cx + half + 3; ++x) {
+        for (int y = head - arch; y <= sill + S.px(2); ++y)
+            for (int x = cx - half - arch; x < cx + half + arch; ++x) {
                 const double dx = x + 0.5 - cx, dy = y + 0.5 - spring;
                 const bool glass = std::abs(dx) < half && (y >= spring || dx * dx + dy * dy < half * half) && y < sill;
-                const bool arch = !glass && std::abs(dx) < half + 3 && y < spring && dx * dx + dy * dy < (half + 3) * (half + 3);
+                const bool ring = !glass && std::abs(dx) < half + arch && y < spring && dx * dx + dy * dy < (half + arch) * (half + arch);
                 if (glass) {
-                    const int gx = floor_mod(x - (cx - half), 6), gy = floor_mod(y - head, 7);
-                    if (gx == 5 || gy == 6 || x == cx - 1 || x == cx) {
-                        p.put(x, y, kIron, gx == 5 && gy == 6 ? 4 : 2);  // the iron of the frames
+                    const int gx = pane_w ? floor_mod(x - (cx - half), pane_w) : 0, gy = floor_mod(y - head, pane_h);
+                    if ((pane_w && gx == pane_w - 1) || gy == pane_h - 1 || x == cx - 1 || x == cx) {
+                        p.put(x, y, kIron, (pane_w ? gx == pane_w - 1 : x == cx - 1 || x == cx) && gy == pane_h - 1 ? 4 : 2);  // the iron of the frames
                         continue;
                     }
                     if (lit) {
                         p.put(x, y, kLamp, y > (head + sill) / 2 ? 7 : 6);
                         continue;
                     }
-                    const bool broken = weather >= 2 && hash3(s.seed, floor_div(x - (cx - half), 6) + 31 * i, floor_div(y - head, 7)) % 9 == 0;
+                    const int col = pane_w ? floor_div(x - (cx - half), pane_w) : (x < cx ? 0 : 1);
+                    const bool broken = weather >= 2 && hash3(s.seed, col + 31 * i, floor_div(y - head, pane_h)) % 9 == 0;
                     int tone = broken ? 0 : ((x - cx + y) % 13 == 0 ? 5 : (y < spring ? 3 : 2));
                     if (!broken && dx < 0 && y < (head + sill) / 2) tone += 1;  // the sky in the upper left
                     p.put(x, y, kGlass, tone);
-                } else if (arch) {
+                } else if (ring) {
                     p.put(x, y, kStonePale, dx < 0 ? 6 : 4);  // the arch of stone over the window
                 }
             }
-        for (int x = cx - half - 2; x < cx + half + 2; ++x) p.put(x, sill, kStonePale, 7), p.put(x, sill + 1, kStonePale, 4), p.shade(x, sill + 2, -1);
+        for (int x = cx - half - S.px(2); x < cx + half + S.px(2); ++x) {
+            p.put(x, sill, kStonePale, 7);
+            if (sill_rows == 2) p.put(x, sill + 1, kStonePale, 4);
+            p.shade(x, sill + sill_rows, -1);
+        }
     }
     // the door: two wide leaves of planks under an iron lintel with rivets
     {
-        const int cx = W / 2, dw = 26, top = H - 70;
-        for (int y = top - 6; y < top; ++y)
-            for (int x = cx - dw - 4; x < cx + dw + 4; ++x)
-                p.put(x, y, kIron, y == top - 6 ? 6 : (y == top - 1 ? 2 : ((x - cx) % 6 == 0 && y == top - 3 ? 7 : 4)));
+        const int cx = W / 2, dw = S.px(26), top = H - S.px(70), lintel = S.px(6), stud = S.pick(4, 5, 6);
+        const int plank = S.px(7), batten1 = S.px(20), batten2 = S.px(50);
+        for (int y = top - lintel; y < top; ++y)
+            for (int x = cx - dw - S.px(4); x < cx + dw + S.px(4); ++x)
+                p.put(x, y, kIron, y == top - lintel ? 6 : (y == top - 1 ? 2 : ((x - cx) % stud == 0 && y == top - lintel / 2 ? 7 : 4)));
         for (int y = top; y < H; ++y)
             for (int x = cx - dw; x < cx + dw; ++x) {
                 const int u = x - (cx - dw), v = y - top;
-                int tone = floor_mod(u, 7) == 6 ? 2 : (floor_mod(u, 7) == 0 ? 5 : 4);
+                int tone = floor_mod(u, plank) == plank - 1 ? 2 : (floor_mod(u, plank) == 0 ? 5 : 4);
                 if (x == cx - 1 || x == cx) tone = 1;  // the leaves meet
-                if (v < 4) tone -= 2;
-                else if (v < 6) tone -= 1;
-                if (v == 20 || v == 50) tone = 6;      // the battens
+                if (v < S.px(4)) tone -= 2;
+                else if (v < S.px(6)) tone -= 1;
+                if (v == batten1 || v == batten2) tone = 6;      // the battens
                 p.put(x, y, door_paint, tone);
-                if ((v == 20 || v == 50) && (u % 7 == 3)) p.put(x, y, kIron, 6);  // bolts
+                if ((v == batten1 || v == batten2) && (u % plank == S.px(3))) p.put(x, y, kIron, 6);  // bolts
             }
-        for (int x = cx - dw - 2; x < cx + dw + 2; ++x) {  // the sill, of stone
-            p.put(x, H, kStonePale, 7);
-            p.put(x, H + 1, kStonePale, 5);
-            p.put(x, H + 2, kStonePale, 3);
-        }
+        const int rows = S.px(3);
+        for (int x = cx - dw - S.px(2); x < cx + dw + S.px(2); ++x)  // the sill, of stone
+            for (int k = 0; k < rows; ++k) p.put(x, H + k, kStonePale, k == 0 ? 7 : (k == rows - 1 ? 3 : 5));
     }
-    // downpipes of copper on the piers at the ends
-    for (const int px : {x0 + 4, x1 - 6})
-        for (int y = cornice + 4; y < H - 2; ++y) {
-            p.put(px, y, weather >= 2 ? kVerdigris : kCopper, 6);
-            p.put(px + 1, y, weather >= 2 ? kVerdigris : kCopper, 4);
-            if ((y - cornice) % 24 == 12) p.put(px - 1, y, kBrass, 6), p.put(px + 2, y, kBrass, 4);  // brackets
-        }
+    // downpipes of copper on the piers at the ends (a pixel wide on tiles of 16)
+    {
+        const int pipe = S.small() ? 1 : 2;
+        for (const int px : {x0 + S.px(4), x1 - S.px(6)})
+            for (int y = cornice + S.px(4); y < H - S.px(2); ++y) {
+                p.put(px, y, weather >= 2 ? kVerdigris : kCopper, 6);
+                if (pipe == 2) p.put(px + 1, y, weather >= 2 ? kVerdigris : kCopper, 4);
+                if ((y - cornice) % S.px(24) == S.px(12)) p.put(px - 1, y, kBrass, 6), p.put(px + pipe, y, kBrass, 4);  // brackets
+            }
+    }
 
     // ---- the roof, along the front
-    const int eave = R + 2, ridge_top = std::clamp(R / 7, 6, 10), ridge_bot = ridge_top + 4;
+    const int eave = R + S.px(2), ridge_top = std::clamp(R / 7, S.px(6), S.px(10)), ridge_bot = ridge_top + S.px(4);
+    const int lip = S.small() ? 1 : 2;  // the rows of the gutter below the eave
     const uint8_t sheet = s.roof == 0 ? (weather >= 2 ? static_cast<uint8_t>(kTinRed) : static_cast<uint8_t>(kTin))
                                       : (s.roof == 1 ? (weather >= 1 ? static_cast<uint8_t>(kVerdigris) : static_cast<uint8_t>(kCopper)) : static_cast<uint8_t>(kSlate));
     const Grid rust = L.blobs(2, life_rule("B4678/S35678"), 0.42, 30);
+    // slates as on a house; corrugated sheet with ridges four pixels apart at every size, sheets a tile long; copper in pans a quarter of a tile wide
+    const int course = S.px(6), slate = S.px(10), pan = S.px(8);
+    const bool soft = course >= 5;
     for (int y = 0; y < eave; ++y)
         for (int x = 0; x < W; ++x) {
             if (snowy && !(y >= ridge_top && y < ridge_bot)) {
-                p.put(x, y, kSnow, (y % 8 == 0 ? 6 : 7) - (y < ridge_top ? 0 : 0));
+                p.put(x, y, kSnow, (y % S.px(8) == 0 ? 6 : 7) - (y < ridge_top ? 0 : 0));
                 continue;
             }
             int tone;
             uint8_t ramp = sheet;
             if (y >= ridge_top && y < ridge_bot) {
                 static const int cap[4] = {7, 6, 4, 2};
-                tone = cap[y - ridge_top];
+                const int band = ridge_bot - ridge_top, rr = y - ridge_top;
+                tone = cap[rr == band - 1 ? 3 : rr * 3 / std::max(1, band - 1)];
             } else if (s.roof == 2) {
                 // slate in courses, as on a house
-                const int v = y < ridge_top ? y : eave - 1 - y, course = v / 6, rr = 5 - v % 6;
-                const int lu = floor_mod(x + (course % 2) * 5 + static_cast<int>(hash3(s.seed, course, 2) % 10), 10);
-                tone = rr == 0 ? 2 : (rr == 1 ? 3 : (lu == 0 ? 2 : (rr == 5 ? 6 : 5)));
+                const int v = y < ridge_top ? y : eave - 1 - y, c = v / course, rr = course - 1 - v % course;
+                const int lu = floor_mod(x + (c % 2) * (slate / 2) + static_cast<int>(hash3(s.seed, c, 2) % static_cast<uint64_t>(slate)), slate);
+                tone = rr == 0 ? 2 : (rr == 1 && soft ? 3 : (lu == 0 ? 2 : (rr == course - 1 ? 6 : 5)));
                 if (y < ridge_top) tone += 1;
             } else {
                 // corrugated sheet (or standing seams of copper): ridges running down the slope
                 static const int ridges[4] = {6, 7, 5, 3};
-                tone = s.roof == 1 ? (floor_mod(x, 8) == 0 ? 7 : (floor_mod(x, 8) == 1 ? 3 : 5)) : ridges[floor_mod(x, 4)];
+                tone = s.roof == 1 ? (floor_mod(x, pan) == 0 ? 7 : (floor_mod(x, pan) == 1 ? 3 : 5)) : ridges[floor_mod(x, 4)];
                 const int v = y < ridge_top ? y : eave - 1 - y;
-                if (floor_mod(v, 32) == 31) tone = 2;  // where one sheet laps over the next
-                if (floor_mod(v, 32) == 0) tone += 1;
+                if (floor_mod(v, T) == T - 1) tone = 2;  // where one sheet laps over the next
+                if (floor_mod(v, T) == 0) tone += 1;
                 if (y < ridge_top) tone += 1;
-                if (weather >= 1 && s.roof == 0 && rust.get(x, y) && (weather >= 2 || floor_mod(x, 40) < 18)) ramp = kRust, tone = std::min(tone, 5);
+                if (weather >= 1 && s.roof == 0 && patch_at(S, rust, x, y) && (weather >= 2 || floor_mod(x, S.px(40)) < S.px(18))) ramp = kRust, tone = std::min(tone, 5);
             }
             p.put(x, y, ramp, tone);
         }
-    for (int y = 0; y < eave; ++y) {  // the verges
-        p.put(0, y, kTinDark, 5), p.put(1, y, kTinDark, 4);
-        p.put(W - 2, y, kTinDark, 3), p.put(W - 1, y, kTinDark, 2);
+    for (int y = 0; y < eave; ++y) {  // the verges (a pixel on tiles of 16)
+        p.put(0, y, kTinDark, 5), p.put(W - 1, y, kTinDark, 2);
+        if (!S.small()) p.put(1, y, kTinDark, 4), p.put(W - 2, y, kTinDark, 3);
     }
     for (int x = 0; x < W; ++x) {  // a gutter of copper along the eaves, and its shade on the front
         p.put(x, eave - 1, kCopper, 6);
-        p.put(x, eave, kCopper, 4);
-        p.put(x, eave + 1, kCopperBrown, 2);
-        for (int y = eave + 2; y < eave + 8; ++y) p.shade(x, y, y < eave + 5 ? -2 : -1);
+        if (lip == 2) p.put(x, eave, kCopper, 4);
+        p.put(x, eave + lip - 1, kCopperBrown, 2);
+        for (int y = eave + lip; y < eave + lip + S.px(6); ++y) p.shade(x, y, y < eave + lip + S.px(3) ? -2 : -1);
     }
     // a lantern along the ridge: a low wall of louvres under a roof of its own
     if (h.lantern) {
-        const int lx0 = W / 4, lx1 = W - W / 4, ly1 = ridge_bot + 6, ly0 = ly1 - 22;
+        const int lx0 = W / 4, lx1 = W - W / 4, ly1 = ridge_bot + S.px(6), ly0 = ly1 - S.px(22), roof = S.px(8), post = S.px(24);
         for (int y = ly0; y < ly1; ++y)
             for (int x = lx0; x < lx1; ++x) {
-                if (y < ly0 + 8) {
+                if (y < ly0 + roof) {
                     static const int ridges[4] = {6, 7, 5, 3};
-                    p.put(x, y, snowy ? static_cast<uint8_t>(kSnow) : sheet, snowy ? 7 : (y == ly0 + 7 ? 2 : ridges[floor_mod(x, 4)] + (y == ly0 ? 1 : 0)));
+                    p.put(x, y, snowy ? static_cast<uint8_t>(kSnow) : sheet, snowy ? 7 : (y == ly0 + roof - 1 ? 2 : ridges[floor_mod(x, 4)] + (y == ly0 ? 1 : 0)));
                     continue;
                 }
-                const int v = y - (ly0 + 8);
-                const bool post = floor_mod(x - lx0, 24) < 2;
-                p.put(x, y, post ? kIron : kTinDark, post ? (floor_mod(x - lx0, 24) == 0 ? 5 : 3) : (v % 3 == 0 ? 6 : (v % 3 == 2 ? 1 : 3)));
+                const int v = y - (ly0 + roof);
+                const bool at_post = floor_mod(x - lx0, post) < S.px(2);
+                p.put(x, y, at_post ? kIron : kTinDark, at_post ? (floor_mod(x - lx0, post) == 0 ? 5 : 3) : (v % 3 == 0 ? 6 : (v % 3 == 2 ? 1 : 3)));
             }
-        for (int x = lx0; x < lx1 + 4; ++x) p.shade(x, ly1, -2), p.shade(x, ly1 + 1, -1);
+        for (int x = lx0; x < lx1 + S.px(4); ++x) p.shade(x, ly1, -2), p.shade(x, ly1 + 1, -1);
     }
-    // ---- the stack: a round chimney of brick, banded with stone, two tiles above the ridge
-    const int sx = h.stack_x, sw = 18, base = ridge_bot + 16, top = -26;
-    for (int y = top + 6; y < base + 6; ++y)  // its shade on the roof
-        for (int x = sx + sw / 2; x < sx + sw / 2 + 6; ++x)
-            if (y > ridge_top) p.shade(x, y, x < sx + sw / 2 + 4 ? -2 : -1);
-    for (int y = top; y < base; ++y)
+    // ---- the stack: a round chimney of brick, banded with stone, two tiles above the ridge. Seen as everything is,
+    // the front half of its round side shows, and the top of its crown whole: a circle that lies flat keeps its
+    // shape, a ring of stone round the dark flue, the far side of the flue's inside catching a little light.
+    const int sx = h.stack_x, sw = S.px(18), base = ridge_bot + S.px(16), top = -S.px(26);
+    const int hc = S.px(3);                                                  // the rows of the crown's round side
+    const double r = sw / 2, rc = r + S.px(2), rh = r - S.px(2), yc = top - 1 - rc;  // the stack, its crown, the flue; the middle of the crown's top
+    for (int y = top + S.px(6); y < base + S.px(6); ++y)  // its shade on the roof
+        for (int x = sx + sw / 2; x < sx + sw / 2 + S.px(6); ++x)
+            if (y > ridge_top) p.shade(x, y, x < sx + sw / 2 + S.px(4) ? -2 : -1);
+    {
+        const int band = S.px(24), stone = S.px(4), bc2 = S.px(4), bl2 = S.px(5);  // bands of stone; courses and bricks
         for (int x = sx - sw / 2; x < sx + sw / 2; ++x) {
-            // round: lit on the left, in shade on the right, in bands
-            const int u = x - (sx - sw / 2);
-            static const int across[18] = {4, 5, 6, 7, 7, 6, 6, 5, 5, 5, 4, 4, 4, 3, 3, 2, 2, 1};
-            int tone = across[u];
-            const int v = base - 1 - y;
-            if (v % 24 < 4) {
-                p.put(x, y, kStonePale, tone + (v % 24 == 3 ? 1 : 0));  // a band of stone
-                continue;
+            // its side, from where it meets the crown (a half circle) down to the roof
+            const double dx = x + 0.5 - sx, edge = yc + hc + std::sqrt(std::max(0.0, r * r - dx * dx));
+            for (int y = static_cast<int>(std::floor(yc + hc)); y < base; ++y) {
+                if (y + 0.5 <= edge) continue;
+                // round: lit on the left, in shade on the right, in bands
+                const int u = x - (sx - sw / 2);
+                static const int across[18] = {4, 5, 6, 7, 7, 6, 6, 5, 5, 5, 4, 4, 4, 3, 3, 2, 2, 1};
+                int tone = across[u * 18 / sw];
+                const int v = base - 1 - y;
+                if (v % band < stone) {
+                    p.put(x, y, kStonePale, tone + (v % band == stone - 1 ? 1 : 0));  // a band of stone
+                    continue;
+                }
+                if (v % bc2 == bc2 - 1 || floor_mod(u + (v / bc2 % 2) * S.px(2), bl2) == bl2 - 1) tone -= 1;  // the courses of brick
+                p.put(x, y, kBrick, tone - (y < top + S.px(14) ? 1 : 0));                                   // soot near its top
+                if (!S.small() && y < top + S.px(14) && hash3(s.seed, x, y) % 3 == 0) p.put(x, y, kSoot, 3);
             }
-            if (v % 4 == 3 || floor_mod(u + (v / 4 % 2) * 2, 5) == 4) tone -= 1;  // the courses of brick
-            p.put(x, y, kBrick, tone - (y < top + 14 ? 1 : 0));                 // soot near its top
-            if (y < top + 14 && hash3(s.seed, x, y) % 3 == 0) p.put(x, y, kSoot, 3);
         }
-    for (int x = sx - sw / 2 - 2; x < sx + sw / 2 + 2; ++x) {  // the crown, and the dark mouth of the flue
-        p.put(x, top - 1, kStonePale, 7);
-        p.put(x, top, kStonePale, 5);
-        p.put(x, top + 1, kStonePale, 3);
+        for (int x = sx - sw / 2 - S.px(2); x < sx + sw / 2 + S.px(2); ++x) {
+            const double dx = x + 0.5 - sx;
+            if (std::abs(dx) >= rc) continue;
+            // the crown's round side, under the front of its top
+            const int first = static_cast<int>(std::floor(yc + std::sqrt(rc * rc - dx * dx) + 0.5));
+            for (int k = 0; k < hc; ++k) p.put(x, first + k, kStonePale, k == 0 ? 7 : (k == hc - 1 ? 3 : 5));
+            // its top: the ring of stone, sooty, lit toward the upper left; in the flue the inside of its far side,
+            // which faces us, brick by the rim and darker the deeper it goes
+            for (int y = static_cast<int>(std::floor(yc - rc)); y < first; ++y) {
+                const double dy = y + 0.5 - yc, d2 = dx * dx + dy * dy;
+                if (d2 > rc * rc) continue;
+                if (d2 <= rh * rh) {
+                    const double deep = dy + std::sqrt(rh * rh - dx * dx);  // below the far rim
+                    if (deep < S.px(4)) p.put(x, y, kBrick, deep < S.px(2) ? 3 : 2);
+                    else p.put(x, y, kSoot, deep < S.px(8) ? 2 : 1);
+                    continue;
+                }
+                if (!S.small() && d2 < (rh + S.px(2)) * (rh + S.px(2)) && hash3(s.seed, x, y) % 3 == 0) {
+                    p.put(x, y, kSoot, 3);
+                    continue;
+                }
+                p.put(x, y, kStonePale, dx + dy < -0.5 * rc ? 5 : (dx + dy > 0.6 * rc ? 3 : 4));
+            }
+        }
     }
-    for (int x = sx - sw / 2 + 2; x < sx + sw / 2 - 2; ++x) p.put(x, top - 2, kSoot, 1), p.put(x, top - 3, kStonePale, 6);
-    cast_shadow(p, W, H);
-    if (s.smoke == 1) smoke(p, sx - 2, top - 4, frame, true);
+    cast_shadow(S, p, W, H);
+    if (s.smoke == 1) smoke(S, p, sx - S.px(2), static_cast<int>(std::floor(yc)), frame, true);
 }
 
 void settle_hall(Building& s, FeatureRng& rng) {
@@ -311,175 +369,210 @@ void settle_hall(Building& s, FeatureRng& rng) {
     if (s.smoke < 0) s.smoke = smoke ? 1 : 0;
 }
 
-std::string refuse_hall(const Building& b) {
-    if (32 * b.h - hall_front(b) < 64) return "a hall " + std::to_string(b.h) + " tiles high leaves its roof too little room";
+// (Counted on tiles of 32: the same in tiles at every size.)
+std::string refuse_hall(const Scale&, const Building& b) {
+    if (32 * b.h - hall_front(Scale{}, b) < 64) return "a hall " + std::to_string(b.h) + " tiles high leaves its roof too little room";
     return "";
 }
 
-std::vector<BuildingOpening> hall_openings(const Building& s) {
+std::vector<BuildingOpening> hall_openings(const Scale& S, const Building& s) {
     FeatureRng rng(s.seed, salt("hall"));
-    const HallPlan h = plan_hall(s, rng);
-    std::vector<BuildingOpening> out = {{true, h.W / 2 - 26, h.H - 70, h.W / 2 + 26, h.H}};
+    const HallPlan h = plan_hall(S, s, rng);
+    std::vector<BuildingOpening> out = {{true, h.W / 2 - S.px(26), h.H - S.px(70), h.W / 2 + S.px(26), h.H}};
     const int n = static_cast<int>(h.slot.size());
+    const int head = h.H - h.Hf + S.px(kHallHead), sill = h.H - S.px(kHallPlinth) - S.px(kHallSill);
     for (int i = 0; i < n; ++i)
         if (i != n / 2 && h.windows[static_cast<std::size_t>(i)])
-            out.push_back({false, h.slot[static_cast<std::size_t>(i)] - 11, h.H - h.Hf + 18, h.slot[static_cast<std::size_t>(i)] + 11, h.H - 18});
+            out.push_back({false, h.slot[static_cast<std::size_t>(i)] - S.px(11), head, h.slot[static_cast<std::size_t>(i)] + S.px(11), sill});
     return out;
 }
 
 // =============================================================== module ==
 
-int module_front(const Building& b) { return b.storeys == 1 ? 96 : 64; }
+int module_front(const Scale& S, const Building& b) { return S.px(b.storeys == 1 ? 96 : 64); }
 
 uint8_t light_of(const Building& s) { return static_cast<uint8_t>(kCyan + s.paint); }
 
-void draw_module(Pic& p, const Building& s, const Tint& tint, int weather, int frame, int part) {
+// The rows of a module's windows: below the band of lights, and how deep a strip is on one storey and on two.
+struct ModuleWindows {
+    int y0, y1;
+};
+ModuleWindows module_windows(const Scale& S, int H, int Hf) {
+    const int y0 = H - Hf + S.px(18);
+    return {y0, std::min(H - S.px(30), y0 + (Hf > S.px(64) ? S.px(36) : S.px(12)))};
+}
+
+void draw_module(const Scale& S, Pic& p, const Building& s, const Tint& tint, int weather, int frame, int part) {
     if (part == 1) return;
     (void)tint;
-    const int W = 32 * s.w, H = 32 * s.h, Hf = module_front(s), R = H - Hf;
-    const int x0 = 2, x1 = W - 2;
+    const int T = S.T, W = T * s.w, H = T * s.h, Hf = module_front(S, s), R = H - Hf;
+    const int x0 = S.px(2), x1 = W - x0;
     const bool housing = s.wall == 1;
     const uint8_t light = light_of(s), skin = housing ? static_cast<uint8_t>(kHullDark) : static_cast<uint8_t>(kHull);
     FeatureRng rng(s.seed, salt("module"));
-    const std::vector<int> slot = slots_of(s.w, x0, x1);
+    const std::vector<int> slot = slots_of(S, s.w, x0, x1);
     const int n = static_cast<int>(slot.size());
     const int rule = rng.chance(0.5) ? 90 : 150;
     const int steps = 1 + rng.below(3);
     const uint64_t bits = rng.next();
     const std::vector<uint8_t> win = symmetric_row(n, rule, steps, bits);
-    TorusLayout L(W, H, s.seed);
+    TorusLayout L = patches_of(s);
     const Grid grime = L.blobs(1, life_rule("B4678/S35678"), 0.44, 30);
 
     // ---- the roof, seen from above: plates, a rim, vents and a hatch, solar cells or a mast
-    for (int y = 0; y < R; ++y)
-        for (int x = 0; x < W; ++x) {
-            const int lx = floor_mod(x - 8, 32), ly = floor_mod(y - 8, 24);
-            int tone = 6;
-            if (lx == 0 || ly == 0) tone = 4;
-            else if (lx == 1 || ly == 1) tone = 7;
-            if (weather > 0 && grime.get(x, y) && (weather >= 2 || (x + y) % 3 == 0)) tone -= 1;
-            p.put(x, y, skin, tone);
-        }
-    for (int x = 0; x < W; ++x) {  // the rim along the front, lit along its top
-        p.put(x, R - 4, skin, 8);
-        p.put(x, R - 3, skin, 7);
-        p.put(x, R - 2, skin, 5);
-        p.put(x, R - 1, kHullDark, 3);
+    {
+        const int off = S.px(8), plate_h = S.px(24);  // plates a tile wide
+        for (int y = 0; y < R; ++y)
+            for (int x = 0; x < W; ++x) {
+                const int lx = floor_mod(x - off, T), ly = floor_mod(y - off, plate_h);
+                int tone = 6;
+                if (lx == 0 || ly == 0) tone = 4;
+                else if (lx == 1 || ly == 1) tone = 7;
+                if (weather > 0 && patch_at(S, grime, x, y) && (weather >= 2 || (x + y) % 3 == 0)) tone -= 1;
+                p.put(x, y, skin, tone);
+            }
     }
-    for (int y = 0; y < R - 1; ++y) p.put(0, y, skin, 7), p.put(1, y, skin, 6), p.put(W - 2, y, kHullDark, 4), p.put(W - 1, y, kHullDark, 3);
+    {  // the rim along the front, lit along its top (two rows on tiles of 16)
+        static const int rim[4] = {8, 7, 5, 3};
+        const int rows = S.px(4);
+        for (int x = 0; x < W; ++x)
+            for (int k = 0; k < rows; ++k) {
+                const int i = k == rows - 1 ? 3 : (rows == 4 ? k : (k == 0 ? 0 : 2));
+                p.put(x, R - rows + k, i == 3 ? static_cast<uint8_t>(kHullDark) : skin, rim[i]);
+            }
+        for (int y = 0; y < R - 1; ++y) {
+            p.put(0, y, skin, 7), p.put(W - 1, y, kHullDark, 3);
+            if (!S.small()) p.put(1, y, skin, 6), p.put(W - 2, y, kHullDark, 4);
+        }
+    }
     if (s.shape == 1) {
         // a solar array: rows of dark cells in silver frames
-        const int ax0 = 10, ax1 = W - 10, ay0 = 6, ay1 = R - 12;
+        const int ax0 = S.px(10), ax1 = W - S.px(10), ay0 = S.px(6), ay1 = R - S.px(12), cw = S.px(12), ch = S.px(10), glint = S.px(3);
         for (int y = ay0; y < ay1; ++y)
             for (int x = ax0; x < ax1; ++x) {
-                const int cu = floor_mod(x - ax0, 12), cv = floor_mod(y - ay0, 10);
-                if (cu == 11 || cv == 9) {
-                    p.put(x, y, kHull, cu == 11 && cv == 9 ? 7 : 6);
+                const int cu = floor_mod(x - ax0, cw), cv = floor_mod(y - ay0, ch);
+                if (cu == cw - 1 || cv == ch - 1) {
+                    p.put(x, y, kHull, cu == cw - 1 && cv == ch - 1 ? 7 : 6);
                     continue;
                 }
-                p.put(x, y, kSolar, cu + cv < 3 ? 6 : (cu > 8 && cv > 6 ? 3 : 4));  // a glint in the corner of each cell
+                p.put(x, y, kSolar, cu + cv < glint ? 6 : (cu > cw - 1 - glint && cv > ch - 1 - glint ? 3 : 4));  // a glint in the corner of each cell
             }
     } else {
         // vents: grilles in boxes; a hatch
+        const int vw = S.px(20), vh = S.px(14), slat = S.px(3);
         for (int i = 0; i < std::max(1, s.w / 3); ++i) {
-            const int vx = 14 + i * 64 + static_cast<int>(hash3(s.seed, i, 3) % 16), vy = 6 + static_cast<int>(hash3(s.seed, i, 4) % std::max(1, R - 28));
-            if (vx + 20 > W - 6) continue;
-            for (int y = vy; y < vy + 14; ++y)
-                for (int x = vx; x < vx + 20; ++x) {
+            const int vx = S.px(14) + i * S.px(64) + static_cast<int>(hash3(s.seed, i, 3) % static_cast<uint64_t>(S.px(16)));
+            const int vy = S.px(6) + static_cast<int>(hash3(s.seed, i, 4) % static_cast<uint64_t>(std::max(1, R - S.px(28))));
+            if (vx + vw > W - S.px(6)) continue;
+            for (int y = vy; y < vy + vh; ++y)
+                for (int x = vx; x < vx + vw; ++x) {
                     const int u = x - vx, v = y - vy;
-                    int tone = (u == 0 || v == 0) ? 7 : ((u == 19 || v == 13) ? 3 : (v % 3 == 1 ? 2 : 5));
+                    int tone = (u == 0 || v == 0) ? 7 : ((u == vw - 1 || v == vh - 1) ? 3 : (v % slat == slat / 2 ? 2 : 5));
                     p.put(x, y, kHullDark, tone);
                 }
-            for (int x = vx + 2; x < vx + 22; ++x) p.shade(x, vy + 14, -2);
+            for (int x = vx + S.px(2); x < vx + vw + S.px(2); ++x) p.shade(x, vy + vh, -2);
         }
         // a core of machinery: a box with louvres, and conduits that run from it to the rim
-        const int bx = 10 + static_cast<int>(hash3(s.seed, 7, 1) % 8), by = R - 30, bw = std::min(40, W / 3), bh = 18;
-        for (int y = by - 8; y < by + bh; ++y)
+        const int bx = S.px(10) + static_cast<int>(hash3(s.seed, 7, 1) % static_cast<uint64_t>(S.px(8))), by = R - S.px(30), bw = std::min(S.px(40), W / 3), bh = S.px(18);
+        const int lid = S.px(8), louvre = S.px(4);
+        for (int y = by - lid; y < by + bh; ++y)
             for (int x = bx; x < bx + bw; ++x) {
                 const int u = x - bx, v = y - by;
                 if (v < 0) {
-                    p.put(x, y, kHullDark, v == -8 ? 7 : (u == bw - 1 ? 3 : 6));  // its top
+                    p.put(x, y, kHullDark, v == -lid ? 7 : (u == bw - 1 ? 3 : 6));  // its top
                     continue;
                 }
-                p.put(x, y, kHullDark, u == 0 ? 6 : (u == bw - 1 ? 2 : (v % 4 == 3 ? 2 : 4)));
+                p.put(x, y, kHullDark, u == 0 ? 6 : (u == bw - 1 ? 2 : (v % louvre == louvre - 1 ? 2 : 4)));
             }
-        for (int x = bx + 2; x < bx + bw + 4; ++x) p.shade(x, by + bh, -2), p.shade(x, by + bh + 1, -1);
-        for (const int cy : {by + 4, by + 10})
-            for (int x = bx + bw; x < W - 4; ++x) {
+        for (int x = bx + S.px(2); x < bx + bw + S.px(4); ++x) p.shade(x, by + bh, -2), p.shade(x, by + bh + 1, -1);
+        for (const int cy : {by + S.px(4), by + S.px(10)})
+            for (int x = bx + bw; x < W - S.px(4); ++x) {
                 p.put(x, cy, light, 6);
                 p.put(x, cy + 1, kHullDark, 3);
-                if (floor_mod(x - bx, 24) == 0) p.put(x, cy - 1, kHull, 7), p.put(x, cy + 2, kHull, 4);  // clamps
+                if (floor_mod(x - bx, S.px(24)) == 0) p.put(x, cy - 1, kHull, 7), p.put(x, cy + 2, kHull, 4);  // clamps
             }
-        const int hx = W / 2 - 8, hy = std::max(4, R / 2 - 16);
-        for (int y = hy; y < hy + 14; ++y)
-            for (int x = hx; x < hx + 16; ++x) {
+        const int hw = S.px(16), hh = S.px(14), stripe = S.pick(4, 4, 6);  // (hazard stripes two pixels wide on smaller tiles)
+        const int hx = W / 2 - hw / 2, hy = std::max(S.px(4), R / 2 - S.px(16));
+        for (int y = hy; y < hy + hh; ++y)
+            for (int x = hx; x < hx + hw; ++x) {
                 const int u = x - hx, v = y - hy;
-                p.put(x, y, kHazard, (u == 0 || v == 0) ? 7 : ((u == 15 || v == 13) ? 3 : (floor_mod(u + v, 6) < 3 ? 5 : 2)));
+                p.put(x, y, kHazard, (u == 0 || v == 0) ? 7 : ((u == hw - 1 || v == hh - 1) ? 3 : (floor_mod(u + v, stripe) < stripe / 2 ? 5 : 2)));
             }
     }
-    // a mast with a beacon that blinks, at one end of the roof
+    // a mast with a beacon that blinks, at one end of the roof (a pixel wide on tiles of 16)
     {
-        const int mx = W - 14, mbase = R / 2 + 4, mtop = mbase - 40;
-        for (int y = mtop; y < mbase; ++y) p.put(mx, y, kIron, 6), p.put(mx + 1, y, kIron, 3);
-        for (int k = 1; k <= 6; ++k) p.put(mx + 1 + k, mbase - (k + 1) / 2 + 1, kShade, 4);  // its shadow
-        for (const int dy : {12, 24}) p.put(mx - 3, mtop + dy, kIron, 5), p.put(mx - 2, mtop + dy, kIron, 5), p.put(mx + 2, mtop + dy, kIron, 4), p.put(mx + 3, mtop + dy, kIron, 4);
+        const int mx = W - S.px(14), mbase = R / 2 + S.px(4), mtop = mbase - S.px(40), wide = S.small() ? 1 : 2;
+        for (int y = mtop; y < mbase; ++y) {
+            p.put(mx, y, kIron, 6);
+            if (wide == 2) p.put(mx + 1, y, kIron, 3);
+        }
+        for (int k = 1; k <= S.px(6); ++k) p.put(mx + wide - 1 + k, mbase - (k + 1) / 2 + 1, kShade, 4);  // its shadow
+        for (const int dy : {S.px(12), S.px(24)}) {
+            for (int k = 1; k <= S.px(2); ++k) p.put(mx - S.px(3) + k - 1, mtop + dy, kIron, 5), p.put(mx + wide - 1 + k, mtop + dy, kIron, 4);
+        }
         const bool on = frame % 4 < 2;
         p.put(mx, mtop - 1, kCrimson, on ? 8 : 3);
-        p.put(mx + 1, mtop - 1, kCrimson, on ? 7 : 2);
+        if (wide == 2) p.put(mx + 1, mtop - 1, kCrimson, on ? 7 : 2);
         p.put(mx, mtop - 2, kCrimson, on ? 7 : 3);
-        p.put(mx + 1, mtop - 2, kCrimson, on ? 6 : 2);
+        if (wide == 2) p.put(mx + 1, mtop - 2, kCrimson, on ? 6 : 2);
     }
 
     // ---- the front: panels, a band of lights under the rim, windows, the door
+    const int skirt = S.px(6), dirt = S.px(24);
     for (int y = R; y < H; ++y)
         for (int x = x0; x < x1; ++x) {
-            const int v = H - 1 - y, lu = floor_mod(x - x0, 32), lv = floor_mod(v, 32);
+            const int v = H - 1 - y, lu = floor_mod(x - x0, T), lv = floor_mod(v, T);
             int tone = 4;
             if (lu == 0) tone = 2;
             else if (lu == 1) tone = 5;
-            if (lv == 31) tone = 2;
-            if (lv == 30) tone = 5;
-            if (v < 6) tone = v == 5 ? 5 : 3;  // the skirt
-            if (weather > 0 && grime.get(x, y) && v < 24) tone -= 1;
+            if (lv == T - 1) tone = 2;
+            if (lv == T - 2) tone = 5;
+            if (v < skirt) tone = v == skirt - 1 ? 5 : 3;  // the skirt
+            if (weather > 0 && patch_at(S, grime, x, y) && v < dirt) tone -= 1;
             p.put(x, y, skin, tone - 1);
         }
     // pillars at the corners, a kick plate along the foot
+    const int pillar = S.px(6);
     for (int y = R; y < H; ++y)
-        for (int k = 0; k < 6; ++k) {
-            p.put(x0 + k, y, kHullDark, k == 0 ? 6 : (k == 5 ? 2 : 4));
-            p.put(x1 - 6 + k, y, kHullDark, k == 0 ? 5 : (k == 5 ? 1 : 3));
+        for (int k = 0; k < pillar; ++k) {
+            p.put(x0 + k, y, kHullDark, k == 0 ? 6 : (k == pillar - 1 ? 2 : 4));
+            p.put(x1 - pillar + k, y, kHullDark, k == 0 ? 5 : (k == pillar - 1 ? 1 : 3));
         }
-    for (int y = H - 10; y < H - 4; ++y)
-        for (int x = x0 + 6; x < x1 - 6; ++x) p.put(x, y, kHullDark, y == H - 10 ? 6 : (floor_mod(x, 8) == 0 ? 2 : 4));
+    for (int y = H - S.px(10); y < H - S.px(4); ++y)
+        for (int x = x0 + pillar; x < x1 - pillar; ++x) p.put(x, y, kHullDark, y == H - S.px(10) ? 6 : (floor_mod(x, S.px(8)) == 0 ? 2 : 4));
     // the band of lights: one in every four lit, the light running along it, a light a frame
-    const int band = R + 3;
-    for (int x = x0 + 2; x < x1 - 2; ++x) {
-        const int k = (x - x0 - 2) / 4, lu = (x - x0 - 2) % 4;
-        const bool on = floor_mod(k - frame, kSmokeFrames) < 2;
-        for (int y = band; y < band + 3; ++y) p.put(x, y, lu == 3 ? static_cast<uint8_t>(kHullDark) : light, lu == 3 ? 2 : (on ? (y == band ? 8 : 7) : 3));
+    {
+        const int band = R + S.px(3), pitch = S.px(4), rows = S.px(3), from = x0 + S.px(2);
+        for (int x = from; x < x1 - S.px(2); ++x) {
+            const int k = (x - from) / pitch, lu = (x - from) % pitch;
+            const bool on = floor_mod(k - frame, kSmokeFrames) < 2;
+            for (int y = band; y < band + rows; ++y)
+                p.put(x, y, lu == pitch - 1 ? static_cast<uint8_t>(kHullDark) : light, lu == pitch - 1 ? 2 : (on ? (y == band ? 8 : 7) : 3));
+        }
+        for (int x = x0; x < x1; ++x) p.put(x, band + rows, kHullDark, 2);
     }
-    for (int x = x0; x < x1; ++x) p.put(x, band + 3, kHullDark, 2);
     // windows: strips of glass in frames, lit from within
-    const int wy0 = H - Hf + 18, wy1 = std::min(H - 30, wy0 + (Hf > 64 ? 36 : 12));
+    const ModuleWindows mw = module_windows(S, H, Hf);
+    const int wy0 = mw.y0, wy1 = mw.y1, outer = S.px(11), inner = S.px(9), fr = S.px(2);
     for (int i = 0; i < n; ++i) {
         if (i == n / 2 || !win[static_cast<std::size_t>(i)]) continue;
         const int cx = slot[static_cast<std::size_t>(i)];
-        for (int y = wy0 - 2; y < wy1 + 2; ++y)
-            for (int x = cx - 11; x < cx + 11; ++x) {
-                const bool frame_px = y < wy0 || y >= wy1 || x < cx - 9 || x >= cx + 9;
+        for (int y = wy0 - fr; y < wy1 + fr; ++y)
+            for (int x = cx - outer; x < cx + outer; ++x) {
+                const bool frame_px = y < wy0 || y >= wy1 || x < cx - inner || x >= cx + inner;
                 if (frame_px) {
-                    p.put(x, y, kHullDark, (y == wy0 - 2 || x == cx - 11) ? 6 : 2);
+                    p.put(x, y, kHullDark, (y == wy0 - fr || x == cx - outer) ? 6 : 2);
                     continue;
                 }
                 const int gy = y - wy0;
-                p.put(x, y, light, gy < 2 ? 4 : ((x - cx + gy) % 9 == 0 ? 7 : 5));
+                p.put(x, y, light, gy < S.px(2) ? 4 : ((x - cx + gy) % 9 == 0 ? 7 : 5));
             }
     }
     // the door: two leaves that slide apart, in a lit frame, over a sill of hazard stripes
     {
-        const int cx = W / 2, dw = 13, top = H - 52;
-        for (int y = top - 3; y < H; ++y)
-            for (int x = cx - dw - 3; x < cx + dw + 3; ++x) {
+        const int cx = W / 2, dw = S.px(13), top = H - S.px(52), fr2 = S.px(3), stripe = S.pick(4, 4, 6);
+        for (int y = top - fr2; y < H; ++y)
+            for (int x = cx - dw - fr2; x < cx + dw + fr2; ++x) {
                 const bool frame_px = y < top || x < cx - dw || x >= cx + dw;
                 if (frame_px) {
                     p.put(x, y, light, (y < top - 1 || x < cx - dw - 1 || x >= cx + dw + 1) ? 6 : 8);
@@ -491,14 +584,15 @@ void draw_module(Pic& p, const Building& s, const Tint& tint, int weather, int f
                 else if (x == cx) tone = 6;
                 if (u == 0) tone = 6;
                 if (u == 2 * dw - 1) tone = 3;
-                if (v == 18 || v == 34) tone = 3;
-                if (v < 3) tone -= 2;
+                if (v == S.px(18) || v == S.px(34)) tone = 3;
+                if (v < S.px(3)) tone -= 2;
                 p.put(x, y, kHullDark, tone);
             }
-        for (int y = H - 4; y < H; ++y)
-            for (int x = cx - dw - 3; x < cx + dw + 3; ++x) p.put(x, y, floor_mod(x + y, 6) < 3 ? kHazard : kHullDark, floor_mod(x + y, 6) < 3 ? 6 : 2);
+        for (int y = H - S.px(4); y < H; ++y)
+            for (int x = cx - dw - fr2; x < cx + dw + fr2; ++x)
+                p.put(x, y, floor_mod(x + y, stripe) < stripe / 2 ? kHazard : kHullDark, floor_mod(x + y, stripe) < stripe / 2 ? 6 : 2);
     }
-    cast_shadow(p, W, H);
+    cast_shadow(S, p, W, H);
 }
 
 void settle_module(Building& s, FeatureRng& rng) {
@@ -512,28 +606,29 @@ void settle_module(Building& s, FeatureRng& rng) {
     if (s.paint < 0) s.paint = paint;
 }
 
-std::string refuse_module(const Building& b) {
-    if (32 * b.h - module_front(b) < 48) return "a module " + std::to_string(b.h) + " tiles high leaves its roof too little room";
+// (Counted on tiles of 32: the same in tiles at every size.)
+std::string refuse_module(const Scale&, const Building& b) {
+    if (32 * b.h - module_front(Scale{}, b) < 48) return "a module " + std::to_string(b.h) + " tiles high leaves its roof too little room";
     return "";
 }
 
-std::vector<BuildingOpening> module_openings(const Building& s) {
-    const int W = 32 * s.w, H = 32 * s.h, Hf = module_front(s);
+std::vector<BuildingOpening> module_openings(const Scale& S, const Building& s) {
+    const int W = S.T * s.w, H = S.T * s.h, Hf = module_front(S, s);
     FeatureRng rng(s.seed, salt("module"));
-    const std::vector<int> slot = slots_of(s.w, 2, W - 2);
+    const std::vector<int> slot = slots_of(S, s.w, S.px(2), W - S.px(2));
     const int n = static_cast<int>(slot.size());
     const int rule = rng.chance(0.5) ? 90 : 150;
     const int steps = 1 + rng.below(3);
     const uint64_t bits = rng.next();
     const std::vector<uint8_t> win = symmetric_row(n, rule, steps, bits);
-    std::vector<BuildingOpening> out = {{true, W / 2 - 13, H - 52, W / 2 + 13, H}};
-    const int wy0 = H - Hf + 18, wy1 = std::min(H - 30, wy0 + (Hf > 64 ? 36 : 12));
+    std::vector<BuildingOpening> out = {{true, W / 2 - S.px(13), H - S.px(52), W / 2 + S.px(13), H}};
+    const ModuleWindows mw = module_windows(S, H, Hf);
     for (int i = 0; i < n; ++i)
-        if (i != n / 2 && win[static_cast<std::size_t>(i)]) out.push_back({false, slot[static_cast<std::size_t>(i)] - 9, wy0, slot[static_cast<std::size_t>(i)] + 9, wy1});
+        if (i != n / 2 && win[static_cast<std::size_t>(i)]) out.push_back({false, slot[static_cast<std::size_t>(i)] - S.px(9), mw.y0, slot[static_cast<std::size_t>(i)] + S.px(9), mw.y1});
     return out;
 }
 
-std::vector<Box> whole(const Building& b) { return {{0, 0, b.w, b.h}}; }
+std::vector<Box> whole(const Scale&, const Building& b) { return {{0, 0, b.w, b.h}}; }
 bool hall_moves(const Building& b) { return b.smoke == 1; }
 bool module_moves(const Building&) { return true; }
 

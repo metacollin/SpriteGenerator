@@ -1,6 +1,11 @@
 // Tile generator: what the kinds of building share (private; see
 // buildings.hpp). Each kind lives in a file of its own and is listed in
 // buildings.cpp.
+//
+// The kinds are drawn for tiles of S.T pixels (16, 24 or 32; see Scale in
+// layout.hpp). Their lengths are given for tiles of 32 pixels and scaled
+// (S.px), or chosen for each size where a scaled one would not read
+// (S.pick): at 32 every number is what it always was.
 #pragma once
 
 #include <algorithm>
@@ -14,6 +19,7 @@
 #include "spritegen/rng.hpp"
 #include "spritegen/tiles/automata.hpp"
 #include "spritegen/tiles/buildings.hpp"
+#include "spritegen/tiles/layout.hpp"
 #include "spritegen/tiles/paint.hpp"
 
 namespace spritegen::tiles::building_detail {
@@ -77,6 +83,14 @@ struct Pic {
 inline uint64_t hash3(uint64_t seed, int64_t a, int64_t b) { return mix64(seed ^ mix64(static_cast<uint64_t>(a) * 0x9E3779B97F4A7C15ull + static_cast<uint64_t>(b))); }
 inline int floor_mod(int a, int b) { return ((a % b) + b) % b; }
 
+// The grids of the majority rules (patches of tone, damp, moss, snow, rust)
+// are grown over a building as it is on tiles of 32 pixels (patches_of), and
+// a building drawn for smaller tiles reads them in proportion, so that its
+// patches shrink with the tile as everything else does: the cell under pixel
+// (x, y) of a picture for tiles of S.T pixels.
+inline TorusLayout patches_of(const Building& b) { return TorusLayout(32 * b.w, 32 * b.h, b.seed); }
+inline uint8_t patch_at(const Scale& S, const Grid& g, int x, int y) { return g.get(floor_div(x * 32, S.T), floor_div(y * 32, S.T)); }
+
 // A row of n cells run by an elementary rule for `steps` steps from a start
 // that is its own mirror image (the low bits of `bits`, mirrored), with
 // nothing beyond either end. A rule that treats its left and right neighbour
@@ -100,15 +114,16 @@ void line(int x0, int y0, int x1, int y1, F f) {
 // ============================================================== smoke ==
 
 // The loop of smoke from a flue at (fx, fy) (see buildings.cpp); heavy: the
-// wider, darker smoke of coal from a stack.
-void smoke(Pic& p, int fx, int fy, int frame, bool heavy = false);
+// wider, darker smoke of coal from a stack. The plume and its puffs are of
+// the size of the tiles.
+void smoke(const Scale& S, Pic& p, int fx, int fy, int frame, bool heavy = false);
 
 // ========================================================= the shadow ==
 
 // The shadow of what stands, on the ground: all that has been drawn of a
 // building in a rectangle of W x H pixels, moved right and a little down,
-// in two steps.
-void cast_shadow(Pic& p, int W, int H);
+// in two steps, as far as the size of the tiles says.
+void cast_shadow(const Scale& S, Pic& p, int W, int H);
 
 // ============================================================== kinds ==
 
@@ -117,19 +132,21 @@ struct Kind {
     std::vector<BuildingChoice> choices;
     // Makes the choices left at -1, drawing from rng in a fixed order (the
     // same whether a choice is left or made, so that making one does not
-    // change the others).
+    // change the others). They do not depend on the size of the tiles.
     void (*settle)(Building& b, FeatureRng& rng);
-    // The kind's own reason to refuse a building that fits its sizes; empty if none.
-    std::string (*refuse)(const Building& b);
-    // Draws a settled building. Part 0 is all of it; a kind that has parts
-    // behind everything else (the far side of a town wall) draws them as
-    // part 1 and the rest as part 2; the others draw nothing as part 1.
-    void (*draw)(Pic& p, const Building& b, const Tint& tint, int weather, int frame, int part);
+    // The kind's own reason to refuse a building that fits its sizes, on
+    // tiles of S.T pixels; empty if none.
+    std::string (*refuse)(const Scale& S, const Building& b);
+    // Draws a settled building for tiles of S.T pixels. Part 0 is all of it;
+    // a kind that has parts behind everything else (the far side of a town
+    // wall) draws them as part 1 and the rest as part 2; the others draw
+    // nothing as part 1.
+    void (*draw)(const Scale& S, Pic& p, const Building& b, const Tint& tint, int weather, int frame, int part);
     bool has_back;
     // Its doors and windows, in pixels of its own rectangle, the door first.
-    std::vector<BuildingOpening> (*openings)(const Building& b);
+    std::vector<BuildingOpening> (*openings)(const Scale& S, const Building& b);
     // The tiles it stands on, in tiles of its own rectangle.
-    std::vector<Box> (*ground)(const Building& b);
+    std::vector<Box> (*ground)(const Scale& S, const Building& b);
     // Does it move (smoke)?
     bool (*moves)(const Building& b);
 };
