@@ -12,6 +12,11 @@
 //   tilegen more [--out DIR]      more top-down grounds: cracked earth, lava
 //                                 in motion, roofs of thatch, rugs; a village
 //                                 and badlands as scenes, close-ups, swatches
+//   tilegen dress [--out DIR]     the detail layer and the weather: scenes
+//                                 dressed with small things (stones, tall
+//                                 grass, flowers, reeds, vines ...), sheets
+//                                 of the things, and the built grounds as
+//                                 laid, worn and old
 //   tilegen hero [--out DIR]      the hero materials in full colour (32 px)
 //   tilegen lab [--out DIR]       the automata lab: every candidate rule at
 //                                 tile scale, on labelled sheets
@@ -50,11 +55,13 @@ void usage(FILE* f) {
                  "           the scene in motion; the scene with raised ground\n"
                  "  side     the side view at 32 px: a scene in three layers of tiles, close-ups, swatches\n"
                  "  more     more top-down grounds: cracked earth, lava, thatch, rugs; a village and badlands\n"
+                 "  dress    the detail layer and the weather: dressed scenes, the things by themselves,\n"
+                 "           and the built grounds as laid, worn and old\n"
                  "  hero     the hero materials in full colour (32 px)\n"
                  "  lab      the automata lab: every candidate rule on labelled sheets\n"
                  "  legacy   the first look prototype (16 px): scenes, swatches, corner sets\n"
                  "options:\n"
-                 "  --codes N   top, side, more: values a corner code can take (1 to 16; 1 gives classic sets)\n");
+                 "  --codes N   top, side, more, dress: values a corner code can take (1 to 16; 1 gives classic sets)\n");
 }
 
 [[noreturn]] void die(const std::string& msg) {
@@ -641,6 +648,372 @@ void run_side(const Options& o) {
     save(o.out + "/side_swatches.png", make_sheet("Every solid ground of the side view over 8 x 8 tiles: classic and rich", swatches, so));
 }
 
+// The detail layer and the weather: scenes dressed with small things, the
+// things by themselves, and the built grounds at three ages.
+void run_dress(const Options& o) {
+    Staging rich;
+    if (o.codes > 0) rich.codes = o.codes;
+    Staging tall = rich;  // the side view
+    tall.codes = o.codes > 0 ? o.codes : 6;
+    const int T = rich.T;
+    const auto tag = [](uint64_t seed) { return "_s" + std::to_string(seed); };
+    // how many things of each kind were put, in words
+    const auto tally = [](const DetailSet& set, const std::vector<Placed>& placed) {
+        std::string out;
+        for (const std::string& kind : set.kinds()) {
+            int n = 0;
+            for (const Placed& p : placed) n += set.details()[static_cast<std::size_t>(p.detail)].kind == kind;
+            if (n > 0) out += (out.empty() ? "" : ", ") + std::to_string(n) + " " + kind;
+        }
+        return out;
+    };
+    const auto ground_named = [](const std::vector<Ground>& stack, const std::string& name) {
+        for (std::size_t k = 0; k < stack.size(); ++k)
+            if (name == name_of(stack[k])) return static_cast<int>(k);
+        die("no ground called " + name);
+    };
+    // A close-up of every kind in a scene: of each, a thing that nothing drawn later stands before, the nearest such
+    // to the middle of the picture.
+    struct Note {
+        const char* kind;
+        const char* note;
+    };
+    const auto closeups = [&](const DetailSet& set, const std::vector<Placed>& placed, const Image& scene, const std::vector<Note>& notes, int cw, int ch) {
+        std::vector<SheetItem> out;
+        for (const Note& n : notes) {
+            int best = -1;
+            long best_d = 0;
+            int bx = 0, by = 0;
+            for (std::size_t i = 0; i < placed.size(); ++i) {
+                const Detail& d = set.details()[static_cast<std::size_t>(placed[i].detail)];
+                if (d.kind != n.kind) continue;
+                const int x0 = placed[i].x - d.foot_x, y0 = placed[i].y - d.foot_y, cx = x0 + d.image.width / 2, cy = y0 + d.image.height / 2;
+                long covered = 0;
+                for (std::size_t j = i + 1; j < placed.size(); ++j) {
+                    const Detail& e = set.details()[static_cast<std::size_t>(placed[j].detail)];
+                    const int ex = placed[j].x - e.foot_x, ey = placed[j].y - e.foot_y;
+                    covered += ex < x0 + d.image.width && x0 < ex + e.image.width && ey < y0 + d.image.height && y0 < ey + e.image.height;
+                }
+                const long dx = cx - scene.width / 2, dy = cy - scene.height / 2, dist = dx * dx + dy * dy + covered * 100000000L;
+                if (best < 0 || dist < best_d) best = static_cast<int>(i), best_d = dist, bx = cx, by = cy;
+            }
+            if (best < 0) continue;
+            out.push_back({crop(scene, std::clamp(bx - cw / 2, 0, scene.width - cw), std::clamp(by - ch / 2, 0, scene.height - ch), cw, ch), {n.kind, n.note}, 0});
+        }
+        return out;
+    };
+
+    // ---------------------------------------------------- top-down scenes --
+    struct Scene {
+        const char* name;
+        std::vector<Ground> stack;
+        TileMap (*map)(uint64_t, const Staging&);
+        int world;
+        int weather;
+    };
+    const Scene scenes[] = {
+        {"top", top_grounds(), top_map, 0, 1},         {"top", top_grounds(), top_map, 1, 1},
+        {"village", village_grounds(), village_map, 0, 1}, {"village_old", village_grounds(), village_map, 0, 2},
+        {"badlands", badlands_grounds(), badlands_map, 0, 1}, {"raised", raised_grounds(), [](uint64_t seed, const Staging& g) { return raised_map(seed, g); }, 0, 1},
+    };
+    std::unique_ptr<DetailSet> things[2];
+    for (int world = 0; world < 2; ++world) {
+        const uint64_t seed = o.seed + static_cast<uint64_t>(world);
+        things[world] = std::make_unique<DetailSet>(View::top, Tint{world, seed}, seed);
+    }
+    std::vector<SheetItem> compare;
+    for (std::size_t n = 0; n < sizeof scenes / sizeof scenes[0]; ++n) {
+        const Scene& sc = scenes[n];
+        const uint64_t seed = o.seed + static_cast<uint64_t>(sc.world);
+        const Tint tint{sc.world, seed};
+        const std::vector<Ground> stack = weathered(sc.stack, sc.weather);
+        Tiler tiler(stack, rich, tint, seed);
+        const TileMap m = sc.map(seed, rich);
+        Image scene = tiler.assemble(m);
+        const long differ = differing_pixels(scene, tiler.render(m));
+        const DetailSet& set = *things[sc.world];
+        const std::vector<Placed> placed = set.scatter(tiler.grounds(m), stack, seed);
+        set.draw(scene, placed);
+        std::printf("dress %s seed %llu, weather %d: %zu things (%s), %d colours; the ground assembled vs whole: %ld pixels differ\n", sc.name,
+                    static_cast<unsigned long long>(seed), sc.weather, placed.size(), tally(set, placed).c_str(), count_colors(scene), differ);
+        save(o.out + "/dress_" + sc.name + tag(seed) + ".png", scene);
+        if (n > 0) continue;
+        // the same map as the tiles alone give it
+        Tiler bare(sc.stack, rich, tint, seed);
+        compare.push_back({bare.assemble(m), {"the tiles alone"}, 0});
+        compare.push_back({scene, {"dressed: " + std::to_string(placed.size()) + " things, and the paving worn",
+                                   "each kind keeps to its ground and gathers in drifts; most of the map stays calm"}, 0});
+        SheetOptions so;
+        so.columns = 1;
+        so.zoom = 2;
+        save(o.out + "/dress_compare_top.png", make_sheet("The detail layer: the same map without and with it (32 px tiles)", compare, so));
+        const std::vector<Note> notes = {
+            {"boulder", "of the cobbles' stone; some carry moss"},  {"stone", "small ones lie where the boulders are"},
+            {"tall grass", "thickets in the lawn's greens"},        {"dry grass", "on earth and sand, in straw"},
+            {"flowers", "beds of one or two kinds"},                {"lily pads", "a little way out from the bank"},
+            {"reeds", "in the shallows along the bank"},            {"puddle", "standing water on bare earth"},
+            {"leaves", "fallen: gold, rust and brown"},             {"mushrooms", "in the grass"},
+        };
+        so.columns = 5;
+        so.zoom = 4;
+        save(o.out + "/dress_closeups_top.png", make_sheet("Top-down things where they stand (4 x zoom)", closeups(set, placed, scene, notes, 80, 56), so));
+    }
+
+    // ------------------------------------------------------- side scenes --
+    {
+        const std::vector<Ground> plain_stacks[3] = {wall_grounds(), side_grounds(), platform_grounds()};
+        std::vector<SheetItem> side_compare;
+        for (int world = 0; world < 2; ++world) {
+            const uint64_t seed = o.seed + static_cast<uint64_t>(world);
+            const Tint tint{world, seed};
+            const int weather = world + 1;
+            const SideMaps maps = side_maps(seed, tall);
+            const int w = maps.terrain.W * T, h = maps.terrain.H * T;
+            const Image sky = world == 0 ? backdrop(w, h, 0xFFE4B884u, 0xFFF0DEBCu, 7) : backdrop(w, h, 0xFFA06E68u, 0xFFA0BEECu, 7);
+            const DetailSet set(View::side, tint, seed);
+            Image scene = sky, bare = sky;
+            std::vector<Placed> placed;
+            long differ = 0;
+            for (int k = 0; k < 3; ++k) {
+                const TileMap& m = k == 0 ? maps.wall : (k == 1 ? maps.terrain : maps.platform);
+                const std::vector<Ground> stack = weathered(plain_stacks[k], weather);
+                Tiler tiler(stack, tall, tint, seed);
+                const Image layer = tiler.assemble(m);
+                differ += differing_pixels(layer, tiler.render(m));
+                over(scene, layer);
+                if (world == 0) over(bare, Tiler(plain_stacks[k], tall, tint, seed).assemble(m));
+                if (k != 1) continue;
+                // the things grow on the terrain: behind the platforms, before the wall
+                placed = set.scatter(tiler.grounds(m), stack, seed);
+                set.draw(scene, placed);
+            }
+            std::printf("dress side seed %llu, weather %d: %zu things (%s), %d colours; the layers assembled vs whole: %ld pixels differ\n",
+                        static_cast<unsigned long long>(seed), weather, placed.size(), tally(set, placed).c_str(), count_colors(scene), differ);
+            save(o.out + "/dress_side" + tag(seed) + ".png", scene);
+            if (world > 0) continue;
+            side_compare.push_back({bare, {"the tiles alone"}, 0});
+            side_compare.push_back({scene, {"dressed: " + std::to_string(placed.size()) + " things, and the brick worn",
+                                            "things stand on floors, hang from ceilings and trail over edges"}, 0});
+            SheetOptions so;
+            so.columns = 1;
+            so.zoom = 2;
+            save(o.out + "/dress_compare_side.png", make_sheet("The detail layer in side view: the same map without and with it", side_compare, so));
+            const std::vector<Note> notes = {
+                {"tuft", "tall grass on the turf"},       {"flowers", "on stems, with leaves"},     {"toadstools", "in the turf"},
+                {"stone", "half sunk in the ground"},     {"vine", "from a ceiling of earth"},      {"roots", "through the roof of a hollow"},
+                {"hanging moss", "under rock and brick"}, {"creeper", "over the edge of a floor"},
+            };
+            so.columns = 4;
+            so.zoom = 4;
+            save(o.out + "/dress_closeups_side.png", make_sheet("Side-view things where they grow (4 x zoom)", closeups(set, placed, scene, notes, 80, 64), so));
+        }
+    }
+
+    // ------------------------------------------ the things by themselves --
+    {
+        // top-down: every thing of a kind in rows, on the ground it is drawn for
+        const Tint tint{0, o.seed};
+        const DetailSet& set = *things[0];
+        const std::vector<Ground> stack = top_grounds();
+        Tiler tiler(stack, rich, tint, o.seed);
+        std::vector<SheetItem> items;
+        for (const std::string& kind : set.kinds())
+            for (const uint8_t dress : {kOnBare, kOnGrass, kOnWater}) {
+                std::vector<int> which;
+                for (std::size_t i = 0; i < set.details().size(); ++i) {
+                    const Detail& d = set.details()[i];
+                    if (d.kind == kind && (d.suits & dress) && !(d.suits & (dress - 1))) which.push_back(static_cast<int>(i));  // (under the first ground it suits)
+                }
+                if (which.empty()) continue;
+                const char* const on = dress == kOnGrass ? "grass" : (dress == kOnWater ? "water" : (kind == "leaves" ? "cobble" : "dirt"));
+                const int tiles_wide = 8;
+                std::vector<Placed> placed;
+                int x = 10, y = 8, tallest = 0;
+                for (const int i : which) {
+                    const Detail& d = set.details()[static_cast<std::size_t>(i)];
+                    if (x > 10 && x + d.image.width > tiles_wide * T - 8) x = 10, y += tallest + 6, tallest = 0;
+                    placed.push_back({i, x + d.foot_x, y + d.foot_y});
+                    x += d.image.width + 8;
+                    tallest = std::max(tallest, d.image.height);
+                }
+                const int height = y + tallest + 8;
+                TileMap m(tiles_wide, (height + T - 1) / T, rich, o.seed);
+                for (uint8_t& c : m.ground) c = static_cast<uint8_t>(ground_named(stack, on));
+                Image img = tiler.assemble(m);
+                set.draw(img, placed);
+                items.push_back({crop(img, 0, 0, img.width, height), {kind + ": " + std::to_string(which.size()) + (dress == kOnGrass ? ", in grass" : (dress == kOnWater ? ", in water" : ", on bare ground"))}, 0});
+            }
+        SheetOptions so;
+        so.columns = 2;
+        so.zoom = 3;
+        save(o.out + "/dress_things_top.png", make_sheet("Top-down things: every one of a world, on the ground it is drawn for (3 x zoom)", items, so));
+        std::printf("dress: %zu top-down things of %zu kinds\n", set.details().size(), set.kinds().size());
+    }
+    {
+        // side view: along a floor, under a ceiling, and over the edges of pillars
+        const Tint tint{0, o.seed};
+        const DetailSet set(View::side, tint, o.seed);
+        const std::vector<Ground> stack = side_grounds();
+        Tiler tiler(stack, tall, tint, o.seed);
+        const auto air_at = [&](const Grid& gr, int x, int y) { return gr.inside(x, y) && stack[gr.open(x, y)].air; };
+        // which things, on which ground, and how the strip is cut (rows of tiles; what is kept of them)
+        struct Strip {
+            const char* title;
+            Hold hold;
+            uint8_t dress;
+            const char* on;
+            const char* only;  // one kind, or null for all
+            const char* skip;  // without this kind, or null
+        };
+        const Strip strips[] = {
+            {"in the turf", Hold::stands, kOnGrass, "soil", nullptr, "stone"},
+            {"stones in the turf", Hold::stands, kOnGrass, "soil", "stone", nullptr},
+            {"on bare earth", Hold::stands, kOnBare, "deep", nullptr, nullptr},
+            {"vines, from a ceiling of earth", Hold::hangs, kOnBare, "soil", "vine", nullptr},
+            {"roots, through the roof of a hollow", Hold::hangs, kOnBare, "soil", "roots", nullptr},
+            {"hanging moss, under rock", Hold::hangs, kOnBare, "rock", "hanging moss", nullptr},
+            {"creepers, over the edges of floors", Hold::trails, kOnBare, "soil", nullptr, nullptr},
+        };
+        std::vector<SheetItem> items;
+        for (const Strip& st : strips) {
+            std::vector<int> which;
+            for (std::size_t i = 0; i < set.details().size(); ++i) {
+                const Detail& d = set.details()[i];
+                if (d.hold != st.hold || !(d.suits & st.dress)) continue;
+                if ((st.only && d.kind != st.only) || (st.skip && d.kind == st.skip)) continue;
+                which.push_back(static_cast<int>(i));
+            }
+            if (which.empty()) continue;
+            const int ground = ground_named(stack, st.on);
+            std::vector<Placed> placed;
+            Image img;
+            int top = 0, bottom = 0;
+            if (st.hold == Hold::trails) {
+                // pillars two tiles wide, two tiles apart: a creeper at either edge of each
+                const int W = 2 + 4 * static_cast<int>((which.size() + 1) / 2), H = 4;
+                TileMap m(W, H, tall, o.seed);
+                for (int j = 1; j <= H; ++j)
+                    for (int i = 0; i <= W; ++i)
+                        if (i % 4 < 2) m.at(i, j) = static_cast<uint8_t>(ground);
+                img = backdrop(W * T, H * T, 0xFFE4B884u, 0xFFF0DEBCu, 4);
+                over(img, tiler.assemble(m));
+                const Grid gr = tiler.grounds(m);
+                // the edges, from left to right: a floor pixel with air above it and beside it, as the scattering looks for them
+                struct Edge {
+                    int x, y, side;
+                };
+                std::vector<Edge> edges;
+                for (int x = 1; x + 1 < gr.w; ++x)
+                    for (int side = -1; side <= 1; side += 2)
+                        for (int y = 1; y + 7 < gr.h; ++y) {
+                            if (air_at(gr, x, y) || !air_at(gr, x, y - 1)) continue;
+                            if (air_at(gr, x + side, y) && air_at(gr, x + side, y + 6) && air_at(gr, x + side, y - 1)) {
+                                // (the outermost pixel of an edge: a later column of a right edge replaces an earlier one)
+                                if (!edges.empty() && edges.back().side == side && x - edges.back().x < 12) {
+                                    if (side > 0) edges.back() = {x, y, side};
+                                } else {
+                                    edges.push_back({x, y, side});
+                                }
+                            }
+                            break;
+                        }
+                for (std::size_t i = 0; i < which.size() && i < edges.size(); ++i) placed.push_back({which[i], edges[i].x + edges[i].side, edges[i].y});
+                top = 8, bottom = H * T - 24;
+            } else {
+                // along a floor or under a ceiling, a row of at most twelve tiles at a time
+                const bool hangs = st.hold == Hold::hangs;
+                const int limit = 12 * T - 12;
+                std::size_t from = 0;
+                while (from < which.size()) {
+                    int need = 12, tallest = 0;
+                    std::size_t to = from;
+                    while (to < which.size()) {
+                        const Detail& d = set.details()[static_cast<std::size_t>(which[to])];
+                        if (to > from && need + d.image.width + 8 > limit) break;
+                        need += d.image.width + 8;
+                        tallest = std::max(tallest, d.image.height);
+                        ++to;
+                    }
+                    const int W = (need + 12 + T - 1) / T, H = hangs ? 4 : 3;
+                    TileMap m(W, H, tall, o.seed);
+                    for (int j = 0; j <= H; ++j)
+                        for (int i = 0; i <= W; ++i)
+                            if (hangs ? j < 2 : j >= 2) m.at(i, j) = static_cast<uint8_t>(ground);
+                    Image row = backdrop(W * T, H * T, 0xFFE4B884u, 0xFFF0DEBCu, 4);
+                    over(row, tiler.assemble(m));
+                    const Grid gr = tiler.grounds(m);
+                    std::vector<Placed> here;
+                    int x = 12, surface = hangs ? 0 : gr.h;
+                    for (std::size_t n = from; n < to; ++n) {
+                        const Detail& d = set.details()[static_cast<std::size_t>(which[n])];
+                        const int px = x + d.foot_x;
+                        int y = hangs ? gr.h - 1 : 0;
+                        if (hangs) while (y > 0 && air_at(gr, px, y)) --y;   // the lowest pixel of the ceiling
+                        else while (y < gr.h - 1 && air_at(gr, px, y)) ++y;   // the highest of the floor
+                        here.push_back({which[n], px, y});
+                        surface = hangs ? std::max(surface, y) : std::min(surface, y);
+                        x += d.image.width + 8;
+                    }
+                    set.draw(row, here);
+                    const int cut_top = hangs ? std::max(0, surface - 22) : std::max(0, surface - tallest - 6);
+                    const int cut_bottom = hangs ? std::min(H * T, surface + tallest + 8) : std::min(H * T, surface + 22);
+                    items.push_back({crop(row, 0, cut_top, row.width, cut_bottom - cut_top),
+                                     {std::string(st.title) + (from > 0 ? ", more" : "") + ": " + std::to_string(to - from) + (to < which.size() || from > 0 ? " of " + std::to_string(which.size()) : "")}, 0});
+                    from = to;
+                }
+                continue;
+            }
+            set.draw(img, placed);
+            items.push_back({crop(img, 0, top, img.width, bottom - top), {std::string(st.title) + ": " + std::to_string(placed.size())}, 0});
+        }
+        SheetOptions so;
+        so.columns = 1;
+        so.zoom = 3;
+        save(o.out + "/dress_things_side.png", make_sheet("Side-view things: every one of a world, where it grows (3 x zoom)", items, so));
+        std::printf("dress: %zu side-view things of %zu kinds\n", set.details().size(), set.kinds().size());
+    }
+
+    // ------------------------------------------------------------ weather --
+    {
+        static const char* const kAge[3] = {"as laid", "worn", "old"};
+        struct Built {
+            const char* name;
+            int layer;  // 0 top-down, 1 the side view's terrain, 2 its background wall
+            const char* note[3];
+        };
+        const Built built[] = {
+            {"cobble", 0, {"", "moss in the joints; stains; cracks", "the moss grown together"}},
+            {"planks", 0, {"", "boards fade and split", "silver boards, shrunk apart"}},
+            {"brick", 1, {"", "moss on the ledges; cracks", "thick moss; chips and gaps"}},
+            {"wall", 2, {"", "the same, in the half-light", ""}},
+        };
+        std::vector<SheetItem> swatches, close;
+        for (const Built& b : built)
+            for (int level = 0; level < 3; ++level) {
+                const Staging& g = b.layer == 0 ? rich : tall;
+                const std::vector<Ground> stack = weathered(b.layer == 0 ? top_grounds() : (b.layer == 1 ? side_grounds() : wall_grounds()), level);
+                Tiler tiler(stack, g, Tint{0, o.seed}, o.seed);
+                TileMap m(6, 4, g, o.seed);
+                for (uint8_t& c : m.ground) c = static_cast<uint8_t>(ground_named(stack, b.name));
+                const Image img = tiler.assemble(m);
+                const long differ = differing_pixels(img, tiler.render(m));
+                std::printf("dress weather: %s %s, %zu tiles, %d colours, assembled vs whole: %ld pixels differ\n", b.name, kAge[level], tiler.tiles_made(),
+                            count_colors(img), differ);
+                std::vector<std::string> caption = {std::string(b.name) + ": " + kAge[level]};
+                if (b.note[level][0]) caption.push_back(b.note[level]);
+                swatches.push_back({img, caption, 0});
+                if (level > 0 && b.layer < 2) close.push_back({crop(img, 40, 30, 96, 64), {std::string(b.name) + ": " + kAge[level]}, 0});
+            }
+        SheetOptions so;
+        so.columns = 3;
+        so.zoom = 2;
+        save(o.out + "/dress_weather.png", make_sheet("Weather on built grounds: as laid, worn, and old (a level each ground can take)", swatches, so));
+        so.columns = 2;
+        so.zoom = 5;
+        save(o.out + "/dress_weather_closeups.png", make_sheet("Weather, close up (5 x zoom)", close, so));
+    }
+}
+
 // The first look prototype, kept as the baseline that later rounds are compared with.
 void run_legacy(const Options& o) {
     static const int kShow[] = {kGrass, kDirt, kSand, kWater, kCobble, kPlanks, kSoil, kDeep, kRock, kBrick, kWood, kBgWall};
@@ -742,6 +1115,7 @@ int main(int argc, char** argv) {
     if (o.command == "top") run_top(o);
     else if (o.command == "side") run_side(o);
     else if (o.command == "more") run_more(o);
+    else if (o.command == "dress") run_dress(o);
     else if (o.command == "lab") run_lab(o);
     else if (o.command == "hero") run_hero(o);
     else if (o.command == "legacy") run_legacy(o);
