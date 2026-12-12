@@ -17,6 +17,20 @@ For every baked map in DIR (a <base>.json of kind "map"):
     lead to the same tiles (no tile where the place is empty), the animations
     of the .tsx files are the frames of the JSON, and the picture layer is all
     the things by themselves.
+  * a layer of a line (kind "lines") holds at every place the tile whose mask
+    is the place's neighbours on the line (N 1, E 2, S 4, W 8): the usual rule
+    of autotiles, worked out here from the table alone; its fittings lie on
+    straight tiles only; a layer of buildings or of poles (cut from what is
+    drawn whole) has no two tiles alike.
+For every static set of a line (a <base>.json of kind "lines"):
+  * every tile is in the cell that the formula of the JSON gives, in every
+    frame; the cell of mask 0 is empty and every other one shows something;
+  * the small maps of <base>_sample.json, put together from the sheet with
+    line_cell() below (a tile's mask is its neighbours on the line), equal the
+    pictures that the generator drew whole;
+  * <base>.tsx holds an edge set (a Wang set of type "edge") with one colour,
+    the line: every tile is there with the edges its mask crosses, and the
+    tiles that move have the frames of the formula.
 For every static set (a <base>.json of kind "set"):
   * the sheet has the size that the numbers of the JSON give;
   * the small maps of <base>_sample.json, put together from the sheet with
@@ -66,6 +80,28 @@ def set_cell(meta, grounds, codes, variant, frame=0):
         unit = block["unit"] + (frame % block["frames"]) * c ** 4 + combination
         return (unit // meta["span"]) * meta["columns"] + 16 * (unit % meta["span"]) + number
     return None
+
+
+def line_cell(meta, mask, variant, frame=0):
+    """The cell of a tile of a line on the sheet of its static set.
+
+    mask: the sides the line leaves the tile by, N 1, E 2, S 4, W 8 (its
+    neighbours on the line). variant: its fitting, 0 for none; a fitting
+    counts on a straight tile only (mask 5 or 10).
+    """
+    if mask not in (5, 10):
+        variant = 0
+    index = mask if variant == 0 else 16 + 2 * (variant - 1) + (1 if mask == 10 else 0)
+    return (frame % meta["frames"]) * meta["cells_per_frame"] + index
+
+
+def mask_of(on, i, j):
+    """The mask of tile (i, j) of a line: its neighbours on it. on[j][i] is True where the line is."""
+    h, w = len(on), len(on[0])
+    at = lambda x, y: 0 <= x < w and 0 <= y < h and on[y][x]
+    if not at(i, j):
+        return 0
+    return (1 if at(i, j - 1) else 0) | (2 if at(i + 1, j) else 0) | (4 if at(i, j + 1) else 0) | (8 if at(i - 1, j) else 0)
 
 
 def baked_cell(meta, layer, i, j, frame=0):
@@ -247,10 +283,19 @@ def check_map(ck, folder, name, meta):
         ck.expect(all(tile["cells"][0] == k for k, tile in enumerate(layer["tiles"])), f"{where}, layer {layer['name']}: frame 0 of tile k is not cell k")
         ck.expect(len(layer["map"]) == W * H, f"{where}, layer {layer['name']}: the table has {len(layer['map'])} places for {W} x {H} tiles")
         ck.expect(sorted(set(layer["map"]) - {empty}) == list(range(len(layer["tiles"]))), f"{where}, layer {layer['name']}: not every tile is used, or a place names none")
-        if layer.get("kind", "ground") == "buildings":
-            # cut from the buildings drawn whole: no two tiles look alike in every frame
+        if layer.get("kind", "ground") in ("buildings", "poles"):
+            # cut from the buildings (or the poles) drawn whole: no two tiles look alike in every frame
             looks = {tuple(sheet.crop((c % columns) * T, (c // columns) * T, T, T) for c in tile["cells"]) for tile in layer["tiles"]}
             ck.expect(len(looks) == len(layer["tiles"]), f"{where}, layer {layer['name']}: {len(layer['tiles']) - len(looks)} tiles look like others")
+        elif layer["kind"] == "lines":
+            # a line: its tiles named by their masks and fittings, each once; at every place the mask that its neighbours on the line give
+            ids = {(tile["mask"], tile["variant"]) for tile in layer["tiles"]}
+            ck.expect(len(ids) == len(layer["tiles"]), f"{where}, layer {layer['name']}: {len(layer['tiles']) - len(ids)} tiles are listed twice")
+            ck.expect(all(tile["variant"] == 0 or tile["mask"] in (5, 10) for tile in layer["tiles"]), f"{where}, layer {layer['name']}: a fitting on a tile that is not straight")
+            ck.expect(all(0 <= tile["variant"] <= len(layer["fittings"]) for tile in layer["tiles"]), f"{where}, layer {layer['name']}: a fitting it has not")
+            on = [[layer["map"][j * W + i] != empty for i in range(W)] for j in range(H)]
+            wrong = sum(1 for j in range(H) for i in range(W) if on[j][i] and layer["tiles"][layer["map"][j * W + i]]["mask"] != mask_of(on, i, j))
+            ck.expect(wrong == 0, f"{where}, layer {layer['name']}: {wrong} places hold a tile of another shape than their neighbours give")
         else:
             ids = {(tuple(tile["grounds"]), tuple(tile["codes"]), tile["variant"]) for tile in layer["tiles"]}
             ck.expect(len(ids) == len(layer["tiles"]), f"{where}, layer {layer['name']}: {len(layer['tiles']) - len(ids)} tiles are listed twice")
@@ -353,6 +398,86 @@ def check_map(ck, folder, name, meta):
     count, most = tiled.differing(whole)
     ck.expect(count >= 0 and most <= 2, f"{where}.tmx: the map as Tiled shows it differs from {base}_map.png in {count} pixels, by up to {most}")
     return f"{base}: map of {W} x {H} tiles, {len(meta['layers'])} layer(s), {frames} frame(s), {len(things['placed']) if things else 0} things; as Tiled shows it {count} pixels differ by at most {most}"
+
+
+# -------------------------------------------------------------- line sets ----
+
+
+def check_line_set(ck, folder, name, meta):
+    base = name[:-5]
+    where = os.path.join(folder, base)
+    T, columns, rows, per = meta["tile"], meta["columns"], meta["rows"], meta["cells_per_frame"]
+    sheet = Picture.load(os.path.join(folder, meta["image"]))
+    ck.expect((sheet.w, sheet.h) == (columns * T, rows * T), f"{where}: the sheet is {sheet.w} x {sheet.h}, the JSON says {columns} x {rows} tiles of {T}")
+    ck.expect(columns == 16 and per % 16 == 0 and rows == meta["frames"] * per // 16, f"{where}: columns, cells_per_frame, frames and rows do not agree")
+    fittings = len(meta["fittings"])
+    want = {(m, 0) for m in range(16)} | {(m, v) for m in (5, 10) for v in range(1, fittings + 1)}
+    got = {(t["mask"], t["variant"]) for t in meta["tiles"]}
+    ck.expect(got == want and len(meta["tiles"]) == len(want), f"{where}: the tiles are not the 16 shapes and the {fittings} fittings of each straight shape")
+    blank = lambda c: sheet.blank((c % columns) * T, (c // columns) * T, T, T)
+    wrong = 0
+    for t in meta["tiles"]:
+        cells = [line_cell(meta, t["mask"], t["variant"], f) for f in range(meta["frames"])]
+        wrong += t["cells"] != cells
+        wrong += any(blank(c) != (t["mask"] == 0) for c in cells)
+    ck.expect(wrong == 0, f"{where}: {wrong} tiles are not in the cells of the formula, or show nothing (or the empty cell shows something)")
+
+    # the sample maps: from the sheet by the lookup, against what the generator drew whole
+    maps = 0
+    sample_path = where + "_sample.json"
+    if ck.expect(os.path.exists(sample_path), f"{sample_path} is missing"):
+        sample = json.load(open(sample_path))
+        ck.expect(sample["set"] == name, f"{sample_path} belongs to {sample['set']}")
+        masks = set()
+        for shown in sample["frames"]:
+            want_pic = Picture.load(os.path.join(folder, shown["image"]))
+            got_pic = Picture(want_pic.w, want_pic.h)
+            for m in sample["maps"]:
+                on = [[ch == "#" for ch in row] for row in m["lines"]]
+                variants = [[int(ch) for ch in row] for row in m["variants"]]
+                for j in range(m["height"]):
+                    for i in range(m["width"]):
+                        mask = mask_of(on, i, j)
+                        masks.add(mask)
+                        if mask:
+                            c = line_cell(meta, mask, variants[j][i], shown["frame"])
+                            got_pic.copy_from(sheet, (c % columns) * T, (c // columns) * T, T, T, m["x"] + i * T, m["y"] + j * T)
+            count, _ = got_pic.differing(want_pic)
+            ck.expect(count == 0, f"{where}: frame {shown['frame']} of the sample maps from the sheet differs from {shown['image']} in {count} pixels")
+        maps = len(sample["maps"])
+        ck.expect(len(masks) >= 12, f"{sample_path}: the maps show {len(masks)} of the 16 shapes")
+
+    # the tileset for Tiled: an edge set
+    tsx_path = where + ".tsx"
+    listed = 0
+    if ck.expect(os.path.exists(tsx_path), f"{tsx_path} is missing"):
+        tsx = ET.parse(tsx_path).getroot()
+        image = tsx.find("image")
+        ck.expect(image.get("source") == meta["image"] and (int(image.get("width")), int(image.get("height"))) == (sheet.w, sheet.h), f"{tsx_path}: its picture is not the sheet")
+        ck.expect((int(tsx.get("tilewidth")), int(tsx.get("columns")), int(tsx.get("tilecount"))) == (T, columns, columns * rows), f"{tsx_path}: another layout than the JSON")
+        wangsets = tsx.find("wangsets").findall("wangset")
+        ck.expect(len(wangsets) == 1 and wangsets[0].get("type") == "edge", f"{tsx_path}: not one Wang set of the edge kind")
+        colours = wangsets[0].findall("wangcolor")
+        ck.expect([c.get("name") for c in colours] == [meta["line"]], f"{tsx_path}: the colours are not the line")
+        by_cell = {t["cells"][0]: t for t in meta["tiles"]}
+        animations = {int(t.get("id")): [int(f.get("tileid")) for f in t.find("animation").findall("frame")] for t in tsx.findall("tile") if t.find("animation") is not None}
+        wrong = 0
+        for tile in wangsets[0].findall("wangtile"):
+            cell = int(tile.get("tileid"))
+            wang = [int(v) for v in tile.get("wangid").split(",")]
+            t = by_cell.get(cell)
+            if t is None or len(wang) != 8 or wang[1::2] != [0, 0, 0, 0]:
+                wrong += 1
+                continue
+            # top, right, bottom, left: 1 where the line crosses that edge
+            wrong += wang[0::2] != [1 if t["mask"] & bit else 0 for bit in (1, 2, 4, 8)]
+            wrong += meta["frames"] > 1 and animations.get(cell) != t["cells"]
+            listed += 1
+        ck.expect(wrong == 0, f"{tsx_path}: {wrong} tiles with other edges or frames than their shape")
+        ck.expect(listed == len(meta["tiles"]) - 1, f"{tsx_path}: {listed} tiles in the edge set, not every tile with a line")
+        fitted = {int(t.get("id")) for t in tsx.findall("tile") if t.get("probability")}
+        ck.expect(fitted == {c for c, t in by_cell.items() if t["variant"] > 0}, f"{tsx_path}: the fittings are not the tiles made less likely")
+    return f"{base}: line set of {len(meta['tiles'])} tiles ({meta['line']}, {meta['design']}), {meta['frames']} frame(s), {maps} sample maps, {listed} tiles in the edge set"
 
 
 # -------------------------------------------------------------- static sets ----
@@ -475,6 +600,8 @@ def main(argv):
                 line = check_map(ck, folder, name, meta)
             elif meta.get("kind") == "set":
                 line = check_set(ck, folder, name, meta)
+            elif meta.get("kind") == "lines":
+                line = check_line_set(ck, folder, name, meta)
             else:
                 continue
             checked += 1

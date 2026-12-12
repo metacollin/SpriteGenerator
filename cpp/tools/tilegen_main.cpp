@@ -87,10 +87,15 @@ void usage(FILE* f) {
                  "             --weather N      how old the built grounds are: 0 (the default) to 2\n"
                  "             --tile N         pixels to a tile: 16, 24 or 32 (the default); all is drawn for that size\n"
                  "             --style S        classic, or a number N: the style of seed N (the seed's own if left out)\n"
+                 "           or, with --lines KIND instead of --stack, a static set of a line (fence, railing, wall, pipe,\n"
+                 "           conduit, rails): its 16 shapes and its fittings, a JSON with each cell's shape and variant,\n"
+                 "           and a Tiled tileset with an edge set to draw lines with; --design NAME for another design\n"
+                 "           (fence: rails, pickets; railing: iron, green; pipe: iron, copper; conduit: cyan, amber;\n"
+                 "           rails: mine, ballast); --tile, --style, --biome, --weather and --seed as for grounds\n"
                  "  bake     a baked map: per layer a sheet with every tile the map needs, a JSON with the table of\n"
                  "           which lies where and the detail layer, a picture of the map, and a map for Tiled (.tmx)\n"
-                 "             --scene NAME     a sample map: coast, raised, village, badlands, woods, maze, town, winter,\n"
-                 "                              works, station; side, cave\n"
+                 "             --scene NAME     a sample map: coast, raised, village, badlands, woods, maze, town, walled,\n"
+                 "                              winter, works, station, mine; side, cave\n"
                  "                              (also written as text)\n"
                  "             --map FILE       a map as text (what --scene writes shows the format)\n"
                  "             --weather N, --codes N, --details X (how much of the detail layer; 0: none),\n"
@@ -113,6 +118,8 @@ void usage(FILE* f) {
                  "           the floors and roofs; swatches\n"
                  "  machine  surfaces of the machine age: works and a station, in every palette and at three ages;\n"
                  "           the station in motion; designs; swatches\n"
+                 "  lines    lines across tiles: every kind and design at 32, 24 and 16 pixels in four worlds and two\n"
+                 "           styles, the static sets, the conduits in motion, poles with wires, the scenes with lines\n"
                  "  buildings buildings designed whole from their footprints: the town in every palette and at\n"
                  "           three ages, its smoke in motion; every wall, roof and shape of a house\n"
                  "  hero     the hero materials in full colour (32 px)\n"
@@ -241,6 +248,8 @@ Options parse(int argc, char** argv) {
         }
         else if (a == "--name") o.name = value();
         else if (a == "--stack") o.stack = value();
+        else if (a == "--lines") o.lines = value();
+        else if (a == "--design") o.design = value();
         else if (a == "--pairs") o.pairs = value();
         else if (a == "--variants") o.variants = number(1, 4);
         else if (a == "--span") o.span = number(1, 64);
@@ -1862,6 +1871,7 @@ int main(int argc, char** argv) {
     else if (o.command == "set") run_set(o);
     else if (o.command == "bake") run_bake(o);
     else if (o.command == "gallery") run_gallery(o);
+    else if (o.command == "lines") run_lines(o);
     else if (o.command == "lab") run_lab(o);
     else if (o.command == "hero") run_hero(o);
     else if (o.command == "legacy") run_legacy(o);

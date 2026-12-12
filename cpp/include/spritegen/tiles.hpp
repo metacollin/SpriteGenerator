@@ -9,6 +9,7 @@
 #include "spritegen/tiles/engine.hpp"
 #include "spritegen/tiles/lab.hpp"
 #include "spritegen/tiles/layout.hpp"
+#include "spritegen/tiles/lines.hpp"
 #include "spritegen/tiles/materials.hpp"
 #include "spritegen/tiles/paint.hpp"
 #include "spritegen/tiles/preview.hpp"

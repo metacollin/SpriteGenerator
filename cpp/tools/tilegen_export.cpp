@@ -187,7 +187,12 @@ std::string samples_json(const std::string& set_file, const std::vector<SampleMa
 }  // namespace
 
 void run_set(const Options& o) {
-    if (o.stack.empty()) die("set: say which stack with --stack (there are: " + stack_names() + ")");
+    if (!o.lines.empty()) {
+        if (!o.stack.empty()) die("set: a set is of a stack (--stack) or of a line (--lines), not both");
+        run_line_set(o);
+        return;
+    }
+    if (o.stack.empty()) die("set: say which stack with --stack (there are: " + stack_names() + "), or which line with --lines");
     const std::vector<Ground> plain_stack = stack_of(o.stack);
     if (plain_stack.empty()) die("no stack called " + o.stack + " (there are: " + stack_names() + ")");
     const int weather = std::max(0, o.weather);
@@ -500,6 +505,31 @@ void run_gallery(const Options& o) {
         for (const Image& f : frames) apng.push_back({&f, static_cast<uint16_t>(kFrameMs), 1000});
         if (!write_file(dir + "coast_water.png", encode_apng(apng))) fail("cannot write " + dir + "coast_water.png");
         std::printf("%-22s %4d x %-4d %s\n", "coast_water.png", frames[0].width, frames[0].height, "a piece of the coast in motion (animated PNG)");
+    }
+    // Lines: every kind, a small map of each on its ground at 32 pixels, and poles with wires at 24.
+    {
+        std::vector<SheetItem> items;
+        const struct {
+            const char* kind;
+            int design;
+            const char* caption;
+        } kLines[] = {{"fence", 0, "fence: rails"},   {"fence", 1, "fence: pickets"}, {"railing", 0, "railing: iron"},
+                      {"wall", 0, "wall: dry stone"}, {"pipe", 1, "pipe: copper"},    {"conduit", 0, "conduit: cyan"},
+                      {"rails", 0, "rails: a mine"},  {"rails", 1, "rails: ballast"}};
+        for (const auto& l : kLines)
+            items.push_back({crop(line_scene(l.kind, l.design, Tint{0, seed, 0}, 1, 32, seed), 0, 16, 8 * 32, 5 * 32), {l.caption}, 0});
+        MapSpec poles;
+        poles.W = 10;
+        poles.H = 9;
+        poles.tile = 24;
+        poles.seed = seed;
+        poles.style = 0;
+        poles.details = 0;
+        poles.layers = {{"top", std::vector<uint8_t>(static_cast<std::size_t>(11 * 10), 4)}};
+        poles.poles = {PoleLine{{{1, 7}, {5, 8}, {9, 8}}}};
+        items.push_back({crop(render_map(poles), 0, 0, 10 * 24, 9 * 24), {"poles with wires (24 px)"}, 0});
+        page.columns = 3;
+        report("lines.png", make_sheet("Lines across tiles", items, page), "every kind of line on its ground, and poles with wires");
     }
     // Every biome: the same piece of the coast.
     {

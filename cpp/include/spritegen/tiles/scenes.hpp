@@ -8,6 +8,7 @@
 #include "spritegen/image.hpp"
 #include "spritegen/tiles/buildings.hpp"
 #include "spritegen/tiles/engine.hpp"
+#include "spritegen/tiles/lines.hpp"
 #include "spritegen/tiles/terrain.hpp"
 
 namespace spritegen::tiles {
@@ -99,6 +100,27 @@ std::vector<Building> station_buildings(uint64_t seed, const Staging& g);
 // and glazed tiles before the gate.
 TileMap walled_map(uint64_t seed, const Staging& g);
 std::vector<Building> walled_buildings(uint64_t seed, const Staging& g);
+
+// The lines of the sample maps (see lines.hpp), laid out with their grounds
+// and buildings: they keep to the ground they belong on (a fence to grass,
+// a railing to the edge of a quay or a pit, a pipe to the concrete of a
+// yard), and where a stretch would be cut short by what lies in its way, it
+// ends there. The village: a field in a fence of rails, a garden in white
+// pickets, a pen of dry stone by the road. The town: railings along a quay
+// by the canal, and pickets across the gardens between the houses of a
+// row. The works: a railing round the pit, one along the far bank of the
+// canal, pipes across the yard, and poles with wires along the quay. The
+// station: conduits across the plating. The mine (for badlands_grounds()): a
+// mesa along the top with two adits, tracks from them down to a loading yard
+// of cobbles, with a siding and buffer stops; poles beside the tracks.
+std::vector<MapLines> village_lines(uint64_t seed, const Staging& g);
+std::vector<MapLines> town_lines(uint64_t seed, const Staging& g);
+std::vector<MapLines> works_lines(uint64_t seed, const Staging& g);
+std::vector<PoleLine> works_poles(uint64_t seed, const Staging& g);
+std::vector<MapLines> station_lines(uint64_t seed, const Staging& g);
+TileMap mine_map(uint64_t seed, const Staging& g);
+std::vector<MapLines> mine_lines(uint64_t seed, const Staging& g);
+std::vector<PoleLine> mine_poles(uint64_t seed, const Staging& g);
 
 // Side-view sample map: rolling ground with a chasm, rock below and an
 // outcrop, a floating island, a brick ruin with a doorway in front of a

@@ -315,7 +315,7 @@ TEST_SUITE(sheets_sets) {
 
 TEST_SUITE(sheets_text) {
     // The samples: written and read back they are the same maps; and they are the maps of scenes.hpp.
-    CHECK(sample_names().size() == 13, "there are %zu samples", sample_names().size());
+    CHECK(sample_names().size() == 14, "there are %zu samples", sample_names().size());
     for (const std::string& name : sample_names()) {
         MapSpec spec;
         CHECK(sample_map(name, 3, spec), "there is no sample %s", name.c_str());
@@ -327,8 +327,12 @@ TEST_SUITE(sheets_text) {
         CHECK(ok, "sample %s does not read back: %s", name.c_str(), error.c_str());
         if (!ok) continue;
         CHECK(back.view == spec.view && back.biome == spec.biome && back.seed == spec.seed && back.weather == spec.weather && back.codes == spec.codes &&
-                  back.details == spec.details && back.W == spec.W && back.H == spec.H && back.layers.size() == spec.layers.size(),
+                  back.details == spec.details && back.W == spec.W && back.H == spec.H && back.layers.size() == spec.layers.size() &&
+                  back.lines.size() == spec.lines.size() && back.poles == spec.poles && back.buildings == spec.buildings,
               "sample %s reads back as another map", name.c_str());
+        for (std::size_t l = 0; l < spec.lines.size() && l < back.lines.size(); ++l)
+            CHECK(back.lines[l].kind == spec.lines[l].kind && back.lines[l].design == spec.lines[l].design && back.lines[l].on == spec.lines[l].on,
+                  "sample %s, line %zu reads back as another", name.c_str(), l);
         for (std::size_t l = 0; l < spec.layers.size() && l < back.layers.size(); ++l)
             CHECK(back.layers[l].stack == spec.layers[l].stack && back.layers[l].ground == spec.layers[l].ground, "sample %s, layer %zu reads back as another",
                   name.c_str(), l);

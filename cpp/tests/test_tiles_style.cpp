@@ -287,6 +287,8 @@ TEST_SUITE(style_choice) {
         MapSpec whole;
         CHECK(sample_map("village", 1, whole), "the village");
         MapSpec piece = whole;
+        piece.lines.clear();  // (the ground alone)
+        piece.poles.clear();
         const int i0 = 4, j0 = 2;
         piece.W = 11;
         piece.H = 8;

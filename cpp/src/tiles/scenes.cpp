@@ -200,11 +200,72 @@ double in_ellipse(double x, double y, double cx, double cy, double rx, double ry
     return std::sqrt(((x - cx) / rx) * ((x - cx) / rx) + ((y - cy) / ry) * ((y - cy) / ry));
 }
 
+// The tiles of a line of a sample map, as they are laid out: straight
+// stretches and rings, then kept to the ground the line belongs on, and
+// tidied: a tile left alone is no line.
+struct LinePaint {
+    MapLines line;
+    int W, H;
+    LinePaint(const char* kind, int design, int W_, int H_) : W(W_), H(H_) {
+        line.kind = kind;
+        line.design = design;
+        line.on.assign(static_cast<std::size_t>(W) * H, 0);
+    }
+    bool at(int i, int j) const { return i >= 0 && j >= 0 && i < W && j < H && line.on[static_cast<std::size_t>(j) * W + i]; }
+    void set(int i, int j, bool v = true) {
+        if (i >= 0 && j >= 0 && i < W && j < H) line.on[static_cast<std::size_t>(j) * W + i] = v ? 1 : 0;
+    }
+    // a straight stretch from one tile to another, along a row or a column
+    void run(int x0, int y0, int x1, int y1) {
+        if (y0 == y1)
+            for (int i = std::min(x0, x1); i <= std::max(x0, x1); ++i) set(i, y0);
+        else
+            for (int j = std::min(y0, y1); j <= std::max(y0, y1); ++j) set(x0, j);
+    }
+    // the tiles round the edge of a rectangle of tiles
+    void ring(int x0, int y0, int x1, int y1) {
+        run(x0, y0, x1, y0);
+        run(x0, y1, x1, y1);
+        run(x0, y0, x0, y1);
+        run(x1, y0, x1, y1);
+    }
+    // keeps the tiles where `keep` says so (a tile is kept if its four corners are of the ground the line belongs on)
+    template <class Keep>
+    void keep_if(Keep keep) {
+        for (int j = 0; j < H; ++j)
+            for (int i = 0; i < W; ++i)
+                if (at(i, j) && !keep(i, j)) set(i, j, false);
+    }
+    // takes away the tiles that have no neighbour on the line
+    void tidy() {
+        for (int j = 0; j < H; ++j)
+            for (int i = 0; i < W; ++i)
+                if (at(i, j) && !at(i - 1, j) && !at(i + 1, j) && !at(i, j - 1) && !at(i, j + 1)) set(i, j, false);
+    }
+};
+
+// Are all four corners of tile (i, j) on one of the grounds of `mask` (bit g for ground g)?
+bool corners_on(const TileMap& m, int i, int j, unsigned mask) {
+    if (i < 0 || j < 0 || i >= m.W || j >= m.H) return false;
+    for (int dj = 0; dj <= 1; ++dj)
+        for (int di = 0; di <= 1; ++di)
+            if (!((mask >> m.get(i + di, j + dj)) & 1u)) return false;
+    return true;
+}
+
 }  // namespace
 
-TileMap village_map(uint64_t seed, const Staging& g) {
+namespace {
+
+struct VillagePlan {
+    TileMap ground;
+    std::vector<MapLines> lines;
+};
+
+VillagePlan village_plan(uint64_t seed, const Staging& g) {
     enum : uint8_t { kWater, kDirt, kGrass, kCobble, kPlanks, kRug, kRug2, kRoof };
-    TileMap m(22, 14, g, seed);
+    VillagePlan v{TileMap(28, 17, g, seed), {}};
+    TileMap& m = v.ground;
     FeatureRng r(seed, salt("village_map"));
     const int qx = 9 + r.below(2), qy = 6 + r.below(2);  // the square: 5 x 4 corners
     const int fx = 8 + r.below(2), fy = 1;               // the floor: 7 x 4
@@ -217,14 +278,22 @@ TileMap village_map(uint64_t seed, const Staging& g) {
     const double pry = 1.9 + r.range(-0.2, 0.3);
     // the road: in from the left, through the square, out to the right; a path up to the floor and one to the last hut
     const std::vector<std::pair<double, double>> road = {{-1.0, 6.4 + r.range(-0.6, 0.6)}, {5.0, 6.8 + r.range(-0.5, 0.5)}, {qx + 2.0, qy + 1.5},
-                                                         {17.0, 6.6 + r.range(-0.6, 0.6)}, {23.0, 7.2 + r.range(-0.8, 0.8)}};
+                                                         {17.0, 6.6 + r.range(-0.6, 0.6)}, {29.0, 7.2 + r.range(-0.8, 0.8)}};
     const std::vector<std::pair<double, double>> lane = {{qx + 2.0, qy + 1.5}, {fx + 3.0, fy + 3.0}};
     const std::vector<std::pair<double, double>> yard = {{qx + 3.0, qy + 2.5}, {cx + 1.5, cy - 0.5}};
+    // east of the road's bend a field of bare earth in a fence; north of the road a garden in pickets
+    const int ex = 20 + r.below(2), ey = 10 + r.below(2);  // the field: 6 x 5 corners
+    const int gx = 23 + r.below(2);                         // the garden: 3 or 4 x 3 tiles inside its fence
+    const int gate = ex + 1 + r.below(3);                   // the field's gate, and a track to it from the road
+    const std::vector<std::pair<double, double>> track = {{gate + 0.5, ey - 0.5}, {gate + 0.5 + r.range(-0.5, 0.5), 7.0}};
     const auto box = [](int i, int j, int x, int y, int w, int h) { return i >= x && i < x + w && j >= y && j < y + h; };
+    const auto on_road = [&](double i, double j) { return path_distance(i, j, road) < 0.9 || path_distance(i, j, lane) < 0.6 || path_distance(i, j, yard) < 0.6; };
     for (int j = 0; j <= m.H; ++j)
         for (int i = 0; i <= m.W; ++i) {
             uint8_t t = kGrass;
-            if (path_distance(i, j, road) < 0.9 || path_distance(i, j, lane) < 0.6 || path_distance(i, j, yard) < 0.6) t = kDirt;
+            if (box(i, j, ex, ey, 6, 5) || path_distance(i, j, track) < 0.55) t = kDirt;
+            if (box(i, j, 8, 12, cx - 9, 3)) t = kDirt;  // the floor of the pen, trodden bare
+            if (on_road(i, j)) t = kDirt;
             if (in_ellipse(i, j, px, py, prx, pry) < 1.0) t = kWater;
             if (box(i, j, qx, qy, 5, 4)) t = kCobble;
             if (box(i, j, fx, fy, 7, 4)) t = kPlanks;
@@ -234,8 +303,40 @@ TileMap village_map(uint64_t seed, const Staging& g) {
             m.at(i, j) = t;
         }
     fit_codes(m, village_grounds(), g);
-    return m;
+    // A line keeps to grass (and the edge of the field), clear of the road and its paths.
+    const auto clear = [&](int i, int j) {
+        if (!corners_on(m, i, j, (1u << kGrass) | (1u << kDirt))) return false;
+        for (int dj = 0; dj <= 1; ++dj)
+            for (int di = 0; di <= 1; ++di)
+                if (on_road(i + di, j + dj)) return false;
+        return true;
+    };
+    // the field: a fence of rails round it, with a gate toward the road
+    LinePaint fence("fence", 0, m.W, m.H);
+    fence.ring(ex - 1, ey - 1, ex + 5, ey + 4);
+    fence.set(gate, ey - 1, false);
+    fence.keep_if(clear);
+    fence.tidy();
+    // the garden: white pickets, the gate on the side of the road
+    LinePaint pickets("fence", 1, m.W, m.H);
+    pickets.ring(gx - 1, 0, std::min(gx + 4, m.W - 1), 4);
+    pickets.set(gx + 1 + r.below(2), 4, false);
+    pickets.keep_if(clear);
+    pickets.tidy();
+    // a pen of dry stone between the pond and the last hut, open toward the road
+    LinePaint pen("wall", 0, m.W, m.H);
+    pen.ring(7, 11, cx - 2, 15);
+    pen.set(9 + r.below(std::max(1, cx - 12)), 11, false);
+    pen.keep_if(clear);
+    pen.tidy();
+    v.lines = {fence.line, pickets.line, pen.line};
+    return v;
 }
+
+}  // namespace
+
+TileMap village_map(uint64_t seed, const Staging& g) { return village_plan(seed, g).ground; }
+std::vector<MapLines> village_lines(uint64_t seed, const Staging& g) { return village_plan(seed, g).lines; }
 
 TileMap badlands_map(uint64_t seed, const Staging& g) {
     enum : uint8_t { kLava, kDirt, kCracked, kCobble, kMesa };
@@ -429,8 +530,9 @@ TownPlan town_plan(uint64_t seed, const Staging& g) {
         for (int j = std::max(0, y0); j <= std::min(m.H, y1); ++j)
             for (int i = std::max(0, x0); i <= std::min(m.W, x1); ++i) m.at(i, j) = v;
     };
-    // Grass, and a canal along the east side.
+    // Grass, and a canal along the east side with a quay of cobbles beside it.
     box(0, 0, m.W, m.H, kGrass);
+    box(27, 0, 28, m.H, kCobble);
     box(29, 0, m.W, m.H, kWater);
     // Three rows of houses, each with a street of cobbles before it: the
     // houses' fronts stand on its north side. The middle street is the main
@@ -450,9 +552,9 @@ TownPlan town_plan(uint64_t seed, const Staging& g) {
     // square or the canal.
     for (int row = 0; row < 3; ++row) {
         const int foot = feet[row];
-        const int spans[2][2] = {{1, 14}, {17, 28}};
+        const int spans[2][2] = {{1, 14}, {17, 27}};
         for (const auto& span : spans) {
-            const int from = span[0], to = row == 2 ? (span[0] == 1 ? 10 : 28) : span[1];
+            const int from = span[0], to = row == 2 ? (span[0] == 1 ? 10 : 27) : span[1];
             const int start = row == 2 && span[0] == 17 ? 21 : from;
             int x = start + r.below(2);
             while (x + 4 <= to) {
@@ -479,6 +581,30 @@ TownPlan town_plan(uint64_t seed, const Staging& g) {
 TileMap town_map(uint64_t seed, const Staging& g) { return town_plan(seed, g).ground; }
 
 std::vector<Building> town_buildings(uint64_t seed, const Staging& g) { return town_plan(seed, g).houses; }
+
+std::vector<MapLines> town_lines(uint64_t seed, const Staging& g) {
+    enum : uint8_t { kWater, kDirt, kGrass, kCobble };
+    const TownPlan t = town_plan(seed, g);
+    const TileMap& m = t.ground;
+    // A railing along the edge of the quay, where the tiles are half quay and half canal; the bridges break it.
+    LinePaint railing("railing", 0, m.W, m.H);
+    for (int j = 0; j < m.H; ++j)
+        if (m.get(28, j) == kCobble && m.get(28, j + 1) == kCobble && m.get(29, j) == kWater && m.get(29, j + 1) == kWater) railing.set(28, j);
+    railing.tidy();
+    // Pickets across the gardens between the houses of a row, along their fronts; each end goes under a house.
+    LinePaint pickets("fence", 1, m.W, m.H);
+    for (const Building& a : t.houses)
+        for (const Building& b : t.houses) {
+            if (b.y + b.h != a.y + a.h || b.x <= a.x) continue;
+            bool next = true;  // b is the next house east of a in its row
+            for (const Building& c : t.houses)
+                if (c.y + c.h == a.y + a.h && c.x > a.x && c.x < b.x) next = false;
+            const int gap = b.x - (a.x + a.w);
+            if (next && gap >= 1 && gap <= 3) pickets.run(a.x + a.w - 1, a.y + a.h - 1, b.x, a.y + a.h - 1);
+        }
+    pickets.tidy();
+    return {railing.line, pickets.line};
+}
 
 TileMap winter_map(uint64_t seed, const Staging& g) {
     enum : uint8_t { kWater, kIce, kDirt, kGrass, kSnow, kCobble };
@@ -637,10 +763,164 @@ Plan walled_plan(uint64_t seed, const Staging& g) {
 }  // namespace
 
 TileMap works_map(uint64_t seed, const Staging& g) { return works_plan(seed, g).ground; }
+
+namespace {
+
+// Where the works put their canal, their walk and their pit (as works_plan draws them).
+struct WorksSite {
+    int canal, bridge, pit;
+};
+WorksSite works_site(uint64_t seed) {
+    FeatureRng r(seed, salt("works_plan"));
+    WorksSite w;
+    w.canal = 16 + r.below(2);
+    w.bridge = 12 + r.below(4);
+    w.pit = w.bridge > 15 ? 4 + r.below(4) : 20 + r.below(4);
+    return w;
+}
+
+}  // namespace
+
+std::vector<MapLines> works_lines(uint64_t seed, const Staging& g) {
+    enum : uint8_t { kWater, kDirt, kConcrete, kTread, kGrating, kIron };
+    const TileMap m = works_map(seed, g);
+    const WorksSite w = works_site(seed);
+    // A railing round the grating over the pit, with a gap where the walk comes to it; one along the far bank of the canal.
+    LinePaint railing("railing", 0, m.W, m.H);
+    railing.ring(w.pit - 1, 11, w.pit + 3, 13);
+    railing.set(w.pit + 1, 13, false);
+    railing.run(0, w.canal + 1, m.W - 1, w.canal + 1);
+    railing.keep_if([&](int i, int j) {
+        if (j == w.canal + 1) return m.get(i, j) == kWater && m.get(i + 1, j) == kWater && m.get(i, j + 1) == kDirt && m.get(i + 1, j + 1) == kDirt;
+        return corners_on(m, i, j, (1u << kTread) | (1u << kGrating));
+    });
+    railing.tidy();
+    // Pipes across the yard: one along it, under the apron of the halls, with branches up into two halls (they
+    // go in under their fronts); they keep off the walk and the pit, and a branch rises where it meets the pipe.
+    LinePaint pipes("pipe", 1, m.W, m.H);
+    pipes.run(0, 12, m.W - 1, 12);
+    const auto walk = [&](int i) { return i >= w.bridge - 1 && i <= w.bridge + 1; };
+    const auto pit = [&](int i) { return i >= w.pit - 2 && i <= w.pit + 4; };
+    FeatureRng r(seed, salt("works_pipes"));
+    const std::vector<Building> halls = works_buildings(seed, g);
+    for (std::size_t k = 0; k < halls.size() && k < 4; k += 2) {
+        const Building& h = halls[k];
+        std::vector<int> free;
+        for (int x = h.x + 1; x <= h.x + h.w - 2; ++x)
+            if (!walk(x) && !pit(x)) free.push_back(x);
+        if (free.empty()) continue;
+        const int x = free[static_cast<std::size_t>(r.below(static_cast<int>(free.size())))];
+        pipes.run(x, 12, x, h.y + h.h - 1);
+    }
+    pipes.keep_if([&](int i, int j) {
+        if ((walk(i) && j >= 9) || (pit(i) && j >= 10 && j <= 14)) return false;
+        return corners_on(m, i, j, (1u << kConcrete) | (1u << kTread));
+    });
+    pipes.tidy();
+    return {railing.line, pipes.line};
+}
+
+std::vector<PoleLine> works_poles(uint64_t seed, const Staging& g) {
+    (void)g;
+    const WorksSite w = works_site(seed);
+    // along the far bank of the canal, a pole every five tiles, none on the walk (one that would be stands just past it)
+    PoleLine line;
+    const int row = 19;
+    for (int x = 1; x <= 28; x += 5) {
+        const int at = x >= w.bridge - 1 && x <= w.bridge + 2 ? w.bridge + 3 : x;
+        if (line.points.empty() || at > line.points.back().first + 2) line.points.push_back({at, row});
+    }
+    return {line};
+}
 std::vector<Building> works_buildings(uint64_t seed, const Staging& g) { return works_plan(seed, g).buildings; }
 TileMap station_map(uint64_t seed, const Staging& g) { return station_plan(seed, g).ground; }
+
+std::vector<MapLines> station_lines(uint64_t seed, const Staging& g) {
+    enum : uint8_t { kGrating, kHull, kDeck, kTread };
+    const Plan t = station_plan(seed, g);
+    const TileMap& m = t.ground;
+    // Conduits on the plating: one along the station under its upper deck, with branches down to the lower
+    // row of modules (they run in under them) and up along the far side; they keep to the plating.
+    LinePaint conduit("conduit", 0, m.W, m.H);
+    conduit.run(0, 10, m.W - 1, 10);
+    FeatureRng r(seed, salt("station_conduits"));
+    for (int k = 0; k < 3; ++k) {
+        const int x = 1 + r.below(m.W - 2);
+        conduit.run(x, 10, x, 14);
+    }
+    conduit.run(0, 1, m.W - 1, 1);
+    conduit.keep_if([&](int i, int j) { return corners_on(m, i, j, 1u << kHull); });
+    conduit.tidy();
+    return {conduit.line};
+}
 std::vector<Building> station_buildings(uint64_t seed, const Staging& g) { return station_plan(seed, g).buildings; }
 TileMap walled_map(uint64_t seed, const Staging& g) { return walled_plan(seed, g).ground; }
+
+namespace {
+
+// The mine: where its adits, its crossing and its yard lie.
+struct MineSite {
+    int a1, a2;    // the columns of the tracks from the two adits
+    int main;      // the row of the track along the foot of the mesa
+    int cross;     // the column of the track that crosses it
+    int yard_x;    // the yard of cobbles: from this column to the east edge, from row 11 down
+};
+MineSite mine_site(uint64_t seed) {
+    FeatureRng r(seed, salt("mine_map"));
+    MineSite s;
+    s.a1 = 3 + r.below(2);
+    s.a2 = 8 + r.below(2);
+    s.main = 7 + r.below(2);
+    s.cross = 12 + r.below(2);
+    s.yard_x = 15 + r.below(2);
+    return s;
+}
+
+}  // namespace
+
+TileMap mine_map(uint64_t seed, const Staging& g) {
+    enum : uint8_t { kLava, kDirt, kCracked, kCobble, kMesa };
+    TileMap m(22, 14, g, seed);
+    const MineSite s = mine_site(seed);
+    FeatureRng r(seed, salt("mine_ground"));
+    const double kx = 5.0 + r.range(-1.0, 1.0), ky = 11.5 + r.range(-0.5, 0.5);  // a patch of cracked earth
+    for (int j = 0; j <= m.H; ++j)
+        for (int i = 0; i <= m.W; ++i) {
+            uint8_t t = kDirt;
+            if (in_ellipse(i, j, kx, ky, 4.0, 2.4) < 1.0) t = kCracked;
+            if (i >= s.yard_x && j >= 9) t = kCobble;
+            // the mesa along the top, three rows deep and four in places
+            if (j <= 2 || (j == 3 && (i < s.a1 - 1 || (i > s.a1 + 2 && i < s.a2 - 1) || i > s.a2 + 6))) t = kMesa;
+            m.at(i, j) = t;
+        }
+    fit_codes(m, badlands_grounds(), g);
+    return m;
+}
+
+std::vector<MapLines> mine_lines(uint64_t seed, const Staging& g) {
+    enum : uint8_t { kLava, kDirt, kCracked, kCobble, kMesa };
+    const TileMap m = mine_map(seed, g);
+    const MineSite s = mine_site(seed);
+    // Tracks from the two adits down to the track along the foot of the mesa, east along it and down into the
+    // yard, where a siding leaves it; one more crosses it, from a loading place under the mesa to the field.
+    LinePaint rails("rails", 0, m.W, m.H);
+    rails.run(s.a1, 4, s.a1, s.main);
+    rails.run(s.a2, 4, s.a2, s.main);
+    rails.run(s.a1, s.main, s.yard_x + 2, s.main);
+    rails.run(s.yard_x + 2, s.main, s.yard_x + 2, m.H - 2);
+    rails.run(s.yard_x + 2, 10, m.W - 1, 10);
+    rails.run(s.cross, 5, s.cross, 12);
+    rails.keep_if([&](int i, int j) { return !corners_on(m, i, j, 1u << kMesa) && m.get(i, j) != kMesa && m.get(i + 1, j) != kMesa; });
+    rails.tidy();
+    return {rails.line};
+}
+
+std::vector<PoleLine> mine_poles(uint64_t seed, const Staging& g) {
+    (void)g;
+    const MineSite s = mine_site(seed);
+    // beside the track along the mesa, a few tiles south of it, up to the track that crosses it
+    return {PoleLine{{{1, s.main + 4}, {s.cross - 2, s.main + 4}}}};
+}
 std::vector<Building> walled_buildings(uint64_t seed, const Staging& g) { return walled_plan(seed, g).buildings; }
 
 std::vector<LayerDef> top_stack() {

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "spritegen/image.hpp"
+#include "spritegen/tiles/materials.hpp"
 
 namespace tilegen_tool {
 
@@ -20,6 +21,8 @@ struct Options {
     // set and bake
     std::string name;         // the files' base name; empty: made from the other options
     std::string stack;        // set
+    std::string lines;        // set: a kind of line (instead of a stack)
+    std::string design;       // set --lines: the line's design; empty: the first
     std::string pairs = "all";
     int variants = 1;
     int span = 0;             // 0: chosen by the size of the sheet
@@ -49,5 +52,11 @@ spritegen::Image crop(const spritegen::Image& src, int x, int y, int w, int h);
 void run_set(const Options& o);
 void run_bake(const Options& o);
 void run_gallery(const Options& o);
+// tilegen_lines.cpp
+void run_line_set(const Options& o);
+void run_lines(const Options& o);
+// A small map of a line on its ground, and the line drawn whole over it, for
+// tiles of `tile` pixels: what the pictures of lines show it on.
+spritegen::Image line_scene(const std::string& kind, int design, const spritegen::tiles::Tint& tint, int weather, int tile, uint64_t seed, int frame = 0);
 
 }  // namespace tilegen_tool

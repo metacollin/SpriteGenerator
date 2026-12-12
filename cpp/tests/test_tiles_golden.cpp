@@ -19,6 +19,8 @@
 //   text/<map>/...                    the sample maps written as text
 //   styled/..., */styled.<map>/...    the same in styles (see style.hpp): the inks and the things of a few
 //                                     styles, sample maps in the styles of their seeds, a baked map
+//   lines/<map>/..., poles/<map>/...  the lines of a map drawn whole (see lines.hpp), and its poles
+//   lineset/<kind>/...                static sets of lines: sheet, JSON, Tiled tileset with its edge set
 // Every row but the styled ones is made in the classic style (style 0), so that
 // a round of styles shows that it left the classic look alone.
 #include <cinttypes>
@@ -85,6 +87,20 @@ void spec_rows(Rows& out, const std::string& name, const MapSpec& spec, std::ini
         for (const int f : frames)
             out.push_back({"buildings/" + name + tail + "/f" + std::to_string(f),
                            add(kStart, draw_buildings(spec.buildings, spec.W, spec.H, tint, spec.seed, spec.weather, f, spec.tile))});
+    for (std::size_t k = 0; k < spec.lines.size(); ++k) {
+        LineLook look;
+        look.kind = spec.lines[k].kind;
+        look.design = spec.lines[k].design;
+        look.tint = tint;
+        look.weather = spec.weather;
+        look.tile = spec.tile;
+        look.seed = spec.seed;
+        const LineDrawer d(look);
+        for (const int f : frames)
+            out.push_back({"lines/" + name + "." + std::to_string(k) + "." + spec.lines[k].kind + tail + "/f" + std::to_string(f), add(kStart, d.draw(line_grid(spec, k), f))});
+    }
+    if (!spec.poles.empty())
+        out.push_back({"poles/" + name + tail, add(kStart, draw_poles(spec.poles, spec.W, spec.H, tint, spec.seed, spec.weather, spec.tile))});
 }
 
 // A sample map, whole, in the classic style.
@@ -157,6 +173,7 @@ Rows compute_rows() {
     sample_rows(out, "winter", 1, {0});
     sample_rows(out, "works", 1, {0, 3});
     sample_rows(out, "station", 1, {0, 3});
+    sample_rows(out, "mine", 1, {0});
     sample_rows(out, "side", 1, {0});
     sample_rows(out, "cave", 1, {0});
     // ---- patches of every stack in other biomes and other weather. (The inks
@@ -341,6 +358,102 @@ Rows compute_rows() {
             if (ok) out.push_back({std::string("baked/") + name, baked_hash(bake(spec))});
         }
     }
+    // ---- static sets of every line, classic, at 32; two at 16 and 24 in styles and other worlds
+    {
+        SetInfo info;
+        info.image = "lines.png";
+        info.biome = "temperate";
+        info.style = 0;
+        const auto set_rows = [&](const LineKind& kind, int design, int T, const Tint& tint, int weather, const std::string& name) {
+            LineLook look;
+            look.kind = kind.name;
+            look.design = design;
+            look.tint = tint;
+            look.weather = weather;
+            look.tile = T;
+            look.seed = tint.seed;
+            LineDrawer d(look);
+            const LineSet set(d);
+            const Image sheet = set.sheet();
+            info.stack = kind.name;
+            info.seed = tint.seed;
+            info.style = tint.style;
+            info.weather = weather;
+            out.push_back({name + "/sheet", add(kStart, sheet)});
+            out.push_back({name + "/json", add(kStart, line_set_json(set, info))});
+            out.push_back({name + "/tsx", add(kStart, line_set_tsx(set, sheet, info))});
+        };
+        for (const LineKind& kind : line_kinds())
+            for (int design = 0; design < static_cast<int>(kind.designs.size()); ++design)
+                set_rows(kind, design, 32, Tint{0, 1, 0}, 0, std::string("lineset/") + kind.name + "/" + kind.designs[static_cast<std::size_t>(design)] + "/classic");
+        set_rows(*find_line_kind("fence"), 1, 16, Tint{find_biome("autumn"), 3, 3}, 2, "lineset/fence/pickets/t16/autumn/style3/w2");
+        set_rows(*find_line_kind("conduit"), 1, 24, Tint{find_biome("twilight"), 4, 4}, 1, "lineset/conduit/amber/t24/twilight/style4/w1");
+        set_rows(*find_line_kind("wall"), 0, 24, Tint{find_biome("frost"), 5, 0}, 1, "lineset/wall/dry/t24/frost/w1");
+    }
+    // ---- a baked map with lines of three kinds (one moves), a house and poles
+    {
+        const char* const kFarm =
+            "view top\n"
+            "seed 5\n"
+            "style classic\n"
+            "weather 1\n"
+            "building house 7 0 5 5\n"
+            "poles 1 5 11 5\n"
+            "layer top\n"
+            "4444444444444\n"
+            "4444444444444\n"
+            "4444444444444\n"
+            "4444444444444\n"
+            "4444444444444\n"
+            "4444444444444\n"
+            "3333333333333\n"
+            "3333333333333\n"
+            "4444444444444\n"
+            "4444444444444\n"
+            "4444444444444\n"
+            "lines fence pickets\n"
+            "#####.......\n"
+            "#...#.......\n"
+            "#...#.......\n"
+            "##.##.......\n"
+            "............\n"
+            "............\n"
+            "............\n"
+            "............\n"
+            "............\n"
+            "............\n"
+            "lines wall\n"
+            "............\n"
+            "............\n"
+            "............\n"
+            "............\n"
+            "............\n"
+            "............\n"
+            "............\n"
+            "######.#####\n"
+            "#..........#\n"
+            "#..........#\n"
+            "lines conduit\n"
+            "............\n"
+            ".....##.....\n"
+            "......#.....\n"
+            "......#.....\n"
+            "............\n"
+            "............\n"
+            "............\n"
+            "............\n"
+            "............\n"
+            "............\n";
+        MapSpec spec;
+        std::string error;
+        const bool ok = read_map(kFarm, spec, error);
+        CHECK(ok, "the farm does not read: %s", error.c_str());
+        if (ok) {
+            out.push_back({"baked/farm", baked_hash(bake(spec))});
+            spec.tile = 16;
+            out.push_back({"baked/farm/t16", baked_hash(bake(spec))});
+        }
+    }
     // ---- the sample maps as text
     for (const std::string& name : sample_names())
         for (const uint64_t seed : {1ULL, 7ULL}) {
@@ -351,7 +464,7 @@ Rows compute_rows() {
     // ---- smaller tiles: the sample maps at 16 and 24 pixels, and the things of both views
     for (const int T : {16, 24}) {
         const std::string size = "t" + std::to_string(T) + "/";
-        for (const char* scene : {"coast", "raised", "village", "badlands", "woods", "town", "winter", "works", "station", "walled", "side", "cave"}) {
+        for (const char* scene : {"coast", "raised", "village", "badlands", "woods", "town", "winter", "works", "station", "walled", "mine", "side", "cave"}) {
             MapSpec spec;
             if (!sample_map(scene, 1, spec)) continue;
             spec.tile = T;

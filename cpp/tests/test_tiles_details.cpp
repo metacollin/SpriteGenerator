@@ -846,8 +846,8 @@ TEST_SUITE(details_biomes) {
               mine.coast.size(), mine.village.size(), mine.side.size());
         // Most of the map stays calm in every biome: nothing stands on half of the tiles. (What lies flat may lie
         // all over it: the leaves of an autumn.)
-        for (const std::vector<Placed>* placed : {&mine.coast, &mine.village}) {
-            const int W = coast_grounds.w / g.T, H = coast_grounds.h / g.T;
+        for (const auto& [placed, grounds] : {std::pair{&mine.coast, &coast_grounds}, std::pair{&mine.village, &village_grounds}}) {
+            const int W = grounds->w / g.T, H = grounds->h / g.T;
             std::vector<int> per_tile(static_cast<std::size_t>(W) * H, 0);
             for (const Placed& p : *placed)
                 if (!top.details()[static_cast<std::size_t>(p.detail)].flat) ++per_tile[static_cast<std::size_t>(p.y / g.T) * W + p.x / g.T];

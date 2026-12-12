@@ -65,6 +65,47 @@ bool blank(const Image& img) {
     return true;
 }
 
+// What is wrong with a line of a map of W x H tiles, if anything is.
+std::string line_problem(const MapLines& line, int W, int H) {
+    const LineKind* kind = find_line_kind(line.kind);
+    if (!kind) {
+        std::string known;
+        for (const LineKind& k : line_kinds()) known += (known.empty() ? "" : ", ") + std::string(k.name);
+        return "no kind of line called '" + line.kind + "' (there are: " + known + ")";
+    }
+    if (line.design < 0 || line.design >= static_cast<int>(kind->designs.size())) {
+        std::string known;
+        for (const char* d : kind->designs) known += (known.empty() ? "" : ", ") + std::string(d);
+        return "a " + line.kind + " has no design " + std::to_string(line.design) + " (there are: " + known + ")";
+    }
+    const std::size_t tiles = static_cast<std::size_t>(W) * static_cast<std::size_t>(H);
+    if (line.on.size() != tiles)
+        return "the line '" + line.kind + "' has " + std::to_string(line.on.size()) + " tiles; a map of " + std::to_string(W) + " x " + std::to_string(H) + " tiles has " +
+               std::to_string(tiles);
+    const auto on = [&](int i, int j) { return i >= 0 && j >= 0 && i < W && j < H && line.on[static_cast<std::size_t>(j) * W + i] != 0; };
+    for (int j = 0; j < H; ++j)
+        for (int i = 0; i < W; ++i) {
+            if (line.on[static_cast<std::size_t>(j) * W + i] > 1) return "the line '" + line.kind + "' has a tile that is neither on it (1) nor off it (0)";
+            if (on(i, j) && !on(i - 1, j) && !on(i + 1, j) && !on(i, j - 1) && !on(i, j + 1))
+                return "the line '" + line.kind + "' has a tile at " + std::to_string(i) + ", " + std::to_string(j) +
+                       " with no neighbour on the line (a line runs from tile to tile: it needs two at least)";
+        }
+    return {};
+}
+
+// What is wrong with a line of poles on a map, if anything is: off the map, or a pole on a building.
+std::string poles_problem(const PoleLine& line, const MapSpec& spec) {
+    std::string why;
+    if (!check_poles(line, spec.W, spec.H, why)) return why;
+    for (const auto& [i, j] : pole_sites(line, spec.tile))
+        for (const Building& b : spec.buildings)
+            for (const Box& r : building_ground(b, spec.seed, spec.tile))
+                if (i >= r.x0 && i < r.x1 && j >= r.y0 && j < r.y1)
+                    return "the pole at " + std::to_string(i) + ", " + std::to_string(j) + " stands on the " + b.kind + " at " + std::to_string(b.x) + ", " +
+                           std::to_string(b.y);
+    return {};
+}
+
 }  // namespace
 
 const std::vector<StackInfo>& stacks() {
@@ -195,6 +236,53 @@ Image StaticSet::sheet() const {
     return img;
 }
 
+// ============================================================= line sets ==
+
+LineSet::LineSet(LineDrawer& drawer) : drawer_(&drawer) { per_frame_ = (16 + 2 * drawer.fittings() + 15) / 16 * 16; }
+
+int LineSet::tile_size() const { return drawer_->tile_size(); }
+
+int LineSet::frames() const { return drawer_->frames(); }
+
+int LineSet::cell(LineTile t, int frame) const {
+    if (t.mask > 15) return -1;
+    int index = t.mask;
+    if (t.variant > 0) {
+        if (!straight_mask(t.mask) || t.variant > drawer_->fittings()) return -1;
+        index = 16 + 2 * (t.variant - 1) + (t.mask == (kLineE | kLineW) ? 1 : 0);
+    }
+    const int F = frames();
+    return ((frame % F) + F) % F * per_frame_ + index;
+}
+
+LineSet::Cell LineSet::at(int cell) const {
+    Cell c;
+    if (cell < 0 || cell >= rows() * columns()) return c;
+    const int index = cell % per_frame_;
+    c.frame = cell / per_frame_;
+    if (index < 16) {
+        c.mask = index;
+        return c;
+    }
+    const int k = (index - 16) / 2 + 1;
+    if (k > drawer_->fittings()) return c;
+    c.mask = (index - 16) % 2 ? (kLineE | kLineW) : (kLineN | kLineS);
+    c.variant = k;
+    return c;
+}
+
+Image LineSet::sheet() const {
+    const int T = tile_size();
+    Image img;
+    img.resize(columns() * T, rows() * T);
+    for (int cell = 0; cell < rows() * columns(); ++cell) {
+        const Cell c = at(cell);
+        if (c.mask <= 0) continue;
+        blit(img, drawer_->tile(LineTile{static_cast<uint8_t>(c.mask), static_cast<uint8_t>(c.variant)}, c.frame), (cell % columns()) * T, (cell / columns()) * T);
+    }
+    return img;
+}
+
 // ========================================================== maps as text ==
 
 Tint tint_of(const MapSpec& spec) { return Tint{std::max(0, find_biome(spec.biome)), spec.seed, spec.style}; }
@@ -270,6 +358,15 @@ bool check_map(const MapSpec& spec, std::string& error) {
                 return fail("the buildings at " + std::to_string(c.x) + ", " + std::to_string(c.y) + " and at " + std::to_string(b.x) + ", " + std::to_string(b.y) +
                             " overlap");
         }
+    }
+    if ((!spec.lines.empty() || !spec.poles.empty()) && spec.view != View::top) return fail("lines and poles stand on top-down maps only");
+    for (const MapLines& line : spec.lines) {
+        const std::string why = line_problem(line, spec.W, spec.H);
+        if (!why.empty()) return fail(why);
+    }
+    for (const PoleLine& line : spec.poles) {
+        const std::string why = poles_problem(line, spec);
+        if (!why.empty()) return fail(why);
     }
     return true;
 }
@@ -400,6 +497,8 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
     };
     std::vector<Seen> seen;  // per layer
     std::vector<int> building_line;  // where each building is named
+    std::vector<int> poles_line;     // where each line of poles is named
+    std::vector<Seen> lines_seen;    // per line: where it is named, and its rows so far
     std::size_t width = 0;   // corners in a row; 0: not known yet
     for (std::size_t pos = 0; pos <= text.size();) {
         std::size_t end = text.find('\n', pos);
@@ -407,9 +506,24 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
         const std::string_view line = trimmed(text.substr(pos, end - pos));
         pos = end + 1;
         ++line_no;
-        if (line.empty() || line[0] == '#') continue;
+        if (line.empty()) continue;
+        // a row of a line: # where the line is (so not a comment while the line still has rows to come)
+        if (!lines_seen.empty() && lines_seen.back().rows < seen[0].rows - 1 && line.find_first_not_of(".#") == std::string_view::npos) {
+            MapLines& lines = spec.lines.back();
+            if (line.size() + 1 != width)
+                return fail("this row of the line has " + std::to_string(line.size()) + " tiles, the map is " + std::to_string(width - 1) + " tiles wide");
+            for (const char ch : line) lines.on.push_back(ch == '#' ? 1 : 0);
+            ++lines_seen.back().rows;
+            continue;
+        }
+        if (line[0] == '#') continue;
         const std::size_t space = line.find_first_of(" \t");
         if (space == std::string_view::npos) {
+            if (!lines_seen.empty()) {
+                if (line.find_first_not_of(".#") == std::string_view::npos)
+                    return fail("the line '" + spec.lines.back().kind + "' has a row too many: the map is " + std::to_string(seen[0].rows - 1) + " tiles high");
+                return fail("rows of ground come before the lines: '" + std::string(line) + "' is not a row of a line (# where it is, a dot where it is not)");
+            }
             // a row of corners
             if (spec.layers.empty()) return fail("the rows of a map come after a line that says `layer` and a stack");
             if (width == 0) width = line.size();
@@ -467,7 +581,48 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
             if (!read_building(value, b, why)) return fail(why);
             spec.buildings.push_back(b);
             building_line.push_back(line_no);
+        } else if (key == "poles") {
+            // the points of a path, a column and a row each
+            PoleLine poles;
+            std::vector<uint64_t> numbers;
+            for (std::size_t at = 0; at < value.size();) {
+                const std::size_t a = value.find_first_not_of(" \t", at);
+                if (a == std::string_view::npos) break;
+                const std::size_t e = std::min(value.find_first_of(" \t", a), value.size());
+                if (!read_number(value.substr(a, e - a), number) || number > 4096) return fail("a line of poles is written `poles X0 Y0 X1 Y1 ...`: the tiles of its points");
+                numbers.push_back(number);
+                at = e;
+            }
+            if (numbers.size() < 4 || numbers.size() % 2) return fail("a line of poles is written `poles X0 Y0 X1 Y1 ...`: two points at least, a column and a row each");
+            for (std::size_t k = 0; k < numbers.size(); k += 2) poles.points.push_back({static_cast<int>(numbers[k]), static_cast<int>(numbers[k + 1])});
+            spec.poles.push_back(poles);
+            poles_line.push_back(line_no);
+        } else if (key == "lines") {
+            // a kind of line, and its design if it is not the first
+            const std::size_t gap = value.find_first_of(" \t");
+            MapLines lines;
+            lines.kind = std::string(value.substr(0, gap));
+            const LineKind* kind = find_line_kind(lines.kind);
+            if (!kind) {
+                std::string known;
+                for (const LineKind& k : line_kinds()) known += (known.empty() ? "" : ", ") + std::string(k.name);
+                return fail("no kind of line called '" + lines.kind + "' (there are: " + known + ")");
+            }
+            if (gap != std::string_view::npos) {
+                const std::string_view design = trimmed(value.substr(gap));
+                lines.design = find_line_design(*kind, design);
+                if (lines.design < 0) {
+                    std::string known;
+                    for (const char* d : kind->designs) known += (known.empty() ? "" : ", ") + std::string(d);
+                    return fail("a " + lines.kind + " has no design '" + std::string(design) + "' (there are: " + known + ")");
+                }
+            }
+            if (spec.layers.empty() || width == 0 || seen[0].rows < 2) return fail("a line comes after the layer of ground, and its rows of corners");
+            if (spec.view != View::top) return fail("lines stand on top-down maps only");
+            spec.lines.push_back(lines);
+            lines_seen.push_back({line_no, 0, 0});
         } else if (key == "layer") {
+            if (!lines_seen.empty()) return fail("the layers of ground come before the lines");
             const StackEntry* e = find_stack(value);
             if (!e) {
                 std::string known;
@@ -477,7 +632,7 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
             spec.layers.push_back({std::string(value), {}});
             seen.push_back({line_no, 0, e->make().size()});
         } else {
-            return fail("'" + std::string(key) + "' is not something a map says (view, tile, biome, seed, style, weather, codes, details, layer, building)");
+            return fail("'" + std::string(key) + "' is not something a map says (view, tile, biome, seed, style, weather, codes, details, layer, lines, building, poles)");
         }
     }
     if (spec.layers.empty()) {
@@ -504,6 +659,18 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
         if (spec.view != View::top) return fail_at(building_line[k], "buildings stand on top-down maps only");
         if (!check_building(spec.buildings[k], spec.W, spec.H, why, spec.tile)) return fail_at(building_line[k], why);
     }
+    for (std::size_t k = 0; k < spec.lines.size(); ++k) {
+        if (lines_seen[k].rows != spec.H)
+            return fail_at(lines_seen[k].line, "the line '" + spec.lines[k].kind + "' has " + std::to_string(lines_seen[k].rows) + " rows of tiles; the map is " +
+                                                   std::to_string(spec.H) + " tiles high");
+        const std::string why = line_problem(spec.lines[k], spec.W, spec.H);
+        if (!why.empty()) return fail_at(lines_seen[k].line, why);
+    }
+    for (std::size_t k = 0; k < spec.poles.size(); ++k) {
+        if (spec.view != View::top) return fail_at(poles_line[k], "poles stand on top-down maps only");
+        const std::string why = poles_problem(spec.poles[k], spec);
+        if (!why.empty()) return fail_at(poles_line[k], why);
+    }
     return check_map(spec, error);
 }
 
@@ -523,6 +690,14 @@ std::string write_map(const MapSpec& spec) {
         out += "\n# buildings: kind, top left tile, width and height in tiles, and choices (see buildings.hpp)\n";
         for (const Building& b : spec.buildings) out += write_building(b);
     }
+    if (!spec.poles.empty()) {
+        out += "\n# poles with wires along a path: the column and row of each point (see lines.hpp)\n";
+        for (const PoleLine& line : spec.poles) {
+            out += "poles";
+            for (const auto& [i, j] : line.points) out += " " + std::to_string(i) + " " + std::to_string(j);
+            out += "\n";
+        }
+    }
     for (const MapLayer& layer : spec.layers) {
         const std::vector<Ground> stack = stack_of(layer.stack);
         out += "\n# " + grounds_note(stack) + "\nlayer " + layer.stack + "\n";
@@ -534,11 +709,21 @@ std::string write_map(const MapSpec& spec) {
             out += '\n';
         }
     }
+    for (const MapLines& lines : spec.lines) {
+        const LineKind* kind = find_line_kind(lines.kind);
+        out += "\n# a line, its kind and design; a character per tile: # where it is, a dot where it is not\nlines " + lines.kind;
+        if (kind && lines.design >= 0 && lines.design < static_cast<int>(kind->designs.size())) out += std::string(" ") + kind->designs[static_cast<std::size_t>(lines.design)];
+        out += "\n";
+        for (int j = 0; j < spec.H; ++j) {
+            for (int i = 0; i < spec.W; ++i) out += lines.on[static_cast<std::size_t>(j) * static_cast<std::size_t>(spec.W) + static_cast<std::size_t>(i)] ? '#' : '.';
+            out += '\n';
+        }
+    }
     return out;
 }
 
 const std::vector<std::string>& sample_names() {
-    static const std::vector<std::string> names = {"coast", "raised", "village", "badlands", "woods", "maze", "town", "walled", "winter", "works", "station", "side", "cave"};
+    static const std::vector<std::string> names = {"coast", "raised", "village", "badlands", "woods", "maze", "town", "walled", "winter", "works", "station", "mine", "side", "cave"};
     return names;
 }
 
@@ -562,21 +747,32 @@ bool sample_map(std::string_view name, uint64_t seed, MapSpec& spec) {
     const Staging g = staging_of(spec);
     if (name == "coast") layer("top", top_map(seed, g));
     else if (name == "raised") layer("raised", raised_map(seed, g));
-    else if (name == "village") layer("village", village_map(seed, g));
+    else if (name == "village") {
+        layer("village", village_map(seed, g));
+        spec.lines = village_lines(seed, g);
+    }
     else if (name == "badlands") layer("badlands", badlands_map(seed, g));
     else if (name == "woods") layer("woods", woods_map(seed, g));
     else if (name == "maze") layer("woods", maze_map(seed, g));
     else if (name == "town") {
         layer("town", town_map(seed, g));
         spec.buildings = town_buildings(seed, g);
+        spec.lines = town_lines(seed, g);
     }
     else if (name == "winter") layer("winter", winter_map(seed, g));
     else if (name == "works") {
         layer("works", works_map(seed, g));
         spec.buildings = works_buildings(seed, g);
+        spec.lines = works_lines(seed, g);
+        spec.poles = works_poles(seed, g);
     } else if (name == "station") {
         layer("station", station_map(seed, g));
         spec.buildings = station_buildings(seed, g);
+        spec.lines = station_lines(seed, g);
+    } else if (name == "mine") {
+        layer("badlands", mine_map(seed, g));
+        spec.lines = mine_lines(seed, g);
+        spec.poles = mine_poles(seed, g);
     } else if (name == "walled") {
         layer("town", walled_map(seed, g));
         spec.buildings = walled_buildings(seed, g);
@@ -590,12 +786,19 @@ bool sample_map(std::string_view name, uint64_t seed, MapSpec& spec) {
 namespace {
 
 // The detail layer of a map: scattered over the grounds of its main layer,
-// and clear of its buildings, their shadows and their steps.
+// and clear of its buildings, their shadows and their steps, of the tiles
+// of its lines, and of the feet of its poles.
 std::vector<Placed> things_of(const MapSpec& spec, const DetailSet& set, Tiler& tiler, const TileMap& m, const std::vector<Ground>& stack) {
     ScatterOptions so;
     so.density = spec.details;
     std::vector<Placed> placed = set.scatter(tiler.grounds(m), stack, spec.seed, so);
-    const std::vector<Box> keep_out = building_keep_out(spec.buildings, spec.seed, spec.tile);
+    std::vector<Box> keep_out = building_keep_out(spec.buildings, spec.seed, spec.tile);
+    for (const MapLines& lines : spec.lines)
+        for (int j = 0; j < spec.H; ++j)
+            for (int i = 0; i < spec.W; ++i)
+                if (lines.on[static_cast<std::size_t>(j) * static_cast<std::size_t>(spec.W) + static_cast<std::size_t>(i)])
+                    keep_out.push_back({i * spec.tile, j * spec.tile, (i + 1) * spec.tile, (j + 1) * spec.tile});
+    for (const Box& b : pole_keep_out(spec.poles, spec.tile)) keep_out.push_back(b);
     const std::vector<Detail>& all = set.details();
     placed.erase(std::remove_if(placed.begin(), placed.end(),
                                 [&](const Placed& p) {
@@ -609,7 +812,27 @@ std::vector<Placed> things_of(const MapSpec& spec, const DetailSet& set, Tiler& 
     return placed;
 }
 
+// A line of a map as the baker draws it: its look, and its grid with the fittings that the automaton chooses.
+LineLook look_of(const MapSpec& spec, std::size_t k) {
+    LineLook look;
+    look.kind = spec.lines[k].kind;
+    look.design = spec.lines[k].design;
+    look.tint = tint_of(spec);
+    look.weather = spec.weather;
+    look.tile = spec.tile;
+    look.seed = spec.seed;
+    return look;
+}
+
 }  // namespace
+
+LineGrid line_grid(const MapSpec& spec, std::size_t k) {
+    LineGrid g(spec.W, spec.H);
+    if (spec.lines[k].on.size() == g.on.size()) g.on = spec.lines[k].on;  // (a line of another size than the map has no tiles)
+    const LineKind* kind = find_line_kind(spec.lines[k].kind);
+    if (kind) fit_fittings(g, *kind, spec.seed, k);
+    return g;
+}
 
 Image render_map(const MapSpec& spec, int frame) {
     const Staging g = staging_of(spec);
@@ -627,14 +850,78 @@ Image render_map(const MapSpec& spec, int frame) {
         if (static_cast<int>(l) != main) continue;
         set = std::make_unique<DetailSet>(spec.view, tint, spec.seed, g.T);
         placed = things_of(spec, *set, tiler, m, stack);
-        if (spec.buildings.empty()) set->draw(img, placed);
+        if (spec.buildings.empty() && spec.lines.empty() && spec.poles.empty()) set->draw(img, placed);
     }
-    if (!spec.buildings.empty()) {
-        over(img, draw_buildings(spec.buildings, spec.W, spec.H, tint, spec.seed, spec.weather, frame, spec.tile));
-        if (set) set->draw(img, placed);
+    for (std::size_t k = 0; k < spec.lines.size(); ++k) {
+        const LineDrawer drawer(look_of(spec, k));
+        over(img, drawer.draw(line_grid(spec, k), frame));
     }
+    if (!spec.buildings.empty()) over(img, draw_buildings(spec.buildings, spec.W, spec.H, tint, spec.seed, spec.weather, frame, spec.tile));
+    if (!spec.poles.empty()) over(img, draw_poles(spec.poles, spec.W, spec.H, tint, spec.seed, spec.weather, spec.tile));
+    if (set && (!spec.buildings.empty() || !spec.lines.empty() || !spec.poles.empty())) set->draw(img, placed);
     return img;
 }
+
+namespace {
+
+// What is drawn whole (the buildings, the poles) in every frame of its
+// loop, cut into the tiles of a layer: places that look alike in every
+// frame share a tile, and a place where nothing moves has one frame. Frame
+// 0 of every tile first, in the order they were met; then the other frames
+// of those that move. `loop` grows to the longest loop of a tile.
+BakedLayer cut_whole(const std::vector<Image>& pics, int W, int H, int T, const char* name, int& loop) {
+    const int frames = static_cast<int>(pics.size());
+    BakedLayer layer;
+    layer.name = name;
+    layer.buildings = true;
+    std::map<std::vector<uint64_t>, int> number;
+    std::vector<std::vector<Image>> looks;  // per tile: its frames
+    for (int j = 0; j < H; ++j)
+        for (int i = 0; i < W; ++i) {
+            std::vector<Image> look;
+            bool shows = false, moves = false;
+            for (int f = 0; f < frames; ++f) {
+                look.push_back(cut(pics[static_cast<std::size_t>(f)], i * T, j * T, T, T));
+                shows = shows || !blank(look.back());
+                moves = moves || look.back().rgba != look.front().rgba;
+            }
+            if (!shows) {
+                layer.index.push_back(-1);
+                continue;
+            }
+            if (!moves) look.resize(1);
+            std::vector<uint64_t> key;
+            for (const Image& img : look) key.push_back(image_hash(img));
+            const auto found = number.find(key);
+            if (found != number.end()) {
+                layer.index.push_back(found->second);
+                continue;
+            }
+            const int k = static_cast<int>(looks.size());
+            number.emplace(key, k);
+            looks.push_back(std::move(look));
+            layer.index.push_back(k);
+        }
+    int cells = static_cast<int>(looks.size());
+    for (std::size_t k = 0; k < looks.size(); ++k) {
+        BakedTile tile;
+        tile.cells.push_back(static_cast<int>(k));
+        for (std::size_t f = 1; f < looks[k].size(); ++f) tile.cells.push_back(cells++);
+        loop = std::max(loop, static_cast<int>(tile.cells.size()));
+        layer.tiles.push_back(tile);
+    }
+    layer.columns = 8;
+    while (layer.columns < 64 && layer.columns * layer.columns < cells) ++layer.columns;
+    layer.sheet.resize(layer.columns * T, std::max(1, (cells + layer.columns - 1) / layer.columns) * T);
+    for (std::size_t k = 0; k < looks.size(); ++k)
+        for (std::size_t f = 0; f < looks[k].size(); ++f) {
+            const int c = layer.tiles[k].cells[f];
+            blit(layer.sheet, looks[k][f], (c % layer.columns) * T, (c / layer.columns) * T);
+        }
+    return layer;
+}
+
+}  // namespace
 
 Baked bake(const MapSpec& spec) {
     Baked b;
@@ -729,6 +1016,53 @@ Baked bake(const MapSpec& spec) {
             if (thing_of[d] >= 0) blit(b.things, details[d].image, b.thing[static_cast<std::size_t>(thing_of[d])].x, b.thing[static_cast<std::size_t>(thing_of[d])].y);
         for (const Placed& p : placed) b.placed.push_back({thing_of[static_cast<std::size_t>(p.detail)], p.x, p.y});
     }
+    // The lines, each a layer of its own tiles: every tile it needs once, in
+    // the order of their shapes and fittings; then the other frames of a
+    // line that moves.
+    for (std::size_t k = 0; k < spec.lines.size(); ++k) {
+        LineDrawer drawer(look_of(spec, k));
+        const LineGrid grid = line_grid(spec, k);
+        BakedLayer layer;
+        layer.is_line = true;
+        layer.kind = drawer.kind().name;
+        layer.design = drawer.kind().designs[static_cast<std::size_t>(drawer.look().design)];
+        layer.name = layer.kind;
+        int same = 0;
+        for (std::size_t q = 0; q < k; ++q) same += spec.lines[q].kind == spec.lines[k].kind;
+        if (same > 0) layer.name += std::to_string(same + 1);
+        std::vector<LineTile> found;
+        for (int j = 0; j < grid.H; ++j)
+            for (int i = 0; i < grid.W; ++i)
+                if (grid.mask(i, j)) found.push_back(grid.tile(i, j));
+        const auto order = [](const LineTile& a, const LineTile& c) { return a.mask != c.mask ? a.mask < c.mask : a.variant < c.variant; };
+        std::sort(found.begin(), found.end(), order);
+        found.erase(std::unique(found.begin(), found.end()), found.end());
+        std::map<int, int> number;
+        for (const LineTile& t : found) {
+            number[t.mask * 256 + t.variant] = static_cast<int>(layer.tiles.size());
+            layer.tiles.push_back({TileId{}, {static_cast<int>(layer.tiles.size())}});
+            layer.line.push_back(t);
+        }
+        int cells = static_cast<int>(layer.tiles.size());
+        for (BakedTile& tile : layer.tiles) {
+            for (int f = 1; f < drawer.frames(); ++f) tile.cells.push_back(cells++);
+            b.frames = std::max(b.frames, static_cast<int>(tile.cells.size()));
+        }
+        layer.columns = 8;
+        while (layer.columns < 64 && layer.columns * layer.columns < cells) ++layer.columns;
+        layer.sheet.resize(layer.columns * T, std::max(1, (cells + layer.columns - 1) / layer.columns) * T);
+        for (std::size_t t = 0; t < layer.tiles.size(); ++t)
+            for (std::size_t f = 0; f < layer.tiles[t].cells.size(); ++f) {
+                const int c = layer.tiles[t].cells[f];
+                blit(layer.sheet, drawer.tile(layer.line[t], static_cast<int>(f)), (c % layer.columns) * T, (c / layer.columns) * T);
+            }
+        for (int j = 0; j < grid.H; ++j)
+            for (int i = 0; i < grid.W; ++i) {
+                const LineTile t = grid.tile(i, j);
+                layer.index.push_back(t.mask ? number[t.mask * 256 + t.variant] : -1);
+            }
+        b.layers.push_back(std::move(layer));
+    }
     if (!spec.buildings.empty()) {
         // The buildings, drawn whole in every frame of their loop and cut
         // into tiles. Places that look alike in every frame share a tile; a
@@ -737,58 +1071,16 @@ Baked bake(const MapSpec& spec) {
         const int frames = building_frames(spec.buildings, spec.seed);
         std::vector<Image> pics;
         for (int f = 0; f < frames; ++f) pics.push_back(draw_buildings(spec.buildings, spec.W, spec.H, tint, spec.seed, spec.weather, f, spec.tile));
-        BakedLayer layer;
-        layer.name = "buildings";
-        layer.buildings = true;
-        std::map<std::vector<uint64_t>, int> number;
-        std::vector<std::vector<Image>> looks;  // per tile: its frames
-        for (int j = 0; j < spec.H; ++j)
-            for (int i = 0; i < spec.W; ++i) {
-                std::vector<Image> look;
-                bool shows = false, moves = false;
-                for (int f = 0; f < frames; ++f) {
-                    look.push_back(cut(pics[static_cast<std::size_t>(f)], i * T, j * T, T, T));
-                    shows = shows || !blank(look.back());
-                    moves = moves || look.back().rgba != look.front().rgba;
-                }
-                if (!shows) {
-                    layer.index.push_back(-1);
-                    continue;
-                }
-                if (!moves) look.resize(1);
-                std::vector<uint64_t> key;
-                for (const Image& img : look) key.push_back(image_hash(img));
-                const auto found = number.find(key);
-                if (found != number.end()) {
-                    layer.index.push_back(found->second);
-                    continue;
-                }
-                const int k = static_cast<int>(looks.size());
-                number.emplace(key, k);
-                looks.push_back(std::move(look));
-                layer.index.push_back(k);
-            }
-        // frame 0 of every tile first, in the order they were met; then the other frames of those that move
-        int cells = static_cast<int>(looks.size());
-        for (std::size_t k = 0; k < looks.size(); ++k) {
-            BakedTile tile;
-            tile.cells.push_back(static_cast<int>(k));
-            for (std::size_t f = 1; f < looks[k].size(); ++f) tile.cells.push_back(cells++);
-            b.frames = std::max(b.frames, static_cast<int>(tile.cells.size()));
-            layer.tiles.push_back(tile);
-        }
-        layer.columns = 8;
-        while (layer.columns < 64 && layer.columns * layer.columns < cells) ++layer.columns;
-        layer.sheet.resize(layer.columns * T, std::max(1, (cells + layer.columns - 1) / layer.columns) * T);
-        for (std::size_t k = 0; k < looks.size(); ++k)
-            for (std::size_t f = 0; f < looks[k].size(); ++f) {
-                const int c = layer.tiles[k].cells[f];
-                blit(layer.sheet, looks[k][f], (c % layer.columns) * T, (c / layer.columns) * T);
-            }
-        b.layers.push_back(std::move(layer));
-        // what stands on the ground is drawn after the buildings, clear of them
-        if (b.things_after >= 0) b.things_after = static_cast<int>(b.layers.size()) - 1;
+        b.layers.push_back(cut_whole(pics, spec.W, spec.H, T, "buildings", b.frames));
     }
+    if (!spec.poles.empty()) {
+        // The poles and their wires, drawn whole and cut into tiles as the buildings are.
+        b.poles = spec.poles;
+        b.layers.push_back(cut_whole({draw_poles(spec.poles, spec.W, spec.H, tint, spec.seed, spec.weather, spec.tile)}, spec.W, spec.H, T, "poles", b.frames));
+        b.layers.back().poles = true;
+    }
+    // what stands on the ground is drawn after all the layers, clear of the lines, the buildings and the poles
+    if (b.things_after >= 0 && (!spec.lines.empty() || !spec.buildings.empty() || !spec.poles.empty())) b.things_after = static_cast<int>(b.layers.size()) - 1;
     return b;
 }
 

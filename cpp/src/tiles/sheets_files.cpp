@@ -190,6 +190,96 @@ std::string set_tsx(const StaticSet& set, const Image& sheet, const SetInfo& inf
     return s;
 }
 
+// ============================================================= line sets ==
+
+std::string line_set_json(const LineSet& set, const SetInfo& info) {
+    const LineDrawer& d = set.drawer();
+    const LineKind& kind = d.kind();
+    std::vector<std::string> fittings;
+    for (const char* f : kind.fittings) fittings.push_back(f);
+    std::string s = "{\n";
+    s += "  \"tilegen\": 1,\n";
+    s += "  \"kind\": \"lines\",\n";
+    s += "  \"line\": " + quoted(kind.name) + ",\n";
+    s += "  \"design\": " + quoted(kind.designs[static_cast<std::size_t>(d.look().design)]) + ",\n";
+    s += "  \"image\": " + quoted(info.image) + ",\n";
+    s += "  \"tile\": " + num(set.tile_size()) + ",\n";
+    s += "  \"columns\": " + num(set.columns()) + ",\n";
+    s += "  \"rows\": " + num(set.rows()) + ",\n";
+    s += "  \"cells_per_frame\": " + num(set.cells_per_frame()) + ",\n";
+    s += "  \"frames\": " + num(set.frames()) + ",\n";
+    s += "  \"frame_ms\": " + num(kFrameMs) + ",\n";
+    s += "  \"biome\": " + quoted(info.biome) + ",\n";
+    s += "  \"seed\": " + std::to_string(info.seed) + ",\n";
+    const uint64_t style = style_number(Tint{0, info.seed, info.style});
+    if (style != 0) s += "  \"style\": " + std::to_string(style) + ",\n";
+    s += "  \"weather\": " + num(info.weather) + ",\n";
+    s += "  \"sides\": \"N 1, E 2, S 4, W 8\",\n";
+    s += "  \"fittings\": " + names(fittings) + ",\n";
+    // every tile of frame 0 (the empty cell of mask 0 too), with its cells in every frame
+    s += "  \"tiles\": [\n";
+    std::vector<std::string> rows;
+    for (int cell = 0; cell < set.cells_per_frame(); ++cell) {
+        const LineSet::Cell c = set.at(cell);
+        if (c.mask < 0) continue;
+        std::vector<int> cells;
+        for (int f = 0; f < set.frames(); ++f) cells.push_back(set.cell(LineTile{static_cast<uint8_t>(c.mask), static_cast<uint8_t>(c.variant)}, f));
+        rows.push_back("    {\"mask\": " + num(c.mask) + ", \"variant\": " + num(c.variant) + ", \"cells\": " + numbers(cells) + "}");
+    }
+    for (std::size_t k = 0; k < rows.size(); ++k) s += rows[k] + (k + 1 < rows.size() ? ",\n" : "\n");
+    s += "  ],\n";
+    s += "  \"lookup\": [\n";
+    s += "    \"A tile of a line is named by its mask, the sides it leaves by (N 1, E 2, S 4, W 8: its neighbours on the line), and a variant.\",\n";
+    s += "    \"A variant k > 0 is a fitting (fittings[k - 1]) of a straight tile, mask 5 or 10; on other tiles variants count as 0.\",\n";
+    s += "    \"index = mask for variant 0; index = 16 + 2 * (variant - 1) + (1 if mask is 10) for a fitting\",\n";
+    s += "    \"cell = (frame % frames) * cells_per_frame + index: the tile's pixels start at ((cell % columns) * tile, floor(cell / columns) * tile)\",\n";
+    s += "    \"(mask 0 is no line: its cell is empty)\"\n";
+    s += "  ]\n";
+    s += "}\n";
+    return s;
+}
+
+std::string line_set_tsx(const LineSet& set, const Image& sheet, const SetInfo& info) {
+    const LineDrawer& d = set.drawer();
+    const int T = set.tile_size(), columns = set.columns(), cells = set.rows() * columns;
+    std::string s = kXmlHead;
+    s += "<tileset" + attr("version", kTmxVersion) + attr("name", stem(info.image)) + attr("tilewidth", T) + attr("tileheight", T) + attr("tilecount", cells) +
+         attr("columns", columns) + ">\n";
+    s += " <image" + attr("source", info.image) + attr("width", sheet.width) + attr("height", sheet.height) + "/>\n";
+    // the tiles with a fitting are less likely than the plain ones, so that the brush leaves most of a line plain;
+    // the tiles that move have their frames
+    for (int cell = 0; cell < set.cells_per_frame(); ++cell) {
+        const LineSet::Cell c = set.at(cell);
+        if (c.mask <= 0) continue;
+        const bool fitted = c.variant > 0, moves = set.frames() > 1;
+        if (!fitted && !moves) continue;
+        s += " <tile" + attr("id", cell) + (fitted ? " probability=\"0.15\"" : "") + (moves ? ">\n" : "/>\n");
+        if (!moves) continue;
+        s += "  <animation>\n";
+        for (int f = 0; f < set.frames(); ++f)
+            s += "   <frame" + attr("tileid", set.cell(LineTile{static_cast<uint8_t>(c.mask), static_cast<uint8_t>(c.variant)}, f)) + attr("duration", kFrameMs) + "/>\n";
+        s += "  </animation>\n </tile>\n";
+    }
+    // the edge set: one colour, the line; a tile has it on the edges that the line crosses
+    const int straight = set.cell(LineTile{kLineE | kLineW, 0});
+    s += " <wangsets>\n";
+    s += "  <wangset" + attr("name", d.kind().name) + attr("type", "edge") + attr("tile", straight) + ">\n";
+    s += "   <wangcolor" + attr("name", d.kind().name) + attr("color", colour_of(sheet, (straight % columns) * T, (straight / columns) * T, T)) + attr("tile", straight) +
+         attr("probability", 1) + "/>\n";
+    for (int cell = 0; cell < set.cells_per_frame(); ++cell) {
+        const LineSet::Cell c = set.at(cell);
+        if (c.mask <= 0) continue;
+        // top, top right, right, bottom right, bottom, bottom left, left, top left: edges only
+        const auto side = [&](int bit) { return std::string((c.mask & bit) ? "1" : "0"); };
+        const std::string id = side(kLineN) + ",0," + side(kLineE) + ",0," + side(kLineS) + ",0," + side(kLineW) + ",0";
+        s += "   <wangtile" + attr("tileid", cell) + attr("wangid", id) + "/>\n";
+    }
+    s += "  </wangset>\n";
+    s += " </wangsets>\n";
+    s += "</tileset>\n";
+    return s;
+}
+
 // ============================================================ baked maps ==
 
 std::string baked_json(const Baked& b, const std::string& base) {
@@ -216,14 +306,29 @@ std::string baked_json(const Baked& b, const std::string& base) {
         const BakedLayer& layer = b.layers[l];
         s += "    {\n";
         s += "      \"name\": " + quoted(layer.name) + ",\n";
-        s += std::string("      \"kind\": ") + (layer.buildings ? "\"buildings\"" : "\"ground\"") + ",\n";
+        s += std::string("      \"kind\": ") + (layer.is_line ? "\"lines\"" : layer.poles ? "\"poles\"" : layer.buildings ? "\"buildings\"" : "\"ground\"") + ",\n";
         s += "      \"image\": " + quoted(layer_image(base, layer)) + ",\n";
         s += "      \"columns\": " + num(layer.columns) + ",\n";
-        s += "      \"grounds\": " + names(layer.grounds) + ",\n";
+        if (layer.is_line) {
+            // a line: its kind and design, and the fittings that its variants carry (variant k: fittings[k - 1])
+            const LineKind* kind = find_line_kind(layer.kind);
+            std::vector<std::string> fittings;
+            if (kind)
+                for (const char* f : kind->fittings) fittings.push_back(f);
+            s += "      \"line\": " + quoted(layer.kind) + ",\n";
+            s += "      \"design\": " + quoted(layer.design) + ",\n";
+            s += "      \"sides\": \"N 1, E 2, S 4, W 8\",\n";
+            s += "      \"fittings\": " + names(fittings) + ",\n";
+        } else {
+            s += "      \"grounds\": " + names(layer.grounds) + ",\n";
+        }
         s += "      \"tiles\": [\n";
         for (std::size_t k = 0; k < layer.tiles.size(); ++k) {
             const BakedTile& t = layer.tiles[k];
-            if (layer.buildings)
+            if (layer.is_line)
+                s += "        {\"mask\": " + num(layer.line[k].mask) + ", \"variant\": " + num(layer.line[k].variant) + ", \"cells\": " + numbers(t.cells) + "}" +
+                     (k + 1 < layer.tiles.size() ? ",\n" : "\n");
+            else if (layer.buildings)
                 s += "        {\"cells\": " + numbers(t.cells) + "}" + (k + 1 < layer.tiles.size() ? ",\n" : "\n");
             else
                 s += "        {\"grounds\": " + numbers(t.id.ground) + ", \"codes\": " + numbers(t.id.code) + ", \"variant\": " + num(t.id.variant) + ", \"cells\": " +
@@ -260,6 +365,17 @@ std::string baked_json(const Baked& b, const std::string& base) {
         s += "]}" + std::string(k + 1 < b.buildings.size() ? ",\n" : "\n");
     }
     s += "  ],\n";
+    if (!b.poles.empty()) {
+        // the lines of poles: the tiles of the points of each path, and where its poles stand
+        s += "  \"poles\": [\n";
+        for (std::size_t k = 0; k < b.poles.size(); ++k) {
+            std::string points, sites;
+            for (const auto& [i, j] : b.poles[k].points) points += std::string(points.empty() ? "" : ", ") + "[" + num(i) + ", " + num(j) + "]";
+            for (const auto& [i, j] : pole_sites(b.poles[k], b.T)) sites += std::string(sites.empty() ? "" : ", ") + "[" + num(i) + ", " + num(j) + "]";
+            s += "    {\"points\": [" + points + "], \"poles\": [" + sites + "]}" + (k + 1 < b.poles.size() ? ",\n" : "\n");
+        }
+        s += "  ],\n";
+    }
     if (b.things_after < 0) {
         s += "  \"things\": null\n";
     } else {

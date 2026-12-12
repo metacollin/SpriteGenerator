@@ -384,10 +384,12 @@ shingles, hedges, a rampart of dressed stone; concrete, tread plate,
 gratings, corrugated sheet metal, riveted iron, copper, the plating and the
 lit decks of a station) and for side views (soil with turf, rock, brick,
 platforms, a background wall, the rock at the back of a cave), with things
-to scatter over them, from flowers to trees, in nine palettes. Buildings
-stand on the ground at the scale of the tiles (houses, town walls, the halls
-of works, the modules of a station), each designed whole from the rectangle
-a map gives it. Tiles are 32 x 32 pixels in full colour, with anti-aliased
+to scatter over them, from flowers to trees, in nine palettes. Lines run
+across the tiles in layers of their own (fences, railings, low walls of dry
+stone, pipes, the conduits of a station, rails), and poles carry wires over
+them. Buildings stand on the ground at the scale of the tiles (houses, town
+walls, the halls of works, the modules of a station), each designed whole
+from the rectangle a map gives it. Tiles are 32 x 32 pixels in full colour, with anti-aliased
 edges where that helps; or 24 or 16 pixels, everything drawn again for that
 size (see [Tile sizes](#tile-sizes)).
 
@@ -409,8 +411,12 @@ mkdir out
 ./build/tilegen bake --scene coast --out out
 # another sample map: woods, in the frost
 ./build/tilegen bake --scene woods --biome frost --out out
-# a town: its houses are cut into tiles of a layer of their own
+# a town: its houses are cut into tiles of a layer of their own, railings and fences into theirs
 ./build/tilegen bake --scene town --out out
+# a mine: tracks on sleepers, poles with wires
+./build/tilegen bake --scene mine --out out
+# a static set of a line: its 16 shapes and fittings, with an edge set for Tiled
+./build/tilegen set --lines fence --design pickets --out out
 # the same town on tiles of 16 pixels
 ./build/tilegen bake --scene town --tile 16 --out out
 # a map of your own, in another biome
@@ -429,8 +435,8 @@ Two kinds of output are meant for use in a game:
   on that map.
 
 The other commands (`top`, `side`, `more`, `dress`, `palettes`, `woods`,
-`built`, `machine`, `buildings`, `hero`, `lab`) write sheets to judge the
-look by.
+`built`, `machine`, `buildings`, `lines`, `hero`, `lab`) write sheets to judge
+the look by.
 
 ### Tile sizes
 
@@ -471,6 +477,10 @@ of a house a tile wide and a tile and a half high.
 * The side view too: the turf and its overhang, the courses of brick, the
   planks of platforms, the back of a cave, and the things that grow or hang
   there.
+* Lines too (see Lines, below): a fence post is 21 pixels high at 32, 16 at
+  24 and 11 at 16, where it is two pixels wide and a rail is one; the node of
+  a line lies as low in its tile at every size, and the pulses of a conduit
+  still run in eight frames.
 
 32-pixel tiles are drawn as they were before the setting came, pixel for
 pixel. The checks run at all three sizes.
@@ -724,6 +734,126 @@ it. `tilegen buildings` writes the town in every palette and at three ages,
 its smoke in motion, every wall and roofing of a house in each shape, the
 walled town, and the halls, modules and ramparts in their choices.
 
+### Lines
+
+A line runs across tiles: a fence, a railing, a low wall, a pipe, a conduit,
+a track. It lies in a layer of its own over the ground, and a tile of it is
+named by the sides the line leaves it by, its **mask**:
+
+    N 1, E 2, S 4, W 8
+
+So every kind of line has 16 shapes: 0 is no line, 1, 2, 4 and 8 are ends,
+5 and 10 run straight on, the others turn, branch or cross. On a map the
+tiles of a line are given, and the mask of each is its neighbours on the
+line: the usual rule of autotiles.
+
+![Lines: fences of rails and of pickets, a railing, a wall of dry stone, copper pipes, a conduit, a track and poles with wires](docs/tiles/lines.png)
+
+| kind | designs | what it is | fittings of straight tiles |
+| --- | --- | --- | --- |
+| `fence` | `rails`, `pickets` | wooden posts at every node and halfway, two rails behind them; or white pickets between posts. Wood greys with the weather, paint flakes, moss climbs old posts | a stout post with a cap; a broken rail (or a picket gone, lying in the grass); a sign on a post |
+| `railing` | `iron`, `green` | iron bars with a top rail and a low one, between posts with knobs, on a kerb of stone; it rusts | a lamp on a post (lit at dusk); a post with a ball |
+| `wall` | `dry` | a low wall of dry stone, knee high: stones in courses of several heights without mortar, capstones along its top; moss with the years, snow on its top | a stile of stones that stick out as steps; a through-stone; ivy |
+| `pipe` | `iron`, `copper` | a round pipe on low brackets; a cast box where runs meet, a blind flange at an end; iron rusts from below in patches, copper turns brown and then green along its top | a flange with bolts; a valve with a hand wheel (a ring with spokes); a valve with a lever |
+| `conduit` | `cyan`, `amber` | a ribbed casing of the machine age with a channel of light along its top, in which pulses run east and south in the loop of eight frames of the decks; junction boxes with a strip of light that blinks; grime along its low side | a coupling; a vent; a panel with a bar that fills and empties |
+| `rails` | `mine`, `ballast` | two rails on sleepers: the narrow track of a mine, or one on a bed of ballast. A curve is a quarter circle inside a tile with two neighbouring sides; at a branch both curves leave the straight track; a crossing crosses; an end has a buffer stop, striped on the face the track comes up to | fishplates at a joint; a lever stand; a new sleeper |
+
+**What a tile may know.** Inside a tile the runs meet at its **node**: in the
+middle of the tile across and, for a line that stands up, low in it (on row
+25 of 32 for a fence), so that a post standing there stays in its own tile.
+What stands is seen as buildings are: a point z pixels above the ground at
+row gy is drawn on row gy - z. A tile is drawn from two kinds of pieces:
+
+* its **node**: what the tile draws by itself from its own mask and fitting (a
+  post, a junction box, the curve of a track); it stays inside the tile, as
+  far from its edges as the anti-aliasing of the ground tiles reaches (3
+  pixels at 32, 2 at 24, none at 16, where nothing is smoothed);
+* the **runs** across its edges: what lies between two nodes (rails between
+  posts, a pipe on its brackets, the courses of a wall). A run depends on
+  nothing but its edge: the kind, the design, the world (biome, style,
+  weather, seed) and the size of the tiles, not where it lies. It stays in
+  the two tiles of its edge. What stands up in a run from north to south
+  shows in the tile above it: that is that tile's own edge to the south, so
+  it knows it.
+
+So two tiles that agree on an edge fit together there, every tile of a set
+fits every other with the same edge, and a line put together from its tiles
+is the line drawn whole, in every frame. The shadow of a line falls down and
+to the right (0.4 of the height across, 0.2 down), in two steps, and stays
+in the tiles of its piece. Fittings sit at nodes, never across an edge.
+
+**Fittings.** On a baked map the fittings of a line come from an automaton:
+every straight stretch of it (tiles of mask 5 one under another, or of mask
+10 side by side) is a row of cells of rule 90, run for a few steps from a
+start that is its own mirror image, as the windows of a front are; a cell
+that lives alone gets a fitting, the same at both ends. Most of a line stays
+plain, and its fittings lie symmetric along each stretch. In a static set
+every fitting is a cell of its own.
+
+**Static sets of lines.** `tilegen set --lines KIND` (with `--design`,
+`--tile`, `--style`, `--biome`, `--weather`, `--seed`) writes the 16 shapes,
+then each fitting of mask 5 and of mask 10, and all of that again for every
+other frame of a line that moves:
+
+    index = mask                                         (variant 0)
+          = 16 + 2 * (variant - 1) + (1 if mask is 10)   (variant k of mask 5 or 10)
+    cell  = frame * cells_per_frame + index;   column = cell % 16, row = cell / 16
+
+The JSON lists every tile with its `mask`, `variant` and `cells`, and the names
+of the fittings. The `.tsx` holds an **edge set** (a Wang set of `type="edge"`)
+with one colour, the line: every tile carries it on the edges its mask
+crosses, so that Tiled's terrain brush draws lines with the set; the fittings
+are tiles of their own shapes, less likely than the plain ones, and the tiles
+of the conduit have their animations. `<name>_sample.png` and
+`<name>_sample.json` are small maps of the line drawn whole, to check a lookup
+against.
+
+**On a map.** A map may have lines after its layer of ground: a line `lines
+KIND` (and the design, if not the first), then a row of characters for every
+row of tiles, `#` where the line is and a dot where it is not (such a row is
+not a comment); several lines may follow one another. A tile of a line needs
+a neighbour on it.
+
+```
+lines fence pickets
+#####.......
+#...#.......
+##.##.......
+```
+
+The baker draws each line as a layer of its own tiles after the ground and
+before the buildings, every different tile once, those of the conduit in
+eight frames. The JSON lists it as a layer of `kind` `"lines"` with its
+`line`, its `design` and its `fittings`, and for each tile its `mask`,
+`variant` and `cells`; the map for Tiled has it as a layer of tiles. The
+things of the detail layer keep clear of the tiles of lines.
+
+**Poles with wires** span many tiles, so they are drawn whole like the
+buildings: a map line `poles X0 Y0 X1 Y1 ...` is a path of tiles, and a pole
+stands at each point of it and every six tiles or so along it, about seven
+tiles high on the screen, with a cross-arm across the line, insulators (small
+stacks of glass) on its ends and on the top, and three wires hanging in a
+catenary from pole to pole. Their shadows fall long on the ground, in two
+steps. The baker cuts them into a layer `poles` after the buildings; a pole may
+not stand on a building, and things keep clear of the poles and their wires.
+
+The sample maps have lines where they belong: in the village a field in a
+fence of rails, a garden in white pickets and a pen of dry stone; in the
+town railings along a quay by the canal and pickets across the gardens
+between the houses; at the works a railing round the pit and one along the
+far bank, copper pipes across the yard (two run in under the halls) and poles
+with wires; in the station conduits across the plating. The sample map `mine`
+has tracks from two adits under a mesa down to a yard, with a siding, a
+crossing, buffer stops and poles. `tilegen lines` writes every kind and
+design at the three sizes in four worlds and two styles, the static sets, the
+conduits in motion, the poles, and the sample maps with lines.
+
+In C++, `tiles/lines.hpp` has the kinds (`line_kinds()`), `LineDrawer` (a tile
+by its mask, fitting and frame; a map of a line drawn whole or from its
+tiles), `fit_fittings` and the poles; `tiles/sheets.hpp` has `LineSet` with
+`line_set_json` and `line_set_tsx`, and `line_grid(spec, k)`: a line of a map
+as the baker lays it out.
+
 ### Static sets
 
 ```sh
@@ -801,10 +931,10 @@ can have several layers of one size, drawn in the order given. Other keys:
 `details` (how much of the detail layer: 0 for none, 1 as tuned) and `codes`.
 On the command line `--biome`, `--seed`, `--weather`, `--codes` and
 `--details` go before what the file says. A top-down map can also list
-buildings (see Buildings, above). `tilegen bake --scene NAME` bakes a sample
-map (`coast`, `raised`, `village`, `badlands`, `woods`, `maze`, `town`,
-`walled`, `winter`, `works`, `station`, `side`, `cave`) and writes it as text
-too, as a starting point.
+buildings (see Buildings, above), and have lines and poles (see Lines).
+`tilegen bake --scene NAME` bakes a sample map (`coast`, `raised`, `village`,
+`badlands`, `woods`, `maze`, `town`, `walled`, `winter`, `works`, `station`,
+`mine`, `side`, `cave`) and writes it as text too, as a starting point.
 
 ![A baked map, the sheet of its tiles and the sheet of its things](docs/tiles/baked.png)
 
@@ -850,8 +980,11 @@ thing has its name (`kind`: `tree`, `bush`, `boulder`, `tuft` and so on), so
 a game can let trees and boulders block the way at their feet. Each tile
 also lists the `grounds` and `codes` at its corners (NW, NE, SW, SE), for a
 game that wants to know what is walked on. Every layer says its `kind`:
-`ground`, or `buildings` for the buildings cut into tiles, whose tiles list
-their `cells` alone; the `buildings` of the map follow the layers.
+`ground`; `lines` for a line, whose tiles list their `mask` and `variant`
+(see Lines); `buildings` for the buildings cut into tiles, and `poles` for the
+poles, whose tiles list their `cells` alone; the `buildings` of the map follow
+the layers, then its `poles` (the points of each path and where its poles
+stand).
 
 ### Use from C++
 
@@ -970,13 +1103,29 @@ that share it.
   frames, that a baked map with buildings is its ground with the buildings
   drawn over it, in every frame, that no thing stands on a building, and
   that a map with buildings reads back from text.
+* `lines_reach` checks the rule of lines (see Lines) piece by piece, for
+  every kind, design and size, two styles, three worlds, two weathers and
+  every frame: a node draws inside its tile as far from its edges as the
+  anti-aliasing reaches, a run inside the two tiles of its edge, and their
+  shadows inside those tiles. `lines_seams` puts maps of lines at random
+  together from their tiles and compares them with the lines drawn whole, in
+  every frame, at every size, in two styles, and checks that a static set's
+  cells are the drawer's tiles. `lines_shapes` checks that every mask draws,
+  that the 16 shapes and the fittings differ and that an end draws a proper
+  end; `lines_fittings` the automaton; `lines_text`, `lines_bake`,
+  `lines_poles` and `lines_scenes` the map text with lines and poles (errors
+  name their line), that a baked map with lines, buildings and poles is the
+  map drawn whole, the files, and the sample maps with lines.
 * `golden_tiles` holds hashes of the inks of every biome, of the sample maps,
-  the things and the written files. gcc and clang give the same hashes. The
-  look is still worked on, so a round of look work writes this table anew
-  and says why.
+  the things, the lines, the poles and the written files. gcc and clang give
+  the same hashes. The look is still worked on, so a round of look work
+  writes this table anew and says why.
 * `cpp/tests/verify/check_tiles.py DIR` reads the PNG, JSON, `.tsx` and
   `.tmx` files that `tilegen` wrote and rebuilds every map from them in
-  Python. It must come out equal to the picture that `tilegen` wrote.
+  Python. It must come out equal to the picture that `tilegen` wrote. For a
+  layer of a line it also works out every tile's mask from the table, and for
+  a static set of a line it rebuilds the small maps from the sheet and checks
+  the edge set of the `.tsx`.
 
 Limits:
 

@@ -110,6 +110,10 @@ add_library(spritetiles STATIC
   cpp/src/tiles/lab.cpp
   cpp/src/tiles/lab_studies.cpp
   cpp/src/tiles/layout.cpp
+  cpp/src/tiles/lines.cpp
+  cpp/src/tiles/lines_flat.cpp
+  cpp/src/tiles/lines_poles.cpp
+  cpp/src/tiles/lines_standing.cpp
   cpp/src/tiles/materials.cpp
   cpp/src/tiles/materials_more.cpp
   cpp/src/tiles/materials_side.cpp
@@ -131,7 +135,7 @@ add_library(spritetiles STATIC
 )
 target_link_libraries(spritetiles PUBLIC spritegen)
 
-add_executable(tilegen cpp/tools/tilegen_main.cpp cpp/tools/tilegen_export.cpp)
+add_executable(tilegen cpp/tools/tilegen_main.cpp cpp/tools/tilegen_export.cpp cpp/tools/tilegen_lines.cpp)
 target_link_libraries(tilegen PRIVATE spritetiles)
 
 if(SPRITEGEN_BUILD_TESTS)
@@ -171,6 +175,8 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_tiles_sizes_side.cpp
     cpp/tests/test_tiles_sizes_buildings.cpp
     cpp/tests/test_tiles_style.cpp
+    cpp/tests/test_tiles_lines.cpp
+    cpp/tests/test_tiles_lines_maps.cpp
     cpp/tests/test_tiles_golden.cpp
   )
   target_link_libraries(spritegen_tests PRIVATE spritegen spritetiles Threads::Threads)
@@ -198,7 +204,9 @@ if(SPRITEGEN_BUILD_TESTS)
                 palettes_list palettes_inks palettes_terrain
                 sheets_sets sheets_text sheets_bake
                 sizes_staging sizes_seams sizes_phases sizes_things sizes_maps sizes_side sizes_buildings buildings_perspective
-                style_choice style_maps golden_tiles)
+                style_choice style_maps
+                lines_shapes lines_reach lines_seams lines_fittings lines_text lines_bake lines_poles lines_scenes
+                golden_tiles)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
 
