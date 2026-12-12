@@ -318,7 +318,7 @@ enum Kinds : uint8_t { kGap = 0, kCourse = 1 };
 // Courses of 16 pixels, bundles 32 pixels long; where the bundles of a course
 // meet depends on the course. (A bundle starts 3 to 29 pixels into a tile, so
 // that it lies across one tile border, well clear of the next.)
-const int kRowH = 16, kLen = 32;
+// (at 32; half a tile and a whole tile at every size)
 const int kOffset[2] = {7, 23};
 const int kDeep = 6;  // a notch is at most this many rows deep
 // The courses are counted from five rows above the middle of a tile: where
@@ -484,10 +484,8 @@ Canvas draw_thatch(Layout& L, const Where& where) {
 namespace carpet {
 enum Ramps { kMadder, kGold, kCream, kIndigo, kMoss };
 enum Kinds : uint8_t { kPile = 1 };
-// (for 32-pixel tiles; for others half a tile, a quarter, and the band's rows less three)
-const int kPeriod = 16;  // of the ornament, each way
-const int kBand = 8;     // rows of the border: a line, a line, five rows of figures, a line
-const int kFigures = 5;
+// The ornament repeats every half tile each way; the border is a quarter of a tile: a line, a line, rows of figures
+// (the band's rows less three), a line. (16, 8 and 5 at 32.)
 
 struct Weave {
     bool totalistic;  // a three-colour totalistic code; else an elementary rule

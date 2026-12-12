@@ -473,7 +473,7 @@ enum Ramps {
     kMoss
 };
 enum Kinds : uint8_t { kGap = 0, kShingle = 1 };
-const int kW = 8;      // a shingle with the gap beside it
+// (a shingle with the gap beside it is a quarter of a tile wide: 8 pixels at 32)
 const int kRing = 4;   // shingles to a tile: the ring that a figure is grown on
 const int kEaves = 5;  // (see the thatch)
 enum Shape : uint8_t { kSquare, kRound, kPantile };
@@ -717,10 +717,10 @@ namespace ashlar {
 enum Ramps { kJoint, kStone, kPale, kWarm, kMoss, kNone, kShade };
 enum Kinds : uint8_t { kGap = 0, kBlock = 1 };
 const int kFlag = 16;    // a flag with its joint
-const int kLen = 16;     // a block of the front with its joint
+// (a block of the front with its joint is half a tile long: 16 pixels at 32)
 const int kCourse = 4;   // rows to a course of the front
-const int kTop = 11;     // the first row of a face nine pixels high, in every tile: the tops of its merlons
-const int kWall = kTop + 2;  // the sills of the gaps between them; the battlements are the first course, five rows
+// (A face nine pixels high begins on row 11 of every tile, at 32: the tops of its merlons; two rows below, the sills
+// of the gaps between them. The battlements are the first course, five rows.)
 // Where along a side a pixel is: 0 to 7 on a merlon, 8 to 15 in a gap (for
 // 32-pixel tiles; for others a merlon and a gap are each a quarter of a tile).
 inline int along(int at, int q = 16) { return (((at + q / 4) % q) + q) % q; }
@@ -959,8 +959,8 @@ Canvas draw_ashlar(Layout& L, const Where& where) {
 namespace framed {
 enum Ramps { kPlaster, kBeam, kPane };
 enum Kinds : uint8_t { kWall = 0, kTimber = 1 };
-const int kBay = 16;   // from post to post, and from sill to sill
-const int kFoot = 4;   // the first row of a panel: a sill lies in the two rows above it
+// (half a tile from post to post, and from sill to sill; the first row of a panel an eighth of a tile down, a sill in
+// the rows above it: 16 and 4 pixels at 32)
 }  // namespace framed
 
 Inks framed_inks(const Tint& t) {

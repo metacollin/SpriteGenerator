@@ -24,7 +24,6 @@ Ink ink_of(int ramp, int tone, int kind) { return Ink{static_cast<uint8_t>(ramp)
 // face covers rows 11 to 19 of the tile whose middle the border runs along.
 // (On smaller tiles the face is lower: it begins as many rows above the
 // middle as raised ground of that size covers.)
-const int kFaceTop = 11;
 int face_top(const Scale& S) { return S.T / 2 - S.pick(2, 3, 5); }
 
 }  // namespace
