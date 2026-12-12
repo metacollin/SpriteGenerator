@@ -765,7 +765,7 @@ void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64
         const int taper = big ? px(2) : 1;
         const bool mossy = r.chance(0.5);
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(out, boulder(S, r.fork(1), w, d, height, taper, kStones[i % 6], in_grass != 0, mossy && in_grass), inks, tint, "boulder", kBoulder,
+            add(S, out, boulder(S, r.fork(1), w, d, height, taper, kStones[i % 6], in_grass != 0, mossy && in_grass), inks, tint, "boulder", kBoulder,
                 in_grass ? grassy : bare, w / 2 + 1, false);
     }
     for (int i = 0; i < 8; ++i) {
@@ -774,55 +774,55 @@ void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64
         const int d = px(4) + r.below(px(2));
         const int height = 1 + r.below(px(2));
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(out, boulder(S, r.fork(1), w, d, height, 1, kStones[(i + 2) % 6], in_grass != 0, false), inks, tint, "stone", kStone, in_grass ? grassy : bare,
+            add(S, out, boulder(S, r.fork(1), w, d, height, 1, kStones[(i + 2) % 6], in_grass != 0, false), inks, tint, "stone", kStone, in_grass ? grassy : bare,
                 w / 2 + 1, false);
     }
     for (int i = 0; i < 9; ++i) {
         FeatureRng r = base.fork(300 + static_cast<uint64_t>(i));
         const int a = px(5) + r.below(px(4));
         const int height = px(10) + r.below(px(6));
-        add(out, tall_grass(S, r.fork(1), a, height, false, i % 3 == 2), inks, tint, "tall grass", kTallGrass, grassy, a / 2 + 1, false);  // (close enough to stand as a thicket)
+        add(S, out, tall_grass(S, r.fork(1), a, height, false, i % 3 == 2), inks, tint, "tall grass", kTallGrass, grassy, a / 2 + 1, false);  // (close enough to stand as a thicket)
     }
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(400 + static_cast<uint64_t>(i));
         const int a = px(4) + r.below(px(3));
         const int height = px(8) + r.below(px(5));
-        add(out, tall_grass(S, r.fork(1), a, height, true, i % 2 == 1), inks, tint, "dry grass", kDryGrass, bare | snowy, a, false);  // (it stands through the snow)
+        add(S, out, tall_grass(S, r.fork(1), a, height, true, i % 2 == 1), inks, tint, "dry grass", kDryGrass, bare | snowy, a, false);  // (it stands through the snow)
     }
     for (int i = 0; i < 10; ++i) {
         FeatureRng r = base.fork(500 + static_cast<uint64_t>(i));
         const int a = px(7) + r.below(px(6));
         const int b = px(3) + r.below(px(3));
         const int second = r.below(kSpeciesCount);
-        add(out, flowers(S, r.fork(1), a, b, i % kSpeciesCount, second), inks, tint, "flowers", kFlowers, grassy, a, false);
+        add(S, out, flowers(S, r.fork(1), a, b, i % kSpeciesCount, second), inks, tint, "flowers", kFlowers, grassy, a, false);
     }
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(600 + static_cast<uint64_t>(i));
         const int count = 1 + r.below(4);
-        add(out, lily_pads(S, r.fork(1), count), inks, tint, "lily pads", kLilyPads, wet, px(6 + 3 * count), true);
+        add(S, out, lily_pads(S, r.fork(1), count), inks, tint, "lily pads", kLilyPads, wet, px(6 + 3 * count), true);
     }
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(700 + static_cast<uint64_t>(i));
         const int stems = px(3) + r.below(px(5));
         const int height = px(13) + r.below(px(10));
-        add(out, reeds(S, r.fork(1), stems, height, true), inks, tint, "reeds", kReeds, wet, 1 + stems, false);
+        add(S, out, reeds(S, r.fork(1), stems, height, true), inks, tint, "reeds", kReeds, wet, 1 + stems, false);
     }
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(800 + static_cast<uint64_t>(i));
         const int w = px(13) + r.below(px(13));
         const int h = px(6) + r.below(px(5));
-        add(out, puddle(S, r.fork(1), w, h), inks, tint, "puddle", kPuddle, bare, w / 2 + 2, true);
+        add(S, out, puddle(S, r.fork(1), w, h), inks, tint, "puddle", kPuddle, bare, w / 2 + 2, true);
     }
     static const uint8_t kLeafRamps[] = {kLeafGold, kLeafRust, kLeafBrown};
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(900 + static_cast<uint64_t>(i));
         const int count = 3 + r.below(5);
-        add(out, leaves(S, r.fork(1), count, kLeafRamps[i % 3], kLeafRamps[(i + 1 + i / 3) % 3]), inks, tint, "leaves", kLeaves, kAnyDress, px(6 + count), true);
+        add(S, out, leaves(S, r.fork(1), count, kLeafRamps[i % 3], kLeafRamps[(i + 1 + i / 3) % 3]), inks, tint, "leaves", kLeaves, kAnyDress, px(6 + count), true);
     }
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(1000 + static_cast<uint64_t>(i));
         const int count = 1 + r.below(3);
-        add(out, mushrooms(S, r.fork(1), count, i % 2 ? kCattail : kCapRed), inks, tint, "mushrooms", kMushrooms, grassy | bare, px(3 + count), false);
+        add(S, out, mushrooms(S, r.fork(1), count, i % 2 ? kCattail : kCapRed), inks, tint, "mushrooms", kMushrooms, grassy | bare, px(3 + count), false);
     }
     make_trees_top(out, inks, tint, base, S);
     // In the snow: the same rocks with snow on them. (They come last: the
@@ -834,14 +834,14 @@ void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64
         const int d = big ? px(11) + r.below(px(4)) : px(7) + r.below(px(3));
         const int height = big ? px(4) + r.below(px(3)) : px(3) + r.below(px(2));
         r.chance(0.5);  // (its moss, as above: the snow lies on it)
-        add(out, boulder(S, r.fork(1), w, d, height, big ? px(2) : 1, kStones[i % 6], false, false, true), inks, tint, "boulder", kBoulder, snowy, w / 2 + 1, false);
+        add(S, out, boulder(S, r.fork(1), w, d, height, big ? px(2) : 1, kStones[i % 6], false, false, true), inks, tint, "boulder", kBoulder, snowy, w / 2 + 1, false);
     }
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(200 + static_cast<uint64_t>(i));
         const int w = px(6) + r.below(px(5));
         const int d = px(4) + r.below(px(2));
         const int height = 1 + r.below(px(2));
-        add(out, boulder(S, r.fork(1), w, d, height, 1, kStones[(i + 2) % 6], false, false, true), inks, tint, "stone", kStone, snowy, w / 2 + 1, false);
+        add(S, out, boulder(S, r.fork(1), w, d, height, 1, kStones[(i + 2) % 6], false, false, true), inks, tint, "stone", kStone, snowy, w / 2 + 1, false);
     }
     make_trees_snow(out, inks, tint, base, S);
 }

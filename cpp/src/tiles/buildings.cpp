@@ -333,7 +333,7 @@ namespace {
 Image drawn(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, int part) {
     Pic p(S.T * s.w, S.T * s.h, S.px(kBuildingReach));
     kind_of(s.kind)->draw(S, p, s, tint, std::clamp(weather, 0, 2), ((frame % kSmokeFrames) + kSmokeFrames) % kSmokeFrames, part);
-    return render(p.c, inks);
+    return render(p.c, inks, sprite_smoothing(S.T));
 }
 
 }  // namespace

@@ -140,6 +140,14 @@ struct SmoothOptions {
 };
 void antialias(Image& img, const Canvas& c, const SmoothOptions& o = {});
 
+// How a thing or a building drawn alone is smoothed for tiles of `tile`
+// pixels: not at all at 16 (crisp, as the ground there), else the default.
+inline SmoothOptions sprite_smoothing(int tile) {
+    SmoothOptions o;
+    if (tile <= 16) o.mode = Smooth::none;
+    return o;
+}
+
 // The finished picture of a canvas: the ink under the crisp details in
 // colour and smoothed, then the crisp details on top in their own colours.
 Image render(const Canvas& c, const Inks& inks, const SmoothOptions& o = {});

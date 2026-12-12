@@ -42,8 +42,8 @@ namespace {
 const int kCoreAlpha = 92, kFringeAlpha = 46;
 }  // namespace
 
-Image finish(const Sprite& s, const Inks& inks, const Tint&) {
-    Image img = render(s.c, inks, SmoothOptions{});
+Image finish(const Scale& S, const Sprite& s, const Inks& inks, const Tint&) {
+    Image img = render(s.c, inks, sprite_smoothing(S.T));
     const uint32_t dark = make_ramp(0.30, 0.050, 285)[2];
     for (int y = 0; y < s.h(); ++y)
         for (int x = 0; x < s.w(); ++x) {
@@ -137,8 +137,8 @@ Grid lump(int w, int h, FeatureRng r, int cuts) {
     return g;
 }
 
-void add(std::vector<Made>& out, const Sprite& s, const Inks& inks, const Tint& tint, const char* kind_name, int kind, uint8_t dresses, int radius, bool flat) {
-    const Image whole = finish(s, inks, tint);
+void add(const Scale& S, std::vector<Made>& out, const Sprite& s, const Inks& inks, const Tint& tint, const char* kind_name, int kind, uint8_t dresses, int radius, bool flat) {
+    const Image whole = finish(S, s, inks, tint);
     int x0 = whole.width, y0 = whole.height, x1 = -1, y1 = -1;
     for (int y = 0; y < whole.height; ++y)
         for (int x = 0; x < whole.width; ++x)

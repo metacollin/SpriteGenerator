@@ -83,7 +83,7 @@ constexpr uint8_t kAnyDress = 7;
 
 // The picture of a sprite: its ink in colour and smoothed, the outline
 // against the air with partial alpha, and its shadow under it.
-Image finish(const Sprite& s, const Inks& inks, const Tint& tint);
+Image finish(const Scale& S, const Sprite& s, const Inks& inks, const Tint& tint);
 
 // The ramps above for a world.
 Inks inks(View view, const Tint& tint);
@@ -94,7 +94,7 @@ Grid lump(int w, int h, FeatureRng r, int cuts);
 
 // Adds a sprite to a set: its picture is cut to what is drawn, with one clear
 // pixel around it.
-void add(std::vector<Made>& out, const Sprite& s, const Inks& inks, const Tint& tint, const char* kind_name, int kind, uint8_t dresses, int radius, bool flat);
+void add(const Scale& S, std::vector<Made>& out, const Sprite& s, const Inks& inks, const Tint& tint, const char* kind_name, int kind, uint8_t dresses, int radius, bool flat);
 
 // The kinds of each view, in the order of kinds_top() / kinds_side(): that
 // of the lottery for a place. What is tall comes last: a place is a small

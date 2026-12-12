@@ -581,12 +581,12 @@ void make_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint6
         FeatureRng r = base.fork(100 + static_cast<uint64_t>(i));
         const int a = px(3) + r.below(px(4));
         const int height = px(8) + r.below(px(8));
-        add(out, tuft(S, r.fork(1), a, height, i % 3 == 2), inks, tint, "tuft", kTuft, grassy, a / 2 + 1, false);
+        add(S, out, tuft(S, r.fork(1), a, height, i % 3 == 2), inks, tint, "tuft", kTuft, grassy, a / 2 + 1, false);
     }
     for (int i = 0; i < 12; ++i) {
         FeatureRng r = base.fork(200 + static_cast<uint64_t>(i));
         const int stems = 1 + r.below(4);
-        add(out, flowers(S, r.fork(1), stems, i % kSpeciesCount), inks, tint, "flowers", kSideFlowers, grassy, px(2 * stems + 1), false);
+        add(S, out, flowers(S, r.fork(1), stems, i % kSpeciesCount), inks, tint, "flowers", kSideFlowers, grassy, px(2 * stems + 1), false);
     }
     static const uint8_t kCaps[] = {kCapRed, kCattail, kViolet};
     for (int i = 0; i < 9; ++i) {
@@ -597,7 +597,7 @@ void make_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint6
         const int size = std::max(3, px(4 + r.below(6)));
         const uint8_t ramp = kCaps[i % 3];
         // the violet ones grow on bare earth and rock, the others in the turf
-        add(out, toadstools(S, r.fork(1), count, size, ramp), inks, tint, "toadstools", kToadstools, ramp == kViolet ? bare : grassy, px(2) + count * (size / 2 + 1), false);
+        add(S, out, toadstools(S, r.fork(1), count, size, ramp), inks, tint, "toadstools", kToadstools, ramp == kViolet ? bare : grassy, px(2) + count * (size / 2 + 1), false);
     }
     static const uint8_t kStones[] = {kStoneCool, kStoneWarm, kStoneSlate};
     for (int i = 0; i < 8; ++i) {
@@ -607,32 +607,32 @@ void make_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint6
         const int h = std::max(S.pick(3, 3, 4), w * (50 + r.below(25)) / 100);
         const bool mossy = r.chance(0.5);
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(out, stone(S, r.fork(1), w, h, kStones[i % 3], in_grass != 0, mossy), inks, tint, "stone", kSideStone, in_grass ? grassy : bare, w / 2 + 1, false);
+            add(S, out, stone(S, r.fork(1), w, h, kStones[i % 3], in_grass != 0, mossy), inks, tint, "stone", kSideStone, in_grass ? grassy : bare, w / 2 + 1, false);
     }
     for (int i = 0; i < 10; ++i) {
         FeatureRng r = base.fork(500 + static_cast<uint64_t>(i));
         const int strands = 1 + r.below(3);
         const int length = px(10) + r.below(px(30));
-        add(out, vine(S, r.fork(1), strands, length, i % 3 == 1), inks, tint, "vine", kVine, bare, px(2 * strands + 1), false);
+        add(S, out, vine(S, r.fork(1), strands, length, i % 3 == 1), inks, tint, "vine", kVine, bare, px(2 * strands + 1), false);
     }
     // creepers: vines that hang over an edge, a strand or two
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(800 + static_cast<uint64_t>(i));
         const int strands = 1 + r.below(2);
         const int length = px(14) + r.below(px(34));
-        add(out, vine(S, r.fork(1), strands, length, i % 3 == 0), inks, tint, "creeper", kCreeper, bare, px(2), false);
+        add(S, out, vine(S, r.fork(1), strands, length, i % 3 == 0), inks, tint, "creeper", kCreeper, bare, px(2), false);
     }
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(600 + static_cast<uint64_t>(i));
         const int count = 1 + r.below(3);
         const int length = px(7) + r.below(px(16));
-        add(out, roots(S, r.fork(1), count, length), inks, tint, "roots", kRoots, bare, px(2 * count + 1), false);
+        add(S, out, roots(S, r.fork(1), count, length), inks, tint, "roots", kRoots, bare, px(2 * count + 1), false);
     }
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(700 + static_cast<uint64_t>(i));
         const int width = px(4) + r.below(px(6));
         const int depth = px(3) + r.below(px(8));
-        add(out, hanging_moss(S, r.fork(1), width, depth), inks, tint, "hanging moss", kHangingMoss, bare, std::max(1, width / 2), false);
+        add(S, out, hanging_moss(S, r.fork(1), width, depth), inks, tint, "hanging moss", kHangingMoss, bare, std::max(1, width / 2), false);
     }
     // (the mass of the rock is grey: so is most of what hangs from it)
     static const uint8_t kDrip[] = {kStoneCool, kStoneSlate, kStoneCool};
@@ -642,7 +642,7 @@ void make_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint6
         const int w = big ? px(10) + r.below(px(5)) : px(6) + r.below(px(3));
         const int len = big ? px(22) + r.below(px(15)) : px(10) + r.below(px(9));
         const int more = r.below(3);
-        add(out, stalactite(S, r.fork(1), w, len, kDrip[i % 3], more, i % 3 == 1), inks, tint, "stalactite", kStalactite, bare, w / 2 + 1 + (more ? w / 3 : 0), false);
+        add(S, out, stalactite(S, r.fork(1), w, len, kDrip[i % 3], more, i % 3 == 1), inks, tint, "stalactite", kStalactite, bare, w / 2 + 1 + (more ? w / 3 : 0), false);
     }
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(1000 + static_cast<uint64_t>(i));
@@ -650,7 +650,7 @@ void make_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint6
         const int w = big ? px(12) + r.below(px(5)) : px(7) + r.below(px(3));
         const int len = big ? px(14) + r.below(px(9)) : px(7) + r.below(px(5));
         const int more = r.below(3);
-        add(out, stalagmite(S, r.fork(1), w, len, kDrip[i % 3], more), inks, tint, "stalagmite", kStalagmite, bare, w / 2 + 1 + (more ? w / 3 : 0), false);
+        add(S, out, stalagmite(S, r.fork(1), w, len, kDrip[i % 3], more), inks, tint, "stalagmite", kStalagmite, bare, w / 2 + 1 + (more ? w / 3 : 0), false);
     }
     make_trees_side(out, inks, tint, base, S);
 }

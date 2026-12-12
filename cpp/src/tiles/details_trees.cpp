@@ -772,7 +772,7 @@ void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, 
         const int width = px(size == 0 ? 4 : (size == 1 ? 5 : 7));
         const int fruit = i == 3 ? px(6) : 0;
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(out, tree(S, r.fork(1), rx, ry, stem, width, in_grass != 0, fruit, i % 4 == 2), inks, tint, "tree", kTree, in_grass ? grassy : bare,
+            add(S, out, tree(S, r.fork(1), rx, ry, stem, width, in_grass != 0, fruit, i % 4 == 2), inks, tint, "tree", kTree, in_grass ? grassy : bare,
                 std::min(px(24), rx * 11 / 20), false);
     }
     for (int i = 0; i < 8; ++i) {
@@ -783,7 +783,7 @@ void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, 
         const int tiers = size == 0 ? 3 : (size == 1 ? 4 : 5);
         const int stem = px(4) + r.below(px(3));
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(out, pine(S, r.fork(1), half, height, tiers, stem, in_grass != 0), inks, tint, "pine", kPine, in_grass ? grassy : bare, std::min(px(24), half * 3 / 4), false);
+            add(S, out, pine(S, r.fork(1), half, height, tiers, stem, in_grass != 0), inks, tint, "pine", kPine, in_grass ? grassy : bare, std::min(px(24), half * 3 / 4), false);
     }
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(2300 + static_cast<uint64_t>(i));
@@ -793,7 +793,7 @@ void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, 
         const int stem = px(big ? 10 : 7) + r.below(px(3));
         const int width = px(big ? 6 : 4);
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(out, bare_tree(S, r.fork(1), half, height, stem, width, in_grass != 0), inks, tint, "bare tree", kBareTree, in_grass ? grassy : (bare | dress_bit(kInSnow)),
+            add(S, out, bare_tree(S, r.fork(1), half, height, stem, width, in_grass != 0), inks, tint, "bare tree", kBareTree, in_grass ? grassy : (bare | dress_bit(kInSnow)),
                 width + px(4), false);
     }
     for (int i = 0; i < 8; ++i) {
@@ -802,7 +802,7 @@ void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, 
         const int ry = rx * 3 / 4 + r.below(2);
         const int berries = i % 4 == 1 ? S.px(3) + rx / 4 : 0;
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(out, bush(S, r.fork(1), rx, ry, in_grass != 0, berries), inks, tint, "bush", kBush, in_grass ? grassy : bare, rx * 3 / 4, false);
+            add(S, out, bush(S, r.fork(1), rx, ry, in_grass != 0, berries), inks, tint, "bush", kBush, in_grass ? grassy : bare, rx * 3 / 4, false);
     }
 }
 
@@ -817,7 +817,7 @@ void make_trees_snow(std::vector<Made>& out, const Inks& inks, const Tint& tint,
         const int height = half * (300 + r.below(60)) / 100;
         const int tiers = size == 0 ? 3 : (size == 1 ? 4 : 5);
         const int stem = px(4) + r.below(px(3));
-        add(out, pine(S, r.fork(1), half, height, tiers, stem, false, true), inks, tint, "pine", kPine, dress_bit(kInSnow), std::min(px(24), half * 3 / 4), false);
+        add(S, out, pine(S, r.fork(1), half, height, tiers, stem, false, true), inks, tint, "pine", kPine, dress_bit(kInSnow), std::min(px(24), half * 3 / 4), false);
     }
 }
 
@@ -839,7 +839,7 @@ void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint,
         const int ry = rx * (74 + r.below(14)) / 100;
         const int stem = px(size == 0 ? 11 : (size == 1 ? 15 : 20)) + r.below(px(6));
         const int width = px(size == 0 ? 4 : (size == 1 ? 5 : 7));
-        add(out, standing(tree(S, r.fork(1), rx, ry, stem, width, true, i == 3 ? px(6) : 0, i % 4 == 2)), inks, tint, "tree", kSideTree, grassy, px(6), false);
+        add(S, out, standing(tree(S, r.fork(1), rx, ry, stem, width, true, i == 3 ? px(6) : 0, i % 4 == 2)), inks, tint, "tree", kSideTree, grassy, px(6), false);
     }
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(2200 + static_cast<uint64_t>(i));
@@ -848,7 +848,7 @@ void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint,
         const int height = half * (310 + r.below(70)) / 100;
         const int tiers = size == 0 ? 3 : (size == 1 ? 4 : 5);
         const int stem = px(6) + r.below(px(4));
-        add(out, standing(pine(S, r.fork(1), half, height, tiers, stem, true)), inks, tint, "pine", kSidePine, grassy, px(6), false);
+        add(S, out, standing(pine(S, r.fork(1), half, height, tiers, stem, true)), inks, tint, "pine", kSidePine, grassy, px(6), false);
     }
     for (int i = 0; i < 5; ++i) {
         FeatureRng r = base.fork(2300 + static_cast<uint64_t>(i));
@@ -858,13 +858,13 @@ void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint,
         const int stem = px(big ? 13 : 9) + r.below(px(4));
         const int width = px(big ? 6 : 4);
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(out, standing(bare_tree(S, r.fork(1), half, height, stem, width, in_grass != 0)), inks, tint, "bare tree", kSideBareTree, in_grass ? grassy : bare, px(5), false);
+            add(S, out, standing(bare_tree(S, r.fork(1), half, height, stem, width, in_grass != 0)), inks, tint, "bare tree", kSideBareTree, in_grass ? grassy : bare, px(5), false);
     }
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(2400 + static_cast<uint64_t>(i));
         const int rx = px(7) + r.below(px(6));
         const int ry = rx * 3 / 4 + r.below(2);
-        add(out, standing(bush(S, r.fork(1), rx, ry, true, i % 3 == 1 ? 3 + rx / 4 : 0)), inks, tint, "bush", kSideBush, grassy, rx * 2 / 3, false);
+        add(S, out, standing(bush(S, r.fork(1), rx, ry, true, i % 3 == 1 ? 3 + rx / 4 : 0)), inks, tint, "bush", kSideBush, grassy, rx * 2 / 3, false);
     }
 }
 
