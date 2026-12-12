@@ -645,11 +645,11 @@ chooses. Buildings may not stand on the same tiles.
 A gable that faces the front needs depth behind it for its roof to run
 back: a house of one storey needs 5 tiles of height when it is 3 tiles
 wide, 6 when 4 or 5 wide, 7 when 6 to 8 wide, and more when wider; one of
-two storeys a tile or two more. A house without that room has its ridge along the front where the map
-leaves the shape to the seed, and one storey where the map asks for the
-gable to face the front but leaves the storeys to the seed; a house that
-asks for what does not fit is refused, and the message names the height it
-needs.
+two storeys a tile or two more. A house without that room has its ridge
+along the front where the map leaves the shape to the seed, and one storey
+where the map asks for the gable to face the front but leaves the storeys
+to the seed; a house that asks for what does not fit is refused, and the
+message names the height it needs.
 
 A rampart stands on the ring of its walls: the court inside is the map's,
 and houses may stand in it. Its north wall shows its walk and the face it
