@@ -1,0 +1,297 @@
+// Golden table for the tiles: hashes of what the tile generator makes.
+//
+// The look of the tiles is still worked on, so this table is not frozen like
+// the one of the classic sprites. It is there so that a change shows: a round
+// of look work writes golden_tiles.inc anew (`spritegen_tests golden_tiles
+// --print`) in a commit that says why, and the rows that change tell what the
+// round touched. A change that should leave the pictures alone (a refactor,
+// another compiler, another machine) must leave every row alone.
+//
+// The rows:
+//   inks/<biome>                      every ramp of every material
+//   tiles/<map>/...                   a map put together from its tiles, without the things: the five sample
+//                                     maps whole, and small maps of patches of all grounds of a stack
+//                                     (patch.<stack>) in the biomes and the weather
+//   things/<view>/<biome>             every thing of the detail layer: picture, foot, room
+//   scatter/<map>/...                 where the things are put on those maps
+//   set/...                           static sets: sheet, JSON, Tiled tileset
+//   baked/...                         baked maps: sheets, tables and the files for Tiled
+//   text/<map>/...                    the sample maps written as text
+#include <cinttypes>
+#include <initializer_list>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "check.hpp"
+#include "spritegen/rng.hpp"
+#include "spritegen/tiles.hpp"
+
+using namespace spritegen;
+using namespace spritegen::tiles;
+
+namespace {
+
+struct GoldenEntry {
+    const char* id;
+    uint64_t hash;
+};
+
+const GoldenEntry kGolden[] = {
+#include "golden_tiles.inc"
+    {nullptr, 0}};
+
+const uint64_t kStart = 1469598103934665603ULL;
+
+uint64_t add(uint64_t h, const Image& img) {
+    const int32_t wh[2] = {img.width, img.height};
+    h = sgtest::fnv64(wh, sizeof wh, h);
+    return img.rgba.empty() ? h : sgtest::fnv64(img.rgba.data(), img.rgba.size(), h);
+}
+
+uint64_t add(uint64_t h, const std::string& text) { return sgtest::fnv64(text, h); }
+
+uint64_t add(uint64_t h, long long value) {
+    const int64_t v = value;
+    return sgtest::fnv64(&v, sizeof v, h);
+}
+
+using Rows = std::vector<std::pair<std::string, uint64_t>>;
+
+// The layers of a map as the tiler makes them (put together from its tiles;
+// that this is the map drawn whole is what the seam tests check), and where
+// the things go on its main layer.
+void spec_rows(Rows& out, const std::string& name, const MapSpec& spec, std::initializer_list<int> frames) {
+    const Staging g = staging_of(spec);
+    const Tint tint{find_biome(spec.biome), spec.seed};
+    const std::string tail = "/" + spec.biome + "/w" + std::to_string(spec.weather) + "/s" + std::to_string(spec.seed);
+    for (std::size_t l = 0; l < spec.layers.size(); ++l) {
+        const std::vector<Ground> stack = weathered(stack_of(spec.layers[l].stack), spec.weather);
+        const TileMap m = tile_map(spec, l);
+        Tiler tiler(stack, g, tint, spec.seed);
+        const std::string layer = spec.layers.size() > 1 ? name + "." + spec.layers[l].stack : name;
+        for (const int f : frames) out.push_back({"tiles/" + layer + tail + "/f" + std::to_string(f), add(kStart, tiler.assemble(m, f))});
+        if (static_cast<int>(l) != main_layer(spec)) continue;
+        const DetailSet set(spec.view, tint, spec.seed);
+        uint64_t h = kStart;
+        for (const Placed& p : set.scatter(tiler.grounds(m), stack, spec.seed)) h = add(add(add(h, p.detail), p.x), p.y);
+        out.push_back({"scatter/" + name + tail, h});
+    }
+}
+
+// A sample map, whole.
+void sample_rows(Rows& out, const char* scene, uint64_t seed, std::initializer_list<int> frames) {
+    MapSpec spec;
+    if (sample_map(scene, seed, spec)) spec_rows(out, scene, spec, frames);
+}
+
+// A small map of patches of all grounds of a stack: what a biome or the
+// weather does to every ground shows on it for a tenth of the work.
+void patch_rows(Rows& out, const char* stack_name, const char* biome, int weather, uint64_t seed) {
+    const std::vector<Ground> stack = stack_of(stack_name);
+    MapSpec spec;
+    spec.view = stack[0].air ? View::side : View::top;
+    spec.biome = biome;
+    spec.weather = weather;
+    spec.seed = seed;
+    spec.W = 6;
+    spec.H = 4;
+    FeatureRng r(seed, salt(stack_name));
+    struct Site {
+        int x, y, ground;
+    };
+    std::vector<Site> sites;
+    for (int k = 0; k < 2 * static_cast<int>(stack.size()); ++k) sites.push_back({r.below(spec.W + 1), r.below(spec.H + 1), k % static_cast<int>(stack.size())});
+    MapLayer layer;
+    layer.stack = stack_name;
+    for (int j = 0; j <= spec.H; ++j)
+        for (int i = 0; i <= spec.W; ++i) {
+            int best = 1 << 30, ground = 0;
+            for (const Site& site : sites) {
+                const int d = (i - site.x) * (i - site.x) + (j - site.y) * (j - site.y);
+                if (d < best) best = d, ground = site.ground;
+            }
+            layer.ground.push_back(static_cast<uint8_t>(ground));
+        }
+    spec.layers.push_back(layer);
+    spec_rows(out, std::string("patch.") + stack_name, spec, {0});
+}
+
+uint64_t baked_hash(const Baked& b) {
+    uint64_t h = add(kStart, baked_json(b, "map"));
+    h = add(h, baked_tmx(b, "map"));
+    for (std::size_t l = 0; l < b.layers.size(); ++l) h = add(add(h, baked_tsx(b, l, "map")), b.layers[l].sheet);
+    return add(h, b.things);
+}
+
+Rows compute_rows() {
+    Rows out;
+    // ---- the inks of every biome
+    for (std::size_t b = 0; b < biomes().size(); ++b) {
+        uint64_t h = kStart;
+        for (const Material& m : materials())
+            for (const Ramp& ramp : m.inks(Tint{static_cast<int>(b), 1}).ramps)
+                for (const uint32_t tone : ramp) h = add(h, static_cast<long long>(tone));
+        out.push_back({std::string("inks/") + biomes()[b].name, h});
+    }
+    // ---- the sample maps, whole: grounds, and where the things go
+    sample_rows(out, "coast", 1, {0, 3});
+    sample_rows(out, "raised", 1, {0, 3});
+    sample_rows(out, "village", 1, {0});
+    sample_rows(out, "badlands", 1, {0, 3});
+    sample_rows(out, "side", 1, {0});
+    // ---- patches of every stack in other biomes and other weather. (The inks
+    // of all biomes have rows of their own, and what is drawn in ink is the
+    // same in every biome: these rows pin what remains, the smoothing, which
+    // goes by the contrast of the colours, and the habits of the things.)
+    for (const char* biome : {"pine coast", "frost", "twilight", "lagoon"}) patch_rows(out, "top", biome, 0, 2);
+    patch_rows(out, "raised", "autumn", 1, 3);
+    patch_rows(out, "village", "temperate", 0, 4);
+    patch_rows(out, "village", "temperate", 2, 4);
+    patch_rows(out, "village", "autumn", 1, 4);
+    patch_rows(out, "badlands", "ashlands", 1, 5);
+    patch_rows(out, "badlands", "savanna", 1, 5);
+    patch_rows(out, "side", "temperate", 0, 6);
+    patch_rows(out, "side", "temperate", 2, 6);
+    patch_rows(out, "side", "twilight", 1, 6);
+    patch_rows(out, "side", "swamp", 1, 6);
+    patch_rows(out, "wall", "twilight", 2, 7);
+    patch_rows(out, "platform", "twilight", 2, 7);
+    // ---- the things of every biome
+    for (const View view : {View::top, View::side})
+        for (std::size_t b = 0; b < biomes().size(); ++b) {
+            const DetailSet set(view, Tint{static_cast<int>(b), 1}, 1);
+            uint64_t h = kStart;
+            for (const Detail& d : set.details()) {
+                h = add(add(h, d.kind), d.image);
+                h = add(add(add(h, d.foot_x), d.foot_y), d.flat);
+                h = add(add(add(h, d.suits), static_cast<long long>(d.hold)), d.radius);
+            }
+            out.push_back({std::string("things/") + (view == View::top ? "top/" : "side/") + biomes()[b].name, h});
+        }
+    // ---- static sets
+    {
+        Staging classic;
+        classic.codes = 1;
+        SetInfo info;
+        info.image = "set.png";
+        info.biome = "temperate";
+        for (const char* name : {"top", "side"}) {
+            const std::vector<Ground> stack = stack_of(name);
+            Tiler tiler(stack, classic, Tint{0, 1}, 1);
+            const StaticSet set(tiler, stack);
+            const Image sheet = set.sheet();
+            info.stack = name;
+            out.push_back({std::string("set/") + name + "/classic/sheet", add(kStart, sheet)});
+            out.push_back({std::string("set/") + name + "/classic/json", add(kStart, set_json(set, info))});
+            out.push_back({std::string("set/") + name + "/classic/tsx", add(kStart, set_tsx(set, sheet, info))});
+        }
+        Staging rich;
+        rich.codes = 2;
+        const std::vector<Ground> stack = weathered(stack_of("village"), 2);
+        Tiler tiler(stack, rich, Tint{find_biome("autumn"), 5}, 5);
+        SetOptions so;
+        so.pairs = {{1, 2}, {2, 3}, {3, 4}};  // dirt/grass, grass/cobbles, cobbles/planks
+        so.variants = 2;
+        so.span = 4;
+        const StaticSet set(tiler, stack, so);
+        info.stack = "village";
+        info.biome = "autumn";
+        info.seed = 5;
+        info.weather = 2;
+        out.push_back({"set/village/rich2/sheet", add(kStart, set.sheet())});
+        out.push_back({"set/village/rich2/json", add(kStart, set_json(set, info))});
+    }
+    // ---- baked maps
+    {
+        const char* const kMesa =
+            "view top\n"
+            "biome ashlands\n"
+            "seed 4\n"
+            "codes 3\n"
+            "weather 2\n"
+            "details 2\n"
+            "layer badlands\n"
+            "111111111\n"
+            "112222111\n"
+            "122002211\n"
+            "122002441\n"
+            "112224441\n"
+            "111333441\n"
+            "111331111\n";
+        const char* const kCave =
+            "view side\n"
+            "biome twilight\n"
+            "seed 9\n"
+            "weather 1\n"
+            "details 2\n"
+            "layer wall\n"
+            ".........\n"
+            "..1111...\n"
+            "..1111...\n"
+            ".........\n"
+            ".........\n"
+            "layer side\n"
+            ".........\n"
+            "......44.\n"
+            "11....44.\n"
+            "1133..111\n"
+            "223311122\n"
+            "layer platform\n"
+            ".........\n"
+            "...11....\n"
+            ".........\n"
+            ".........\n"
+            ".........\n";
+        const char* const kPond =
+            "view top\n"
+            "seed 3\n"
+            "weather 1\n"
+            "layer top\n"
+            "4444444\n"
+            "4422244\n"
+            "4211024\n"
+            "4221224\n"
+            "4433355\n"
+            "4436655\n";
+        const std::pair<const char*, const char*> maps[] = {{"mesa", kMesa}, {"cave", kCave}, {"pond", kPond}};
+        for (const auto& [name, text] : maps) {
+            MapSpec spec;
+            std::string error;
+            const bool ok = read_map(text, spec, error);
+            CHECK(ok, "the map %s does not read: %s", name, error.c_str());
+            if (ok) out.push_back({std::string("baked/") + name, baked_hash(bake(spec))});
+        }
+    }
+    // ---- the sample maps as text
+    for (const std::string& name : sample_names())
+        for (const uint64_t seed : {1ULL, 7ULL}) {
+            MapSpec spec;
+            sample_map(name, seed, spec);
+            out.push_back({"text/" + name + "/s" + std::to_string(seed), add(kStart, write_map(spec))});
+        }
+    return out;
+}
+
+}  // namespace
+
+TEST_SUITE(golden_tiles) {
+    const Rows rows = compute_rows();
+    if (sgtest::print_mode()) {
+        for (const auto& [id, h] : rows) std::printf("    {\"%s\", 0x%016" PRIx64 "ULL},\n", id.c_str(), h);
+        return;
+    }
+    std::map<std::string, uint64_t> table;
+    for (const GoldenEntry* e = kGolden; e->id; ++e) table[e->id] = e->hash;
+    CHECK(table.size() == rows.size(), "golden_tiles.inc has %zu rows, %zu were computed", table.size(), rows.size());
+    std::map<std::string, int> seen;
+    for (const auto& [id, h] : rows) {
+        CHECK(++seen[id] == 1, "row %s is computed twice", id.c_str());
+        const auto it = table.find(id);
+        if (it == table.end()) {
+            CHECK(false, "row %s is not in golden_tiles.inc", id.c_str());
+            continue;
+        }
+        CHECK(it->second == h, "the tiles changed: %s", id.c_str());
+    }
+}
