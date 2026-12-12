@@ -114,16 +114,17 @@ inline int floor_div(int a, int b) { return (a >= 0 ? a : a - b + 1) / b; }
 // Layout::box_id), which the corner in its middle decides.
 struct CornerCell {
     int cx, cy;  // which cell
-    int lx, ly;  // where in it: 0 to 31
+    int lx, ly;  // where in it: 0 to T - 1, for tiles of T pixels
 };
 inline CornerCell corner_cell(const Layout& L, int x, int y) {
-    const int wx = x + L.ox() + 16, wy = y + L.oy() + 16;
-    const int cx = floor_div(wx, 32), cy = floor_div(wy, 32);
-    return {cx, cy, wx - cx * 32, wy - cy * 32};
+    const int T = L.tile();
+    const int wx = x + L.ox() + T / 2, wy = y + L.oy() + T / 2;
+    const int cx = floor_div(wx, T), cy = floor_div(wy, T);
+    return {cx, cy, wx - cx * T, wy - cy * T};
 }
 inline uint64_t corner_cell_id(Layout& L, uint64_t key, int x, int y) {
     const CornerCell c = corner_cell(L, x, y);
-    return L.box_id(key, x - c.lx, y - c.ly, 32, 32);
+    return L.box_id(key, x - c.lx, y - c.ly, L.tile(), L.tile());
 }
 
 // --------------------------------------------------------------- weather --

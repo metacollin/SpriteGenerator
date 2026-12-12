@@ -39,9 +39,10 @@ struct Panel {
     uint64_t id;
 };
 
-// The panel of a cell that (lx, ly) lies on.
-Panel panel_at(uint64_t cell, int lx, int ly) {
-    int x0 = 0, y0 = 0, x1 = 32, y1 = 32;
+// The panel of a cell (of T x T pixels) that (lx, ly) lies on: cut down to a
+// quarter of the cell at most.
+Panel panel_at(uint64_t cell, int lx, int ly, int T = 32) {
+    int x0 = 0, y0 = 0, x1 = T, y1 = T;
     uint64_t bits = cell;
     for (int depth = 0; depth < 3; ++depth) {
         const int w = x1 - x0, h = y1 - y0;
@@ -51,7 +52,7 @@ Panel panel_at(uint64_t cell, int lx, int ly) {
         const bool across = w > h || (w == h && (bits & 1));
         bits >>= 1;
         const int len = across ? w : h;
-        if (len < 16) break;
+        if (len < T / 2) break;
         const int cut = choice <= 2 ? len / 2 : (choice == 3 ? len / 4 : len * 3 / 4);
         if (across) (lx < x0 + cut ? x1 : x0) = x0 + cut;
         else (ly < y0 + cut ? y1 : y0) = y0 + cut;
@@ -100,23 +101,27 @@ Canvas draw_hull(Layout& L, const Where& where) {
     }
     const Grid fleck = L.noise(4);
     Canvas c(w, h, ink_of(kHull, kMidTone, kPanel), L.wrap());
+    const Scale S = L.scale();
+    const int T = S.T;
     if (where.front) {
-        // A wall of upright panels, eight pixels wide, in the shade: a lit
-        // trim along the top of a face nine pixels high, a dark kick plate
+        // A wall of upright panels, eight pixels wide (a quarter of a tile),
+        // in the shade: a lit trim along the top of a face nine pixels high
+        // (as high as raised ground stands at the size), a dark kick plate
         // along its foot, a strip of light in one panel in five.
+        const int top = T / 2 - S.pick(2, 3, 5), kick = T / 2 + T / 8 - S.pick(1, 2, 2), pw = T / 4;
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x) {
                 const CornerCell p = corner_cell(L, x, y);
-                const int fy = ((y + L.oy()) % 32 + 32) % 32;
-                const int col = p.lx / 8, u = p.lx % 8;
+                const int fy = ((y + L.oy()) % T + T) % T;
+                const int col = p.lx / pw, u = p.lx % pw;
                 const uint64_t id = mix64(corner_cell_id(L, 3, x, y) + static_cast<uint64_t>(col));
                 int ramp = kDarker, tone = 4, kind = kPanel;
-                if (fy == 11) ramp = kHull, tone = 7;            // the trim
-                else if (fy == 12) ramp = kHull, tone = 5;
-                else if (fy >= 18) tone = fy == 18 ? 2 : 3;      // the kick plate
-                else if (u == 7) tone = 2, kind = kSeam;          // the seam between two panels
+                if (fy == top) ramp = kHull, tone = 7;                      // the trim
+                else if (fy == top + 1 && !S.small()) ramp = kHull, tone = 5;
+                else if (fy >= kick) tone = fy == kick ? 2 : 3;             // the kick plate
+                else if (u == pw - 1) tone = 2, kind = kSeam;               // the seam between two panels
                 else if (u == 0) tone = 5;
-                else if (id % 5 == 0 && u == 3 && fy >= 14 && fy <= 16) ramp = kLight, tone = 7;
+                else if (id % 5 == 0 && u == pw / 2 - 1 && fy >= top + S.pick(1, 2, 3) && fy < kick - 1) ramp = kLight, tone = 7;
                 c.set(x, y, ink_of(ramp, tone, kind));
             }
         return c;
@@ -124,7 +129,7 @@ Canvas draw_hull(Layout& L, const Where& where) {
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const CornerCell p = corner_cell(L, x, y);
-            const Panel q = panel_at(corner_cell_id(L, 3, x, y), p.lx, p.ly);
+            const Panel q = panel_at(corner_cell_id(L, 3, x, y), p.lx, p.ly, T);
             const int u = p.lx - q.x0, v = p.ly - q.y0, pw = q.x1 - q.x0, ph = q.y1 - q.y0;
             // the feature of the panel: plating has four kinds, a panel in six; the housing six, every other panel
             const int feature = housing ? static_cast<int>((q.id >> 8) % 12) : (((q.id >> 8) % 6 == 0) ? static_cast<int>((q.id >> 16) % 4) : 9);
@@ -254,25 +259,28 @@ Canvas draw_deck(Layout& L, const Where& where) {
         for (std::size_t i = 0; i < grime.v.size(); ++i) grime.v[i] = grime.v[i] && patches.v[i];
     }
     Canvas c(w, h, ink_of(kDeck, kMidTone, kPlate), L.wrap());
+    // (Plates of half a tile at every size; their bolts, vents and grilles in proportion.)
+    const Scale S = L.scale();
+    const int T = S.T, P = T / 2, a = S.pick(1, 2, 2), b = P - 1 - a;
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const CornerCell p = corner_cell(L, x, y);
-            const int px = p.lx % 16, py = p.ly % 16;  // in the plate
+            const int px = p.lx % P, py = p.ly % P;  // in the plate
             const uint64_t id = corner_cell_id(L, 5, x, y);
-            const uint64_t plate = mix64(id + static_cast<uint64_t>((p.lx / 16) + 2 * (p.ly / 16)));
+            const uint64_t plate = mix64(id + static_cast<uint64_t>((p.lx / P) + 2 * (p.ly / P)));
             // one plate in five a shade darker, one in seven a shade lighter
             int tone = kMidTone + ((plate >> 8) % 5 == 0 ? -1 : ((plate >> 8) % 7 == 0 ? 1 : 0)), kind = kPlate, ramp = kDeck;
-            if (px == 15 || py == 15) {
+            if (px == P - 1 || py == P - 1) {
                 tone = 3, kind = kSeam;
             } else if (px == 0 || py == 0) {
                 tone = 6;
             } else {
                 const int feature = static_cast<int>(plate % 8);
-                const bool bolt = (px == 2 || px == 13) && (py == 2 || py == 13);
-                const bool under = (px == 3 || px == 14) && (py == 3 || py == 14);
-                if (feature == 1 && px >= 3 && px <= 12 && py >= 3 && py <= 12) {
-                    tone = (py - 3) % 3 == 0 ? 2 : ((py - 3) % 3 == 1 ? 6 : 5);  // a vent
-                } else if (feature == 2 && px >= 2 && px <= 13 && py >= 2 && py <= 13 && px % 2 == 1 && py % 2 == 1) {
+                const bool bolt = (px == a || px == b) && (py == a || py == b);
+                const bool under = (px == a + 1 || px == b + 1) && (py == a + 1 || py == b + 1);
+                if (feature == 1 && px >= a + 1 && px <= b - 1 && py >= a + 1 && py <= b - 1) {
+                    tone = (py - a - 1) % 3 == 0 ? 2 : ((py - a - 1) % 3 == 1 ? 6 : 5);  // a vent
+                } else if (feature == 2 && px >= a && px <= b && py >= a && py <= b && px % 2 == 1 && py % 2 == 1) {
                     tone = 3;  // a grille
                 } else if (feature >= 3 && bolt) {
                     tone = 7;  // bolts at its corners
@@ -284,19 +292,21 @@ Canvas draw_deck(Layout& L, const Where& where) {
             c.set(x, y, ink_of(ramp, tone, kind));
         }
     // The loops of lights: on a plate (side 10), or round a whole cell (side
-    // 26). (A loop may begin outside the layout and reach into it.)
-    const int from = L.wrap() ? 0 : -32;
+    // 26); on smaller tiles as far in from their edges. A loop of any of
+    // these sides carries a whole number of electrons, eight cells apart.
+    // (A loop may begin outside the layout and reach into it.)
+    const int from = L.wrap() ? 0 : -T;
     for (int y = from; y < h - from; ++y)
         for (int x = from; x < w - from; ++x) {
             const CornerCell p = corner_cell(L, x, y);
-            if (p.lx % 16 != 0 || p.ly % 16 != 0) continue;
+            if (p.lx % P != 0 || p.ly % P != 0) continue;
             const uint64_t id = corner_cell_id(L, 5, x, y);
             if (p.lx == 0 && p.ly == 0 && (id >> 20) % 5 == 0) {
-                lights(c, x + 3, y + 3, 26, frame);
+                lights(c, x + 3, y + 3, T - 6, frame);
                 continue;
             }
-            const uint64_t plate = mix64(id + static_cast<uint64_t>((p.lx / 16) + 2 * (p.ly / 16)));
-            if (plate % 10 == 0 && (id >> 20) % 5 != 0) lights(c, x + 3, y + 3, 10, frame);
+            const uint64_t plate = mix64(id + static_cast<uint64_t>((p.lx / P) + 2 * (p.ly / P)));
+            if (plate % 10 == 0 && (id >> 20) % 5 != 0) lights(c, x + S.pick(2, 3, 3), y + S.pick(2, 3, 3), S.pick(4, 6, 10), frame);
         }
     return c;
 }
