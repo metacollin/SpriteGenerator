@@ -58,21 +58,30 @@ const Design kDesigns[] = {
 };
 constexpr int kDesignCount = static_cast<int>(sizeof kDesigns / sizeof kDesigns[0]);
 
-// The figures of a design: kField x kField cells of 0 to 3 grains.
-const Grid& figure(int design, int which) {
-    static const std::vector<std::vector<Grid>> all = [] {
+// The same for smaller tiles. 16: stones of a pixel, the panels and figures
+// of 32. 24: stones of two pixels, panels of 12 and figures of 8, their
+// sandpiles in proportion.
+struct Dims {
+    int pitch, cell, field;
+};
+Dims dims_of(const Scale& S) { return S.pick(Dims{1, kCell, kField}, Dims{kPitch, 12, 8}, Dims{kPitch, kCell, kField}); }
+
+// The figures of a design: field x field cells of 0 to 3 grains (a field of 12 or 8).
+const Grid& figure(int design, int which, int field) {
+    const auto make = [](int n) {
         std::vector<std::vector<Grid>> out;
         for (const Design& d : kDesigns) {
             std::vector<Grid> figures;
-            for (const int size : d.size) {
+            for (const int at12 : d.size) {
                 if (!d.identity) {
-                    figures.push_back(sandpile_drop(kField, kField, size));
+                    figures.push_back(sandpile_drop(n, n, n == kField ? at12 : (at12 * n * n + kField * kField / 2) / (kField * kField)));
                     continue;
                 }
                 // a smaller table lies in the middle of the field
+                const int size = n == kField ? at12 : std::max(4, (at12 * n + kField / 2) / kField);
                 const Grid id = sandpile_identity(size, size);
-                const int off = (kField - size) / 2;
-                Grid g(kField, kField);
+                const int off = (n - size) / 2;
+                Grid g(n, n);
                 for (int y = 0; y < size; ++y)
                     for (int x = 0; x < size; ++x) g.at(off + x, off + y) = id.get(x, y);
                 figures.push_back(std::move(g));
@@ -80,8 +89,9 @@ const Grid& figure(int design, int which) {
             out.push_back(std::move(figures));
         }
         return out;
-    }();
-    return all[static_cast<std::size_t>(design)][static_cast<std::size_t>(which)];
+    };
+    static const std::vector<std::vector<Grid>> of12 = make(kField), of8 = make(8);
+    return (field == kField ? of12 : of8)[static_cast<std::size_t>(design)][static_cast<std::size_t>(which)];
 }
 
 const char* stone_name(uint8_t ramp) {
@@ -131,6 +141,8 @@ Canvas draw_mosaic(Layout& L, const Where& where) {
     const Cover covered{where.cover, wrap};
     const int which = static_cast<int>(where.design % static_cast<uint64_t>(kDesignCount));
     const Design& d = kDesigns[which];
+    const Dims D = dims_of(L.scale());
+    const int kPitch = D.pitch, kCell = D.cell, kField = D.field;  // (the lattice of this size of tile)
     const Grid chance = L.noise(1);
     // Weather. Where the damp stays the floor loses its stones, in patches:
     // on a sixteenth of a worn floor and an eighth of an old one. Around a
@@ -186,11 +198,11 @@ Canvas draw_mosaic(Layout& L, const Where& where) {
                     const uint64_t id = L.box_id(2, bx, by, kField * kPitch, kField * kPitch);
                     it = shown.emplace(std::make_pair(px, py), static_cast<int>((id >> 8) % kFigures)).first;
                 }
-                ramp = d.ramp[figure(which, it->second).get(cx - rim, cy - rim) & 3];
+                ramp = d.ramp[figure(which, it->second, kField).get(cx - rim, cy - rim) & 3];
             }
             const int r = at(chance, sx, sy);
             int tone = kMidTone + (r < 36 ? -1 : (r >= 220 ? 1 : 0));
-            if (lx == kPitch - 1 && ly == kPitch - 1) tone -= 1;
+            if (kPitch > 1 && lx == kPitch - 1 && ly == kPitch - 1) tone -= 1;
             if (weather > 0 && at(W.stain, x, y) != 0) tone -= 1;
             c.set(x, y, Ink{ramp, static_cast<uint8_t>(std::clamp(tone, 0, kTones - 1)), kStone});
         }
@@ -260,9 +272,11 @@ constexpr int kDesignCount = static_cast<int>(sizeof kDesigns / sizeof kDesigns[
 const char* const kStarts[] = {"one cell", "a plus", "a ring", "a saltire"};
 const char* const kGlazes[] = {"mortar", "cream", "cobalt", "clay", "green", "ochre", "moss"};
 
-// The figure of a design, a pixel to a cell of the grid: kSide x kSide.
-Grid grow(const Design& d) {
-    const int cells = d.px == 1 ? kSide : (kSide - 1) / 2;  // 15, or 7 with a margin of a pixel
+// The figure of a design, a pixel to a cell of the grid: kSide x kSide (on
+// smaller tiles, side x side: 11 or 7; at 7 a cell is always a pixel).
+Grid grow(const Design& d, int kSide) {
+    const int px = kSide < 11 ? 1 : d.px;
+    const int cells = px == 1 ? kSide : (kSide - 1) / 2;  // 15, or 7 with a margin of a pixel
     const int mid = cells / 2;
     static const int8_t kCells[4][5][2] = {
         {{0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}},
@@ -275,7 +289,7 @@ Grid grow(const Design& d) {
     table = life_like(table, life_rule(d.rule), d.steps, false);
     // two pixels to a cell, one to the middle cell: 2 2 2 1 2 2 2, with a pixel clear at either end
     const auto cell_of = [&](int p) {
-        if (d.px == 1) return p;
+        if (px == 1) return p;
         if (p < 1 || p > kSide - 2) return -1;
         const int q = p - 1;
         return q < 2 * mid ? q / 2 : (q == 2 * mid ? mid : (q + 1) / 2);
@@ -289,13 +303,14 @@ Grid grow(const Design& d) {
     return out;
 }
 
-const Grid& figure(int design) {
-    static const std::vector<Grid> all = [] {
+const Grid& figure(int design, int side) {
+    const auto make = [](int n) {
         std::vector<Grid> out;
-        for (const Design& d : kDesigns) out.push_back(grow(d));
+        for (const Design& d : kDesigns) out.push_back(grow(d, n));
         return out;
-    }();
-    return all[static_cast<std::size_t>(design)];
+    };
+    static const std::vector<Grid> of15 = make(kSide), of11 = make(11), of7 = make(7);
+    return (side == kSide ? of15 : (side == 11 ? of11 : of7))[static_cast<std::size_t>(design)];
 }
 
 // A crack from the left edge of a tile to the right: how far it lies below its row in each column.
@@ -347,7 +362,9 @@ Canvas draw_glazed(Layout& L, const Where& where) {
     const Cover covered{where.cover, wrap};
     const int which = static_cast<int>(where.design % static_cast<uint64_t>(kDesignCount));
     const Design& d = kDesigns[which];
-    const Grid& fig = figure(which);
+    const Scale S = L.scale();
+    const int kSlab = S.T / 2, kSide = kSlab - 1;  // (two to a tile of any size)
+    const Grid& fig = figure(which, kSide);
     const Grid fleck = L.noise(1);
     // Weather. Tiles crack from side to side and lose their corners; one
     // that broke was replaced by a plain one. Where the damp stays, the
@@ -398,12 +415,12 @@ Canvas draw_glazed(Layout& L, const Where& where) {
             // one tile in eight is a tone lighter, one in eight a tone darker
             int tone = kMidTone + ((id >> 8) % 8 == 0 ? -1 : ((id >> 8) % 8 == 7 ? 1 : 0));
             const bool cracked = weather > 0 && static_cast<int>((age >> 8) % 100) < (weather == 1 ? 8 : 20) &&
-                                 ly == 4 + static_cast<int>((age >> 16) % 6) + kCrack[(age >> 24) % 3][lx];
+                                 ly == S.px(4) + static_cast<int>((age >> 16) % static_cast<uint64_t>(S.px(6))) + kCrack[(age >> 24) % 3][lx * 15 / kSide] * kSide / 15;
             // the face: lit along the top and left, shaded along the bottom and right; a glazed one may catch the light
             if (cracked) tone -= 2;
             else if (top || (left && !bottom)) tone += 1;
             else if (bottom || right) tone -= 1;
-            else if (ramp != kClay && (id >> 44) % 3 == 0 && lx + ly == 5 && lx >= 1 && lx <= 4) tone += 2;
+            else if (ramp != kClay && (id >> 44) % 3 == 0 && lx + ly == S.px(5) && lx >= 1 && lx <= S.px(4)) tone += 2;
             else {
                 // fired clay is mottled; a glaze has a pinhole here and there
                 const int f = at(fleck, x, y);
@@ -559,7 +576,10 @@ Canvas draw_shingles(Layout& L, const Where& where) {
     const int which = static_cast<int>(where.design % static_cast<uint64_t>(kDesignCount));
     const Design& d = kDesigns[which];
     const Grid& fig = figure(which);
-    const int H = d.h;
+    // (smaller tiles: four shingles to a tile, as many courses, the eaves where their wall takes the roof)
+    const Scale S = L.scale();
+    const int kW = S.T / 4, kEaves = S.pick(2, 3, shingles::kEaves);
+    const int H = d.h * S.T / 32;
     const bool pantile = d.shape == kPantile;
     // Weather. A shingle is gone here and there; where the damp stays the
     // roof is stained, and moss grows out from under the courses.
@@ -618,11 +638,13 @@ Canvas draw_shingles(Layout& L, const Where& where) {
             bool gap = false;
             if (pantile) {
                 // a half-round: lit on its left flank, in shade on its right; the valley between two
-                static const int8_t kRound[kW] = {0, 1, 1, 0, 0, -1, -1, -2};
+                static const int8_t kRound[8] = {0, 1, 1, 0, 0, -1, -1, -2};
+                static const int8_t kRound24[6] = {0, 1, 0, 0, -1, -2};
+                static const int8_t kRound16[4] = {0, 1, -1, -2};
                 gap = a.lx == 0;
-                tone += kRound[a.lx];
-                if (a.ly == 0) tone -= 1;                            // under the end of the tile above
-                else if (a.ly == H - 1 && a.lx <= 4) tone += 1;      // its own thick end
+                tone += S.pick(kRound16, kRound24, kRound)[a.lx];
+                if (a.ly == 0) tone -= 1;                             // under the end of the tile above
+                else if (a.ly == H - 1 && a.lx <= kW / 2) tone += 1;  // its own thick end
             } else {
                 gap = a.lx == kW - 1 || (d.shape == kRound && a.ly == H - 1 && (a.lx == 0 || a.lx == kW - 2));
                 if (a.ly == 0) tone -= 2;                            // in the shadow of the course above
@@ -649,15 +671,16 @@ Canvas draw_shingles(Layout& L, const Where& where) {
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x) {
                 if (!covered(x, y)) continue;
-                const int wx = x + L.ox();
-                const bool joint = ((wx % 8) + 8) % 8 == 3;
+                const int wx = x + L.ox(), q = S.T / 4;
+                const bool joint = ((wx % q) + q) % q == S.px(3);
+                const bool wide = !S.small();  // (small tiles: boards and a ridge a pixel narrower)
                 if (!covered(x - 1, y)) c.set(x, y, Ink{dark, 4, kGap});
                 else if (!covered(x + 1, y)) c.set(x, y, Ink{dark, 2, kGap});
-                else if (!covered(x - 2, y)) c.set(x, y, Ink{dark, 6, kGap});
-                else if (!covered(x + 2, y)) c.set(x, y, Ink{dark, 4, kGap});
+                else if (wide && !covered(x - 2, y)) c.set(x, y, Ink{dark, 6, kGap});
+                else if (wide && !covered(x + 2, y)) c.set(x, y, Ink{dark, 4, kGap});
                 else if (!covered(x, y - 1)) c.set(x, y, joint ? Ink{dark, 4, kGap} : Ink{cap, 7, kShingle});
-                else if (!covered(x, y - 2)) c.set(x, y, joint ? Ink{dark, 3, kGap} : Ink{cap, 6, kShingle});
-                else if (!covered(x, y - 3)) c.set(x, y, Ink{main, 3, kShingle});
+                else if (wide && !covered(x, y - 2)) c.set(x, y, joint ? Ink{dark, 3, kGap} : Ink{cap, 6, kShingle});
+                else if (!covered(x, y - (wide ? 3 : 2))) c.set(x, y, Ink{main, 3, kShingle});
             }
     }
     // The moss, on top of what it grows on.
@@ -698,8 +721,23 @@ const int kLen = 16;     // a block of the front with its joint
 const int kCourse = 4;   // rows to a course of the front
 const int kTop = 11;     // the first row of a face nine pixels high, in every tile: the tops of its merlons
 const int kWall = kTop + 2;  // the sills of the gaps between them; the battlements are the first course, five rows
-// Where along a side a pixel is: 0 to 7 on a merlon, 8 to 15 in a gap.
-inline int along(int at) { return (((at + 4) % 16) + 16) % 16; }
+// Where along a side a pixel is: 0 to 7 on a merlon, 8 to 15 in a gap (for
+// 32-pixel tiles; for others a merlon and a gap are each a quarter of a tile).
+inline int along(int at, int q = 16) { return (((at + q / 4) % q) + q) % q; }
+
+// The rows and lengths of other sizes of tile. A face is as high as raised
+// ground of that size stands (see terrain.hpp): its battlements are smaller.
+struct Dims {
+    int flag, len, course;  // a flag, a block of the front, a course
+    int top, wall, end;     // the first row of the face, the sills of the gaps, the first row below the battlements
+    int q;                  // a merlon and a gap
+    int crown, back, side;  // seen from above: rows of a merlon's top and of its back, columns of one down a side
+};
+Dims dims_of(const Scale& S) {
+    const int cover = S.pick(2, 3, 5), top = S.T / 2 - cover;
+    const int wall = top + S.pick(1, 2, 2);
+    return {S.T / 2, S.T / 2, S.pick(2, 3, kCourse), top, wall, wall + S.pick(1, 2, 3), S.T / 2, S.pick(1, 2, 2), S.pick(1, 1, 2), S.pick(2, 2, 3)};
+}
 
 // a crack down a flag: how far it lies to the right of its column in each row
 const int8_t kCrack[3][kFlag - 1] = {
@@ -742,6 +780,9 @@ Canvas draw_ashlar(Layout& L, const Where& where) {
     const Cover covered{where.cover, wrap};
     const bool rampart = (where.design & 1) != 0;
     const Grid fleck = L.noise(1);
+    const Scale S = L.scale();
+    const Dims D = dims_of(S);
+    const int kFlag = D.flag, kLen = D.len, kCourse = D.course, kTop = D.top, kWall = D.wall, q = D.q;  // (of this size of tile)
     std::map<std::pair<int, int>, uint64_t> ids;
     // a block's stone, and its tone: one in eight is a tone lighter, one in eight a tone darker
     const auto stone = [](uint64_t id) { return static_cast<uint8_t>(id % 100 < 70 ? kStone : (id % 100 < 92 ? kPale : kWarm)); };
@@ -752,23 +793,23 @@ Canvas draw_ashlar(Layout& L, const Where& where) {
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x) {
                 const int wx = x + L.ox(), wy = y + L.oy();
-                const int fy = ((wy % 32) + 32) % 32;
-                if (rampart && fy >= kTop && fy < kWall + 3) {
+                const int fy = ((wy % S.T) + S.T) % S.T;
+                if (rampart && fy >= kTop && fy < D.end) {
                     // The battlements. A merlon: the edge of its top, in the
                     // light, and its front, lit on the left and dark on the
                     // right. A gap: the walk shows through it; then the
                     // edge of the sill, and the front under it, in the
                     // shadow of the merlon to its left.
-                    const int m = along(wx);
-                    if (m < 8) {
+                    const int m = along(wx, q);
+                    if (m < q / 2) {
                         if (fy == kTop) c.set(x, y, Ink{kPale, 7, kBlock});
-                        else c.set(x, y, Ink{kShade, static_cast<uint8_t>(m == 0 ? 6 : (m == 7 ? 3 : 5)), kBlock});
+                        else c.set(x, y, Ink{kShade, static_cast<uint8_t>(m == 0 ? 6 : (m == q / 2 - 1 ? 3 : 5)), kBlock});
                     } else if (fy < kWall) {
                         c.set(x, y, Ink{kNone, kMidTone, kGap});
                     } else if (fy == kWall) {
-                        c.set(x, y, Ink{kStone, static_cast<uint8_t>(m == 8 ? 4 : 6), kBlock});
+                        c.set(x, y, Ink{kStone, static_cast<uint8_t>(m == q / 2 ? 4 : 6), kBlock});
                     } else {
-                        c.set(x, y, Ink{kShade, static_cast<uint8_t>(m == 8 ? 4 : 5), kBlock});
+                        c.set(x, y, Ink{kShade, static_cast<uint8_t>(m == q / 2 ? 4 : 5), kBlock});
                     }
                     continue;
                 }
@@ -840,7 +881,7 @@ Canvas draw_ashlar(Layout& L, const Where& where) {
             }
             int tone = kMidTone + shift_of(id);
             const bool cracked = weather > 0 && static_cast<int>((age >> 8) % 100) < (weather == 1 ? 10 : 24) &&
-                                 a.lx == 5 + static_cast<int>((age >> 16) % 5) + kCrack[(age >> 24) % 3][a.ly];
+                                 a.lx == S.px(5) + static_cast<int>((age >> 16) % static_cast<uint64_t>(S.px(5))) + kCrack[(age >> 24) % 3][a.ly * 15 / (kFlag - 1)] * (kFlag - 1) / 15;
             // the flag: lit along the top and left, shaded along the bottom and right, pitted here and there
             if (cracked) tone -= 2;
             else if (top || (left && !bottom)) tone += 1;
@@ -861,34 +902,36 @@ Canvas draw_ashlar(Layout& L, const Where& where) {
                 if (!covered(x, y)) continue;
                 const int wx = x + L.ox(), wy = y + L.oy();
                 // how far it is to the edge: 1 on the outermost pixel, 0 if the edge is not near
+                // (at 32: two rows of a merlon's top and two of its back, three columns down a side; fewer on smaller tiles)
+                const int deep = D.crown + D.back;  // the rows of a merlon seen from above
                 int north = 0, west = 0, east = 0;
-                for (int k = 5; k >= 1; --k)
+                for (int k = deep + 1; k >= 1; --k)
                     if (!covered(x, y - k)) north = k;
-                for (int k = 4; k >= 1; --k)
+                for (int k = D.side + 1; k >= 1; --k)
                     if (!covered(x - k, y)) west = k;
-                for (int k = 3; k >= 1; --k)
+                for (int k = D.side; k >= 1; --k)
                     if (!covered(x + k, y)) east = k;
-                const bool side = (west >= 1 && west <= 3) || east >= 1;
-                if (north >= 1 && north <= 4) {
+                const bool side = (west >= 1 && west <= D.side) || east >= 1;
+                if (north >= 1 && north <= deep) {
                     // a merlon: its top, and its back; a gap: the sill, lower and in the shade of the merlons, and its back
-                    const int m = side ? 3 : along(wx);
-                    if (m < 8) {
-                        if (north <= 2) c.set(x, y, Ink{kPale, static_cast<uint8_t>(north == 1 ? 7 : 6), kBlock});
-                        else c.set(x, y, Ink{kShade, static_cast<uint8_t>((north == 3 ? 6 : 5) + (m == 0 ? 1 : (m == 7 ? -1 : 0))), kBlock});
-                    } else if (north <= 2) {
-                        c.set(x, y, Ink{kStone, static_cast<uint8_t>(m == 8 ? 4 : 5), kBlock});
-                    } else if (north == 3) {
+                    const int m = side ? 3 * q / 16 : along(wx, q);
+                    if (m < q / 2) {
+                        if (north <= D.crown) c.set(x, y, Ink{kPale, static_cast<uint8_t>(north == 1 ? 7 : 6), kBlock});
+                        else c.set(x, y, Ink{kShade, static_cast<uint8_t>((north == D.crown + 1 ? 6 : 5) + (m == 0 ? 1 : (m == q / 2 - 1 ? -1 : 0))), kBlock});
+                    } else if (north <= D.crown) {
+                        c.set(x, y, Ink{kStone, static_cast<uint8_t>(m == q / 2 ? 4 : 5), kBlock});
+                    } else if (north == D.crown + 1) {
                         c.set(x, y, Ink{kShade, 5, kBlock});
                     } else {
                         c.tone(x, y, -1);  // (the shadow of the sill)
                     }
                 } else if (side) {
                     // a merlon: its top; a gap: the south face of the merlon above it, then the sill
-                    const int m = along(wy);
-                    const bool lit = west == 1 || east == 3;  // the column on the side of the light
-                    if (m < 8) c.set(x, y, Ink{kPale, static_cast<uint8_t>(lit ? 7 : 6), kBlock});
-                    else c.set(x, y, m < 10 ? Ink{kShade, 5, kBlock} : Ink{kStone, static_cast<uint8_t>(lit ? 6 : 5), kBlock});
-                } else if (north == 5 ? along(wx) < 8 : west == 4) {
+                    const int m = along(wy, q);
+                    const bool lit = west == 1 || east == D.side;  // the column on the side of the light
+                    if (m < q / 2) c.set(x, y, Ink{kPale, static_cast<uint8_t>(lit ? 7 : 6), kBlock});
+                    else c.set(x, y, m < q / 2 + D.crown ? Ink{kShade, 5, kBlock} : Ink{kStone, static_cast<uint8_t>(lit ? 6 : 5), kBlock});
+                } else if (north == deep + 1 ? along(wx, q) < q / 2 : west == D.side + 1) {
                     c.tone(x, y, -1);  // the shadow of the battlements on the walk
                 }
             }
@@ -938,6 +981,15 @@ Inks framed_inks(const Tint& t) {
 Canvas draw_framed(Layout& L, const Where&) {
     using namespace framed;
     const int w = L.w(), h = L.h();
+    // (Smaller tiles: posts and sills a pixel thick on the smallest, two bays
+    // to a tile, the rows counted for the wall of that size, smaller windows.)
+    const Scale S = L.scale();
+    const int kBay = S.T / 2, kFoot = S.T / 8, post = S.small() ? 1 : 2, sill = post;
+    const int inner_w = kBay - post, inner_h = kBay - sill;
+    struct Window {
+        int x0, x1, y0, y1, glint;
+    };
+    const Window win = S.pick(Window{1, 5, 3, 6, 6}, Window{3, 7, 5, 9, 11}, Window{4, 9, 7, 12, 14});
     const Read at{L.wrap()};
     const Grid fleck = L.noise(1);
     // Large scale: the plaster is stained in patches.
@@ -949,26 +1001,26 @@ Canvas draw_framed(Layout& L, const Where&) {
             const int wx = x + L.ox(), wy = y + L.oy();
             const int bay = floor_div(wx + 1, kBay), lx = wx + 1 - bay * kBay;       // 0 and 1: the post
             const int storey = floor_div(wy - kFoot, kBay), r = wy - kFoot - storey * kBay;  // 0 to 13: the panel; 14 and 15: the sill
-            if (r >= kBay - 2) {
-                c.set(x, y, Ink{kBeam, static_cast<uint8_t>(r == kBay - 2 ? 5 : 3), kTimber});
+            if (r >= inner_h) {
+                c.set(x, y, Ink{kBeam, static_cast<uint8_t>(r == inner_h ? 5 : 3), kTimber});
                 continue;
             }
-            if (lx < 2) {
+            if (lx < post) {
                 c.set(x, y, Ink{kBeam, static_cast<uint8_t>(lx == 0 ? 5 : 4), kTimber});
                 continue;
             }
-            const int px = lx - 2;  // 0 to 13
+            const int px = lx - post;  // 0 to 13
             auto it = ids.find({storey, bay});
-            if (it == ids.end()) it = ids.emplace(std::make_pair(storey, bay), L.box_id(1, x - px, y - r, kBay - 2, kBay - 2)).first;
+            if (it == ids.end()) it = ids.emplace(std::make_pair(storey, bay), L.box_id(1, x - px, y - r, inner_w, inner_h)).first;
             const uint64_t id = it->second;
             const int pick = static_cast<int>(id % 100);
-            if (pick >= 40 && pick < 70 && px >= 4 && px <= 9 && r >= 7 && r <= 12) {
+            if (pick >= 40 && pick < 70 && px >= win.x0 && px <= win.x1 && r >= win.y0 && r <= win.y1) {
                 // a window: a frame, and panes that are dark but for the light on them
-                if (px == 4 || px == 9 || r == 7 || r == 12) c.set(x, y, Ink{kBeam, static_cast<uint8_t>(r == 12 ? 5 : 4), kTimber});
-                else c.set(x, y, Ink{kPane, static_cast<uint8_t>(px + r == 14 || px + r == 15 ? 6 : 3), kTimber});
+                if (px == win.x0 || px == win.x1 || r == win.y0 || r == win.y1) c.set(x, y, Ink{kBeam, static_cast<uint8_t>(r == win.y1 ? 5 : 4), kTimber});
+                else c.set(x, y, Ink{kPane, static_cast<uint8_t>(px + r == win.glint || px + r == win.glint + 1 ? 6 : 3), kTimber});
                 continue;
             }
-            if ((pick >= 70 && pick < 85 && px == 13 - r) || (pick >= 85 && px == r)) {
+            if ((pick >= 70 && pick < 85 && px == inner_w - 1 - r) || (pick >= 85 && px == r)) {
                 c.set(x, y, Ink{kBeam, 4, kTimber});  // a brace
                 continue;
             }

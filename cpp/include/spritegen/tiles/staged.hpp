@@ -30,7 +30,8 @@
 //
 // An anchor belongs to the owner of the block its site lies in. The elements
 // of an edge are kept clear of the tiles beyond its two corners, and those of
-// a tile clear of all other tiles, by the reach of the smoothing: a tile
+// a tile clear of all other tiles, by the reach of the smoothing, and by two
+// pixels at least (what is drawn around an element reaches that far): a tile
 // knows every element that shows in it or near it.
 //
 // A stone is the set of cells that its seed reaches before any other seed

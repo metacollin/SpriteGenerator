@@ -30,14 +30,16 @@ const int kHeap = 11;                  // the side of the table that a heap is h
 const int kMoundW = 16, kMoundH = 13;  // room for two heaps
 
 // The heap of 14 + 5 * size particles: kHeap x kHeap, nonzero where it lies.
+// (On smaller tiles a smaller table, and particles in proportion to it.)
 const int kHeaps = 10;
-const Grid& heap(int size) {
-    static const std::vector<Grid> all = [] {
+const Grid& heap(int size, int side = kHeap) {
+    const auto make = [](int n) {
         std::vector<Grid> out;
-        for (int k = 0; k < kHeaps; ++k) out.push_back(rotor_router(kHeap, kHeap, 14 + 5 * k));
+        for (int k = 0; k < kHeaps; ++k) out.push_back(rotor_router(n, n, n == kHeap ? 14 + 5 * k : std::max(2, ((14 + 5 * k) * n * n + kHeap * kHeap / 2) / (kHeap * kHeap))));
         return out;
-    }();
-    return all[static_cast<std::size_t>(size % kHeaps)];
+    };
+    static const std::vector<Grid> of11 = make(kHeap), of8 = make(8), of6 = make(6);
+    return (side == kHeap ? of11 : (side == 8 ? of8 : of6))[static_cast<std::size_t>(size % kHeaps)];
 }
 
 // ('t' in the light, 'u' its underside)
@@ -66,18 +68,21 @@ Canvas draw_snow(Layout& L, const Where& where) {
     const LifeRule vote = life_rule("B5678/S45678");
     // Large scale: where the snow lies higher.
     const Grid raised = L.blobs(1, life_rule("B4678/S35678"), 0.5, 30);
-    // Medium scale: mounds.
+    // Medium scale: mounds. (Smaller tiles: smaller ones, as many to a tile.)
+    const Scale S = L.scale();
+    const int side = S.pick(6, 8, kHeap);
     Grid heaped(w, h);
-    for (const Spot& s : L.spots(6, 19.0, kMoundW, kMoundH)) {
+    for (const Spot& s : L.spots(6, S.d(19.0), S.px(kMoundW), S.px(kMoundH))) {
         if ((s.id & 7) >= 5u) continue;
         const auto put = [&](int size, int ox, int oy) {
-            const Grid& g = heap(size);
-            for (int j = 0; j < kHeap; ++j)
-                for (int i = 0; i < kHeap; ++i)
+            const Grid& g = heap(size, side);
+            for (int j = 0; j < side; ++j)
+                for (int i = 0; i < side; ++i)
                     if (g.get(i, j) != 0 && (L.wrap() || heaped.inside(s.x + ox + i, s.y + oy + j))) heaped.at(s.x + ox + i, s.y + oy + j) = 1;
         };
         const int size = static_cast<int>((s.id >> 8) % kHeaps);
-        const int dx = static_cast<int>((s.id >> 16) % 5), dy = static_cast<int>((s.id >> 20) % 3);
+        // (the two heaps keep to the mound's room: 5 and 3 places at 32)
+        const int dx = static_cast<int>((s.id >> 16) % static_cast<uint64_t>(S.px(kMoundW) - side)), dy = static_cast<int>((s.id >> 20) % static_cast<uint64_t>(S.px(kMoundH) - side + 1));
         if (((s.id >> 24) & 1) == 0) {
             put(size, 2, 1);  // one heap
         } else {
@@ -88,8 +93,8 @@ Canvas draw_snow(Layout& L, const Where& where) {
     const auto high = [&](int x, int y) { return at(heaped, x, y) != 0; };
     // ... and the strokes of the wind, level, where the snow lies lower.
     TuringParams bands;
-    bands.r1 = 1.7;
-    bands.r2 = 4.2;
+    bands.r1 = S.d(1.7);
+    bands.r2 = S.d(4.2);
     bands.ratio = 1.12;
     bands.stretch_x = 3.6;
     const Grid ripple = L.pattern(2, bands);
@@ -106,8 +111,8 @@ Canvas draw_snow(Layout& L, const Where& where) {
                 ink = Ink{kSnow, static_cast<uint8_t>(!high(x - 1, y) || !high(x, y - 1) ? 8 : 7), kMound};
             } else if (high(x - 1, y) || high(x, y - 1) || high(x - 1, y - 1)) {
                 ink = Ink{kShade, 5, kFlat};  // its shadow falls down and to the right
-            } else if (high(x - 2, y - 2) || high(x - 2, y - 1) || high(x - 1, y - 2)) {
-                ink = Ink{kShade, 6, kFlat};
+            } else if (!S.small() && (high(x - 2, y - 2) || high(x - 2, y - 1) || high(x - 1, y - 2))) {
+                ink = Ink{kShade, 6, kFlat};  // (a band of shadow, on small tiles)
             } else if (!up && (at(raised, x - 1, y) != 0 || at(raised, x, y - 1) != 0)) {
                 // a step down: a line between the two whites, blue here and there
                 ink = on(rippled, x, y) ? Ink{kShade, 6, kFlat} : Ink{kSnow, 5, kFlat};
@@ -124,7 +129,7 @@ Canvas draw_snow(Layout& L, const Where& where) {
         if (under.ramp == kShade && under.tone == 7) c.set(s.x, s.y, Ink{kSnow, 8, kCrisp});
         else if (under.ramp == kSnow && under.tone == 7 && under.kind == kFlat) c.set(s.x, s.y, Ink{kShade, 7, kCrisp});
     }
-    for (const Spot& s : L.spots(5, 13.0, 3, 3)) {
+    for (const Spot& s : L.spots(5, S.d(13.0), 3, 3)) {
         if (s.rank == 0 || (s.id & 15) >= 3u || !covered(s.x + 1, s.y + 2)) continue;
         stamp(c, kTwigs[(s.id >> 8) % (sizeof kTwigs / sizeof kTwigs[0])], s.x, s.y, ((s.id >> 16) & 1) != 0, [](char ch, Ink) { return Ink{kTwig, static_cast<uint8_t>(ch == 't' ? 5 : 3), kCrisp}; });
     }
@@ -155,15 +160,23 @@ const Motif kSheen[] = {
     {5, 4, {"...s.", "..s..", ".s..t", "s..t."}},
     {4, 3, {"..s.", ".s..", "s..."}},
 };
-const int kPatch = 18;  // the room of a patch of rime, and of a crack
+// ... on tiles of 16 pixels
+const Motif kSheen16[] = {
+    {4, 3, {"..s.", ".s.t", "s.t."}},
+    {3, 3, {"..s", ".s.", "s.t"}},
+    {3, 2, {".s.", "s.t"}},
+    {2, 2, {".s", "s."}},
+};
+const int kPatch = 18;  // the room of a patch of rime, and of a crack (for 32-pixel tiles)
 
 // The patches of rime there are: the regions that Diamoeba leaves of a field
 // of noise, each in the corner of a table of kPatch x kPatch. What is too
 // small to hold three squares of three cells goes, and of the rest the
 // corners (a patch is what lies beside the middle of such a square);
-// pinholes close.
-const std::vector<Grid>& patches() {
-    static const std::vector<Grid> all = [] {
+// pinholes close. (Smaller tiles have smaller rooms, 13 or 9 pixels, and
+// take the smaller of the regions.)
+const std::vector<Grid>& patches(int room = kPatch) {
+    const auto make = [](int room) {
         const int n = 160;
         const Grid raw = life_like(random_grid(n, n, 0.45, FeatureRng(1, salt("ice_rime"))), life_rule("B35678/S5678"), 18);
         const auto around = [&](const Grid& g, int x, int y) {
@@ -204,20 +217,22 @@ const std::vector<Grid>& patches() {
                             cells.push_back({nx, ny});
                         }
                 }
-                if (cut || right - left >= kPatch || bottom - top >= kPatch || cells.size() < 24) continue;
-                Grid g(kPatch, kPatch);
+                if (cut || right - left >= room || bottom - top >= room || static_cast<int>(cells.size()) < std::max(5, 24 * room * room / (kPatch * kPatch))) continue;
+                Grid g(room, room);
                 for (const auto& cell : cells) g.at(cell.first - left, cell.second - top) = 1;
                 out.push_back(std::move(g));
             }
         return out;
-    }();
-    return all;
+    };
+    static const std::vector<Grid> of18 = make(kPatch), of13 = make(13), of9 = make(9);
+    return room == kPatch ? of18 : (room == 13 ? of13 : of9);
 }
 
 // A crack in a table of kPatch x kPatch: it starts at the left, runs on to
 // the right in two or three straight runs, each rising or falling one cell
 // in every one, two or three, and at its first kink it may fork.
-Grid crack(uint64_t id) {
+Grid crack(uint64_t id, int kPatch = ice::kPatch) {
+    const Scale S{kPatch == 18 ? 32 : (kPatch == 13 ? 24 : 16)};  // (a crack of a smaller room runs shorter)
     Grid g(kPatch, kPatch);
     FeatureRng r(id, salt("ice_crack"));
     const auto run = [&](int& x, int& y, int length, int every, int rise) {
@@ -227,14 +242,14 @@ Grid crack(uint64_t id) {
             if (every > 0 && k % every == every - 1) y += rise;
         }
     };
-    int x = 0, y = kPatch / 2 - 3 + r.below(7);
+    int x = 0, y = kPatch / 2 - S.px(3) + r.below(S.px(7));
     int every = 1 + r.below(3), rise = r.chance(0.5) ? 1 : -1;
     const int runs = 2 + r.below(2);
     for (int k = 0; k < runs; ++k) {
-        run(x, y, 4 + r.below(4), every, rise);
+        run(x, y, S.px(4) + r.below(S.px(4)), every, rise);
         if (k == 0 && r.chance(0.5)) {
             int bx = x, by = y;
-            const int length = 3 + r.below(3), steep = 1 + r.below(2);
+            const int length = S.px(3) + r.below(S.px(3)), steep = 1 + r.below(2);
             run(bx, by, length, steep, -rise);  // a fork
         }
         // the kink: another slope, or level
@@ -270,7 +285,11 @@ Canvas draw_ice(Layout& L, const Where& where) {
     const Cover covered{where.cover, wrap};
     // Large scale: the two blues.
     const Grid deep = L.blobs(1, life_rule("B4678/S35678"), 0.5, 30);
-    // Medium scale: rime and cracks, each turned one of eight ways.
+    // Medium scale: rime and cracks, each turned one of eight ways. (Smaller
+    // tiles: smaller ones, as many to a tile.)
+    const Scale S = L.scale();
+    const int kPatch = S.pick(9, 13, ice::kPatch);
+    const std::vector<Grid>& rimes = patches(kPatch);
     Grid rime(w, h), cracked(w, h);
     const auto put = [&](Grid& into, const Grid& g, const Spot& s) {
         const bool flip_x = (s.id >> 16 & 1) != 0, flip_y = (s.id >> 17 & 1) != 0, turn = (s.id >> 18 & 1) != 0;
@@ -281,13 +300,13 @@ Canvas draw_ice(Layout& L, const Where& where) {
                 if (wrap || into.inside(x, y)) into.at(x, y) = 1;
             }
     };
-    for (const Spot& s : L.spots(2, 15.0, kPatch, kPatch)) {
+    for (const Spot& s : L.spots(2, S.d(15.0), kPatch, kPatch)) {
         if (s.rank == 0 || (s.id & 7) >= 2u) continue;
-        put(rime, patches()[static_cast<std::size_t>((s.id >> 8) % patches().size())], s);
+        put(rime, rimes[static_cast<std::size_t>((s.id >> 8) % rimes.size())], s);
     }
-    for (const Spot& s : L.spots(3, 15.0, kPatch, kPatch)) {
+    for (const Spot& s : L.spots(3, S.d(15.0), kPatch, kPatch)) {
         if (s.rank == 0 || (s.id & 7) >= 3u) continue;
-        put(cracked, crack(s.id), s);
+        put(cracked, crack(s.id, kPatch), s);
     }
     const auto white = [&](int x, int y) { return at(rime, x, y) != 0; };
     Canvas c(w, h, Ink{kIce, kMidTone, kClear}, wrap);
@@ -306,9 +325,9 @@ Canvas draw_ice(Layout& L, const Where& where) {
             c.set(x, y, ink);
         }
     // Small scale: sheen.
-    for (const Spot& s : L.spots(5, 12.0, 7, 5)) {
-        if ((s.id & 3) == 3u || !covered(s.x + 3, s.y + 2)) continue;
-        const Motif& m = kSheen[(s.id >> 8) % (sizeof kSheen / sizeof kSheen[0])];
+    for (const Spot& s : L.spots(5, S.d(12.0), S.small() ? 4 : 7, S.small() ? 3 : 5)) {
+        if ((s.id & 3) == 3u || !covered(s.x + (S.small() ? 1 : 3), s.y + (S.small() ? 1 : 2))) continue;
+        const Motif& m = (S.small() ? kSheen16 : kSheen)[(s.id >> 8) % (sizeof kSheen / sizeof kSheen[0])];
         stamp(c, m, s.x, s.y, false, [](char ch, Ink under) {
             if (under.ramp == kRime || under.tone != kMidTone) return under;
             return Ink{under.ramp, static_cast<uint8_t>(ch == 's' ? 7 : 6), kCrisp};

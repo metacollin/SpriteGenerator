@@ -408,7 +408,10 @@ struct StagedSource::Impl {
         if (it != points.end()) return it->second;
         const Lattice lat = spot_lattice(g, q.n);
         const FeatureRng base = rng(q.material, q.key, id);
-        const int lo = g.smooth, hi = g.T - g.smooth;
+        // (and two pixels at least: what is drawn around an element, its
+        // shadow or its rim, reaches that far, smoothed or not)
+        const int clear = std::max(g.smooth, 2);
+        const int lo = clear, hi = g.T - clear;
         std::vector<Pt> out;
         for (std::size_t i = 0; i < lat.of[o].size(); ++i) {
             FeatureRng r = base.fork(i);

@@ -61,6 +61,9 @@ const Stack kStacks[] = {
     {"raised", raised_grounds},
     {"woods", woods_grounds},
     {"badlands", badlands_grounds},
+    {"village", village_grounds},
+    {"town", town_grounds},
+    {"winter", winter_grounds},
 };
 
 }  // namespace
