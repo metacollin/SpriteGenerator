@@ -51,6 +51,11 @@ struct Where {
     // For a material that comes in several designs (the carpet): which one.
     // Any number will do.
     uint64_t design = 0;
+    // For a built material (cobbles, planks, brick, the wall): how the
+    // weather has dealt with it. 0: as it was laid. 1: worn: moss in the
+    // damp places, a crack here and there, boards gone grey. 2: left to
+    // itself for years: moss over half of it, grass in the joints.
+    int weather = 0;
 };
 
 // top-down

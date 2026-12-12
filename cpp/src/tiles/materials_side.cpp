@@ -537,7 +537,7 @@ Canvas draw_rock(Layout& L, const Where& where) {
 // lower in contrast, without the cornice.
 
 namespace brick {
-enum Ramps { kMortar, kRed, kOrange, kBurnt, kStone };
+enum Ramps { kMortar, kRed, kOrange, kBurnt, kStone, kMoss };
 enum Kinds : uint8_t { kJoint = 0, kFace = 1, kTrim = 2 };
 const int kW = 16, kH = 8;  // one brick with its mortar
 const int kTile = 32;       // a brick may be missing once in so many pixels, each way
@@ -547,6 +547,9 @@ struct Look {
     bool worn = true;  // chipped corners, pits, a brick missing now and then
 };
 
+// A crack through a brick, from its top to its bottom: where it lies in each row, from its column.
+const int8_t kCrack[3][kH - 1] = {{0, 0, 1, 1, 0, 0, -1}, {0, 1, 1, 2, 2, 1, 1}, {0, 0, -1, -1, 0, 1, 1}};
+
 Canvas draw(Layout& L, const Where& where, const Look& look) {
     const int w = L.w(), h = L.h();
     const Read at{L.wrap()};
@@ -555,6 +558,27 @@ Canvas draw(Layout& L, const Where& where, const Look& look) {
     // Large scale: weathering. Broad damp patches, one tone darker, that take
     // in whole groups of bricks.
     const Grid stain = L.blobs(3, life_rule("B4678/S35678"), 0.5, 30);
+    // More weather: the damp patches grow moss. It sits on the ledges: it
+    // starts in a bed joint and grows down over the top of the bricks under
+    // it, less far up the bricks above and along the upright joints. Bricks
+    // crack, more corners are chipped, and more bricks are missing.
+    const int weather = look.worn ? where.weather : 0;
+    Weather W;
+    Grid green(w, h);  // moss: 0 none, 1 a cushion, 2 thick
+    if (weather > 0) {
+        W = weather_of(L, weather, stain, 20);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const std::size_t i = static_cast<std::size_t>(y) * w + x;
+                const int wx = x + L.ox(), wy = y + L.oy();
+                const int row = floor_div(wy, kH), shift = (row & 1) ? kW / 2 : 0;
+                const int lx = wx - (floor_div(wx + shift, kW) * kW - shift), ly = wy - row * kH;
+                int deep = 0;  // from the bed joint
+                if (ly != kH - 1) deep = lx == kW - 1 ? 1 : std::min(std::min(ly + 1, kH - ly), std::min(lx + 1, kW - 1 - lx) + 1);
+                if (moss_at(W, i, deep, moss_reach(W, i))) green.v[i] = W.thick.v[i] ? 2 : 1;
+            }
+    }
+    const auto moss = [&](int x, int y) { return at(green, x, y) != 0; };
     Canvas c(w, h, Ink{kMortar, 2, kJoint}, L.wrap());
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
@@ -578,19 +602,23 @@ Canvas draw(Layout& L, const Where& where, const Look& look) {
             // every corner of the same code, so it is only ever the brick in
             // the middle of a tile, which belongs to that tile alone.
             if (look.worn && floor_div(wx - lx, kTile) * kTile + kW / 2 == wx - lx && floor_div(wy - ly, kTile) * kTile + kH == wy - ly &&
-                at(noise, x - lx + 7, y - ly + 3) < 20) {
+                at(noise, x - lx + 7, y - ly + 3) < 20 + 6 * weather) {
                 c.set(x, y, Ink{kMortar, static_cast<uint8_t>(top || left ? 0 : 1), kJoint});
                 continue;
             }
             // one brick in five is a tone lighter, one in five a tone darker (the burnt ones are dark as they are)
             int tone = kMidTone + ((id >> 8) % 5 == 4 ? 1 : ((id >> 8) % 5 == 0 && ramp != kBurnt ? -1 : 0));
             // chipped corners: a pixel or two missing, where the corner's byte says so
-            if (look.worn && (left || right) && (top || bottom) && at(noise, x, y) < 70) {
+            if (look.worn && (left || right) && (top || bottom) && at(noise, x, y) < (weather == 0 ? 70 : (weather == 1 ? 105 : 140))) {
                 c.set(x, y, Ink{kMortar, 2, kJoint});
                 continue;
             }
+            // a crack from top to bottom
+            const bool cracked = weather > 0 && static_cast<int>((id >> 20) % 100) < (weather == 1 ? 7 : 16) &&
+                                 lx == 3 + static_cast<int>((id >> 28) % 9) + kCrack[(id >> 34) % 3][ly];
             // the face: lit along the top and left, shaded along the bottom and right
-            if (top || (left && !bottom)) tone += 1;
+            if (cracked) tone -= 2;
+            else if (top || (left && !bottom)) tone += 1;
             else if (bottom || right) tone -= 1;
             else if (look.worn) {
                 // pits: a darker pixel pair now and then, never two side by side
@@ -600,8 +628,18 @@ Canvas draw(Layout& L, const Where& where, const Look& look) {
                 else if (r < 5 && ly >= 2) tone += 1;
             }
             if (at(stain, x, y) != 0 && !top) tone -= 1;
+            if (weather > 0 && (moss(x - 1, y) || moss(x, y - 1))) tone -= 1;  // in the shadow of the moss
             c.set(x, y, Ink{ramp, static_cast<uint8_t>(std::clamp(tone, 0, kTones - 1)), kFace});
         }
+    // The moss, on top of the wall it grows on.
+    if (weather > 0)
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                if (!moss(x, y) || !side.mine(x, y)) continue;  // (a detail shows wherever it is drawn: only on the wall, then)
+                const bool lit = !moss(x - 1, y) || !moss(x, y - 1), dark = !moss(x + 1, y) || !moss(x, y + 1);
+                const bool joint = c.get(x, y).kind == kJoint;
+                c.set(x, y, Ink{kMoss, moss_tone(lit, dark, joint, joint, at(green, x, y) == 2, at(W.speckle, x, y)), kCrisp});
+            }
     if (!where.air) return c;
     // What faces the air: a cornice along the top of the wall (a coping
     // stone, its shadow, and a band of dentils), a lit left edge, and shade
@@ -624,7 +662,7 @@ Canvas draw(Layout& L, const Where& where, const Look& look) {
             if (down == 1) tone = -2;
             else if (down || right) tone = -1;
             else if (left) tone = 1;
-            if (tone) c.px[c.idx(x, y)] = toned(c.base(x, y), tone);
+            if (tone) c.shade(x, y, tone);  // the wall, and the moss on it
             // The lowest rows of the cornice lie further from the air than the
             // ground may be read for: they are drawn as details, on top of it.
             if (up > 5) {
@@ -652,6 +690,7 @@ Inks brick_inks(const Tint& t) {
         k.add(make_ramp(0.420, 0.070, 10 + j));
         k.add(make_ramp(0.700, 0.030, 250));
     }
+    k.add(moss_ramp(t));
     return k;
 }
 
@@ -664,12 +703,14 @@ Inks wall_inks(const Tint& t) {
         k.add(make_ramp(0.365, 0.040, 320 + j, 0.5));
         k.add(make_ramp(0.320, 0.034, 285 + j, 0.5));
         k.add(make_ramp(0.400, 0.020, 280, 0.5));
+        k.add(make_ramp(0.360, 0.050, 160, 0.5));  // moss in the half-light
     } else {
         k.add(make_ramp(0.260, 0.022, 265, 0.5));
         k.add(make_ramp(0.320, 0.036, 275 + j, 0.5));
         k.add(make_ramp(0.340, 0.036, 290 + j, 0.5));
         k.add(make_ramp(0.295, 0.030, 262 + j, 0.5));
         k.add(make_ramp(0.380, 0.020, 260, 0.5));
+        k.add(make_ramp(0.335, 0.045, 172, 0.5));
     }
     return k;
 }

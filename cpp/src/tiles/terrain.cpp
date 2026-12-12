@@ -627,6 +627,7 @@ struct Tiler::Impl {
             const int design = stack[static_cast<std::size_t>(k)].design;
             // (left to the seed, two grounds of one material that follow each other in the stack differ)
             where.design = design >= 0 ? static_cast<uint64_t>(design) : (mix64(seed ^ 0x64657369676EULL) >> 8) + static_cast<uint64_t>(k);
+            where.weather = stack[static_cast<std::size_t>(k)].weather;
             drawn[static_cast<std::size_t>(k)] = stack[static_cast<std::size_t>(k)].material->draw(*laid.layout[static_cast<std::size_t>(k)], where);
         }
         Canvas c(w, h, Ink{}, false);
@@ -979,6 +980,15 @@ std::vector<Ground> top_grounds() {
     s[6].rim_dark = -2;
     s[6].shadow = 2;
     return s;
+}
+
+std::vector<Ground> weathered(std::vector<Ground> stack, int level) {
+    for (Ground& g : stack) {
+        if (!g.material) continue;
+        const std::string_view name = g.material->name;
+        if (name == "cobble" || name == "planks" || name == "brick" || name == "wall") g.weather = std::clamp(level, 0, 2);
+    }
+    return stack;
 }
 
 std::vector<Ground> raised_grounds() {

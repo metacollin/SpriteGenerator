@@ -1,6 +1,8 @@
 // Tile generator: helpers shared by the material files (private).
 #pragma once
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 
 #include "spritegen/rng.hpp"
@@ -56,5 +58,90 @@ inline Ink toned(Ink ink, int delta) {
 }
 
 inline int floor_div(int a, int b) { return (a >= 0 ? a : a - b + 1) / b; }
+
+// --------------------------------------------------------------- weather --
+//
+// What the years do to a built surface. Where the damp stays, moss takes the
+// joints, in cushions that swell out over what lies beside them: thin at
+// their ends, fat in the middle. A worn surface (level 1) is damp on a
+// quarter of it. An old one (level 2) is damp on half, and where the worn
+// one had its moss, the moss has grown thick.
+struct Weather {
+    int level = 0;
+    Grid damp;     // where moss may grow
+    Grid swell;    // in a clump of moss: how deep the place lies inside the clump, 1 to 3
+    Grid thick;    // old surfaces: where the moss has grown together
+    Grid stain;    // away from the damp: where the surface is a tone darker
+    Grid chance;   // a byte per pixel, for nibbled edges
+    Grid speckle;  // a byte per pixel, for flecks
+};
+
+// `wide` holds the damp places of an old surface: half of it, in broad
+// patches. The rest comes from the layout's products `key` to `key + 4`.
+inline Weather weather_of(Layout& L, int level, const Grid& wide, uint64_t key) {
+    Weather W;
+    W.level = level;
+    const int w = L.w(), h = L.h();
+    const Read read{L.wrap()};
+    const LifeRule anneal = life_rule("B4678/S35678");
+    const Grid core = L.blobs(key, anneal, 0.5, 30);
+    W.stain = L.blobs(key + 1, anneal, 0.5, 30);
+    W.damp = Grid(w, h);
+    W.thick = Grid(w, h);
+    for (std::size_t i = 0; i < W.damp.v.size(); ++i) {
+        W.damp.v[i] = wide.v[i] && (level >= 2 || core.v[i]);
+        W.thick.v[i] = level >= 2 && wide.v[i] && core.v[i] && W.stain.v[i];
+        W.stain.v[i] = W.stain.v[i] && !W.damp.v[i];
+    }
+    // Moss grows in clumps of the damp. How far it comes out of its joint is
+    // how deep the place lies inside its clump.
+    W.swell = L.blobs(key + 2, life_rule("B5678/S45678"), 0.5, 4);
+    for (std::size_t i = 0; i < W.swell.v.size(); ++i) W.swell.v[i] = W.swell.v[i] && W.damp.v[i];
+    for (int step = 1; step <= 2; ++step) {
+        const Grid before = W.swell;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                if (read(before, x, y) == step && read(before, x - 1, y) >= step && read(before, x + 1, y) >= step &&
+                    read(before, x, y - 1) >= step && read(before, x, y + 1) >= step)
+                    W.swell.v[static_cast<std::size_t>(y) * w + x] = static_cast<uint8_t>(step + 1);
+    }
+    W.chance = L.noise(key + 3);
+    W.speckle = L.noise(key + 4);
+    return W;
+}
+
+// How far the moss comes out of its joint at cell i, in pixels: 0 if it
+// stays in the joint, -1 if there is none.
+inline int moss_reach(const Weather& W, std::size_t i) {
+    if (W.swell.v[i] == 0) return W.thick.v[i] ? 0 : -1;
+    const int far = W.swell.v[i] - 1;
+    return W.thick.v[i] ? far + 1 : std::min(far, W.level >= 2 ? 2 : 1);
+}
+
+// Is cell i, `deep` pixels from its joint (0: in it), under moss that
+// comes `far` out of the joint? The outermost pixels are nibbled, so that
+// the edge of the moss is not a ruled line.
+inline bool moss_at(const Weather& W, std::size_t i, int deep, int far) {
+    return far >= 0 && (deep < far || (deep == far && (deep == 0 || W.chance.v[i] >= 56)));
+}
+
+// The tone of a pixel of moss: lit where the moss rises on the side of the
+// light, dark where it falls away from it, flecked in between. A thin
+// stretch lies at the bottom of its joint, in the dark (`under`: right
+// below or beside what stands over the joint); and thick moss dips where a
+// joint runs under it.
+inline uint8_t moss_tone(bool lit, bool dark, bool joint, bool under, bool thick, int fleck) {
+    if (lit && dark) return joint ? (under ? 3 : 4) : 5;
+    if (lit) return 7;
+    if (dark) return 3;
+    if (joint && thick) return 4;
+    return fleck < 40 ? 6 : (fleck > 208 ? 4 : 5);
+}
+
+// The green of the moss on built things.
+inline Ramp moss_ramp(const Tint& t) {
+    const double j = hue_jitter(t, "grass_hue", 6.0);
+    return t.biome == 0 ? make_ramp(0.570, 0.125, 124 + j, 1.0, 0.5) : make_ramp(0.540, 0.095, 146 + j, 1.0, 0.5);
+}
 
 }  // namespace spritegen::tiles

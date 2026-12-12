@@ -3,6 +3,7 @@
 
 #include "spritegen/tiles/automata.hpp"
 #include "spritegen/tiles/core.hpp"
+#include "spritegen/tiles/details.hpp"
 #include "spritegen/tiles/draw.hpp"
 #include "spritegen/tiles/engine.hpp"
 #include "spritegen/tiles/lab.hpp"

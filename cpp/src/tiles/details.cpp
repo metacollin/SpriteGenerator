@@ -1,0 +1,453 @@
+// Tile generator: the detail layer (see details.hpp). The set of things,
+// their finish, and where they go.
+#include "spritegen/tiles/details.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <string_view>
+
+#include "details_internal.hpp"
+#include "materials_internal.hpp"
+#include "spritegen/detmath.hpp"
+
+namespace spritegen::tiles {
+
+namespace {
+// One pixel over another, mixing where the upper one is partly transparent
+// (alpha is straight, not premultiplied). In whole numbers, so that every
+// machine mixes alike.
+void over_pixel(uint8_t* d, const uint8_t* s) {
+    const int sa = s[3], da = d[3];
+    if (sa == 0) return;
+    if (sa == 255 || da == 0) {
+        std::memcpy(d, s, 4);
+        return;
+    }
+    const int rest = da * (255 - sa), total = sa * 255 + rest;  // the alpha that results, times 255
+    for (int k = 0; k < 3; ++k) d[k] = static_cast<uint8_t>((s[k] * sa * 255 + d[k] * rest + total / 2) / total);
+    d[3] = static_cast<uint8_t>((total + 127) / 255);
+}
+}  // namespace
+
+void over_at(Image& dst, const Image& src, int x, int y) {
+    for (int j = std::max(0, -y); j < src.height && y + j < dst.height; ++j)
+        for (int i = std::max(0, -x); i < src.width && x + i < dst.width; ++i) over_pixel(dst.pixel(x + i, y + j), src.pixel(i, j));
+}
+
+namespace detail {
+
+namespace {
+// The shadow of a thing: a dark blue-violet (the dark end of every ramp leans
+// that way) with alpha, in two steps.
+const int kCoreAlpha = 92, kFringeAlpha = 46;
+}  // namespace
+
+Image finish(const Sprite& s, const Inks& inks, const Tint&) {
+    Image img = render(s.c, inks, SmoothOptions{});
+    const uint32_t dark = make_ramp(0.30, 0.050, 285)[2];
+    for (int y = 0; y < s.h(); ++y)
+        for (int x = 0; x < s.w(); ++x) {
+            const int step = s.shade.get(x, y);
+            if (!step) continue;
+            // the thing (its smoothed outline, here) over its shadow
+            uint8_t px[4] = {static_cast<uint8_t>(dark & 0xFF), static_cast<uint8_t>((dark >> 8) & 0xFF), static_cast<uint8_t>((dark >> 16) & 0xFF),
+                             static_cast<uint8_t>(step == 2 ? kCoreAlpha : kFringeAlpha)};
+            over_pixel(px, img.pixel(x, y));
+            std::memcpy(img.pixel(x, y), px, 4);
+        }
+    return img;
+}
+
+Inks inks(View view, const Tint& t) {
+    Inks k;
+    k.ramps.resize(kRampCount);
+    const double gj = hue_jitter(t, "grass_hue", 6.0);
+    if (view == View::top) {
+        const Inks stone = cobble_inks(t), green = grass_inks(t), water = water_inks(t);
+        for (int i = 0; i < 4; ++i) k.ramps[static_cast<std::size_t>(kStoneCool + i)] = stone.ramps[static_cast<std::size_t>(1 + i)];
+        for (int i = 0; i < 6; ++i) k.ramps[static_cast<std::size_t>(kGrass + i)] = green.ramps[static_cast<std::size_t>(i)];
+        // standing water takes the colour of its ground: the water's hue, muted
+        k.ramps[kWater] = t.biome == 0 ? make_ramp(0.540, 0.070, 238 + hue_jitter(t, "water_hue", 8.0)) : make_ramp(0.500, 0.060, 216 + hue_jitter(t, "water_hue", 8.0));
+        k.ramps[kGlint] = water.ramps[2];
+        k.ramps[kStraw] = thatch_inks(t).ramps[0];
+    } else {
+        const Inks stone = rock_inks(t), earth = soil_inks(t);
+        for (int i = 0; i < 3; ++i) k.ramps[static_cast<std::size_t>(kStoneCool + i)] = stone.ramps[static_cast<std::size_t>(1 + i)];
+        k.ramps[kStoneSand] = stone.ramps[2];
+        for (int i = 0; i < 6; ++i) k.ramps[static_cast<std::size_t>(kGrass + i)] = earth.ramps[static_cast<std::size_t>(5 + i)];
+        k.ramps[kWater] = water_inks(t).ramps[0];
+        k.ramps[kGlint] = water_inks(t).ramps[2];
+        k.ramps[kStraw] = make_ramp(0.740, 0.090, 84 + gj);
+    }
+    const bool cold = t.biome != 0;
+    k.ramps[kViolet] = make_ramp(0.600, 0.130, 300 + 2 * gj);
+    k.ramps[kRed] = make_ramp(0.600, 0.180, 28 + gj);
+    k.ramps[kCattail] = make_ramp(0.440, 0.070, 52 + gj);
+    k.ramps[kPad] = cold ? make_ramp(0.600, 0.095, 164 + gj) : make_ramp(0.640, 0.125, 146 + gj);
+    k.ramps[kLeafGold] = make_ramp(0.760, 0.135, 82 + gj);
+    k.ramps[kLeafRust] = make_ramp(0.620, 0.150, 50 + gj);
+    k.ramps[kLeafBrown] = make_ramp(0.500, 0.085, 42 + gj);
+    k.ramps[kCapRed] = make_ramp(0.560, 0.175, 27 + gj);
+    k.ramps[kMoss] = cold ? make_ramp(0.560, 0.105, 152 + gj) : make_ramp(0.580, 0.140, 132 + gj);
+    k.ramps[kRoot] = make_ramp(0.560, 0.072, 58 + gj);
+    return k;
+}
+
+Grid lump(int w, int h, FeatureRng r, int cuts) {
+    struct Cut {
+        double nx, ny, d;
+    };
+    std::vector<Cut> cut;
+    for (int i = 0; i < cuts; ++i) {
+        FeatureRng ri = r.fork(static_cast<uint64_t>(i));
+        const double turn = ri.uniform();
+        const double d = ri.range(0.62, 0.90);
+        cut.push_back({detmath::cos_turns(turn), detmath::sin_turns(turn), d});
+    }
+    Grid g(w, h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const double u = (x + 0.5 - w * 0.5) / (w * 0.5), v = (y + 0.5 - h * 0.5) / (h * 0.5);
+            bool in = u * u + v * v <= 1.0;
+            for (const Cut& c : cut) in = in && u * c.nx + v * c.ny <= c.d;
+            g.at(x, y) = in ? 1 : 0;
+        }
+    if (w >= 6 && h >= 4) g = life_like(g, life_rule("B5678/S45678"), 1, false);
+    // one piece: the largest, and no holes (each row runs from its first cell to its last)
+    const Labels pieces = label_pieces(g, false);
+    std::vector<int> size(static_cast<std::size_t>(w) * h + 2, 0);
+    for (const uint16_t l : pieces.v)
+        if (Labels::region(l)) ++size[l];
+    const int best = static_cast<int>(std::max_element(size.begin(), size.end()) - size.begin());
+    for (int y = 0; y < h; ++y) {
+        int first = w, last = -1;
+        for (int x = 0; x < w; ++x)
+            if (pieces.v[static_cast<std::size_t>(y) * w + x] == best) first = std::min(first, x), last = x;
+        for (int x = 0; x < w; ++x) g.at(x, y) = x >= first && x <= last ? 1 : 0;
+    }
+    return g;
+}
+
+void add(std::vector<Made>& out, const Sprite& s, const Inks& inks, const Tint& tint, const char* kind_name, int kind, uint8_t dresses, int radius, bool flat) {
+    const Image whole = finish(s, inks, tint);
+    int x0 = whole.width, y0 = whole.height, x1 = -1, y1 = -1;
+    for (int y = 0; y < whole.height; ++y)
+        for (int x = 0; x < whole.width; ++x)
+            if (whole.pixel(x, y)[3] != 0) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+    if (x1 < 0) return;  // nothing was drawn
+    Made m;
+    m.detail.kind = kind_name;
+    m.detail.flat = flat;
+    m.detail.image.resize(x1 - x0 + 3, y1 - y0 + 3);
+    for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x) m.detail.image.set(x - x0 + 1, y - y0 + 1, whole.get(x, y));
+    m.detail.foot_x = s.foot_x - x0 + 1;
+    m.detail.foot_y = s.foot_y - y0 + 1;
+    m.kind = kind;
+    m.dresses = dresses;
+    m.radius = radius;
+    out.push_back(std::move(m));
+}
+
+}  // namespace detail
+
+// ============================================================== the set ==
+
+struct DetailSet::Impl {
+    View view;
+    Tint tint;
+    uint64_t seed;
+    std::vector<detail::Made> made;
+    std::vector<Detail> details;
+};
+
+DetailSet::DetailSet(View view, const Tint& tint, uint64_t seed) : impl_(new Impl{view, tint, seed, {}, {}}) {
+    const Inks inks = detail::inks(view, tint);
+    if (view == View::top) detail::make_top(impl_->made, inks, tint, seed);
+    else detail::make_side(impl_->made, inks, tint, seed);
+    for (const detail::Made& m : impl_->made) impl_->details.push_back(m.detail);
+}
+
+DetailSet::~DetailSet() = default;
+
+View DetailSet::view() const { return impl_->view; }
+
+const std::vector<Detail>& DetailSet::details() const { return impl_->details; }
+
+std::vector<std::string> DetailSet::kinds() const {
+    std::vector<std::string> out;
+    for (const Detail& d : impl_->details)
+        if (std::find(out.begin(), out.end(), d.kind) == out.end()) out.push_back(d.kind);
+    return out;
+}
+
+void DetailSet::draw(Image& map, const std::vector<Placed>& placed) const {
+    for (const Placed& p : placed) {
+        const Detail& d = impl_->details[static_cast<std::size_t>(p.detail)];
+        over_at(map, d.image, p.x - d.foot_x, p.y - d.foot_y);
+    }
+}
+
+// ============================================================ scattering ==
+
+namespace {
+
+using detail::KindRule;
+using detail::Made;
+
+const int kCell = 8;        // one candidate to a cell of this many pixels each way
+const int kDriftCell = 96;  // the fields of drifts change over about this many pixels
+const int kDepthCap = 48;
+
+uint64_t cell_hash(uint64_t seed, uint64_t what, int cx, int cy) {
+    return mix64(seed ^ mix64(what ^ (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32 | static_cast<uint32_t>(cy))));
+}
+
+// A field of drifts: a smooth random value from 0 to 1024 at every pixel of
+// the world.
+int drift(uint64_t seed, int field, int wx, int wy) {
+    const int P = kDriftCell;
+    const int cx = floor_div(wx, P), cy = floor_div(wy, P), fx = wx - cx * P, fy = wy - cy * P;
+    const auto corner = [&](int i, int j) {
+        return static_cast<int64_t>(cell_hash(seed, salt("detail_drift") + static_cast<uint64_t>(field), cx + i, cy + j) % 1025);
+    };
+    const int64_t top = corner(0, 0) * (P - fx) + corner(1, 0) * fx, bottom = corner(0, 1) * (P - fx) + corner(1, 1) * fx;
+    return static_cast<int>((top * (P - fy) + bottom * fy + P * P / 2) / (P * P));
+}
+
+// how much of a kind there is at a place, of 1024
+int share(const KindRule& rule, uint64_t seed, int wx, int wy) {
+    if (rule.drift < 0) return 1024;
+    const int v = drift(seed, rule.drift, wx, wy);
+    return v <= rule.drift_low ? 0 : std::min(1024, (v - rule.drift_low) * 32);
+}
+
+bool listed(const char* list, std::string_view name) {
+    const std::string_view all(list);
+    std::size_t at = 0;
+    while (at < all.size()) {
+        std::size_t end = all.find(' ', at);
+        if (end == std::string_view::npos) end = all.size();
+        if (all.substr(at, end - at) == name) return true;
+        at = end + 1;
+    }
+    return false;
+}
+
+struct Candidate {
+    int x = 0, y = 0;  // on the grid
+    int made = 0;
+    int radius = 0;
+    uint64_t rank = 0;
+    bool flat = false;
+};
+
+// Of candidates that want the same room the one of the highest rank stays.
+// Each is judged against the candidates around it alone, whether or not they
+// stay themselves: what stands at a place depends on nothing far away.
+std::vector<Candidate> thin(const std::vector<Candidate>& all) {
+    if (all.empty()) return {};
+    int reach = 0, x1 = 0, y1 = 0;
+    for (const Candidate& c : all) reach = std::max(reach, c.radius), x1 = std::max(x1, c.x), y1 = std::max(y1, c.y);
+    const int box = std::max(kCell, 2 * reach);  // two candidates in boxes that do not touch are out of each other's way
+    const int nx = x1 / box + 1, ny = y1 / box + 1;
+    std::vector<std::vector<int>> boxes(static_cast<std::size_t>(nx) * ny);
+    for (std::size_t i = 0; i < all.size(); ++i) boxes[static_cast<std::size_t>(all[i].y / box) * nx + all[i].x / box].push_back(static_cast<int>(i));
+    std::vector<Candidate> out;
+    for (std::size_t a = 0; a < all.size(); ++a) {
+        bool stays = true;
+        for (int by = std::max(0, all[a].y / box - 1); by <= std::min(ny - 1, all[a].y / box + 1) && stays; ++by)
+            for (int bx = std::max(0, all[a].x / box - 1); bx <= std::min(nx - 1, all[a].x / box + 1) && stays; ++bx)
+                for (const int b : boxes[static_cast<std::size_t>(by) * nx + bx]) {
+                    const Candidate& other = all[static_cast<std::size_t>(b)];
+                    if (static_cast<std::size_t>(b) == a || other.rank < all[a].rank) continue;
+                    const int64_t dx = all[a].x - other.x, dy = all[a].y - other.y, room = all[a].radius + other.radius;
+                    if (dx * dx + dy * dy >= room * room) continue;
+                    // (of two with the same rank, the one further up, then further left, stays)
+                    if (other.rank > all[a].rank || other.y < all[a].y || (other.y == all[a].y && other.x < all[a].x)) {
+                        stays = false;
+                        break;
+                    }
+                }
+        if (stays) out.push_back(all[a]);
+    }
+    return out;
+}
+
+std::vector<Placed> in_order(std::vector<Candidate> kept) {
+    std::sort(kept.begin(), kept.end(), [](const Candidate& a, const Candidate& b) {
+        if (a.flat != b.flat) return a.flat;
+        if (a.y != b.y) return a.y < b.y;
+        if (a.x != b.x) return a.x < b.x;
+        return a.made < b.made;
+    });
+    std::vector<Placed> out;
+    for (const Candidate& c : kept) out.push_back({c.made, c.x, c.y});
+    return out;
+}
+
+}  // namespace
+
+std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Ground>& stack, uint64_t seed, const ScatterOptions& o) const {
+    const std::vector<Made>& made = impl_->made;
+    const bool top = impl_->view == View::top;
+    const std::vector<KindRule>& rules = top ? detail::kinds_top() : detail::kinds_side();
+    const int w = grounds.w, h = grounds.h;
+    if (w == 0 || h == 0 || made.empty() || o.density <= 0.0) return {};
+    // the things of each kind and dress
+    std::vector<std::vector<int>> of(rules.size() * detail::kDressCount);
+    for (std::size_t i = 0; i < made.size(); ++i)
+        for (int d = 0; d < detail::kDressCount; ++d)
+            if (made[i].dresses >> d & 1) of[static_cast<std::size_t>(made[i].kind) * detail::kDressCount + static_cast<std::size_t>(d)].push_back(static_cast<int>(i));
+    const auto material = [&](int x, int y) -> std::string_view {
+        const uint8_t g = grounds.v[static_cast<std::size_t>(y) * w + x];
+        return g < stack.size() && stack[g].material ? std::string_view(stack[g].material->name) : std::string_view();
+    };
+    const auto is_air = [&](int x, int y) {
+        if (x < 0 || y < 0 || x >= w || y >= h) return false;
+        const uint8_t g = grounds.v[static_cast<std::size_t>(y) * w + x];
+        return g < stack.size() && stack[g].air;
+    };
+    const int scale = static_cast<int>(o.density * 1024.0 + 0.5);
+    std::vector<Candidate> all;
+
+    if (top) {
+        // Two grounds are one for a thing that stands on them if they are of one
+        // material and stand equally high. How deep in its ground every pixel
+        // lies: 1 beside another ground, and so on up to a cap.
+        std::vector<int> cls(stack.size(), 0);
+        for (std::size_t g = 0; g < stack.size(); ++g) {
+            cls[g] = static_cast<int>(g);
+            for (std::size_t f = 0; f < g; ++f)
+                if (stack[f].material == stack[g].material && stack[f].raised == stack[g].raised) {
+                    cls[g] = cls[f];
+                    break;
+                }
+        }
+        const auto cls_at = [&](int x, int y) {
+            const uint8_t g = grounds.v[static_cast<std::size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)];
+            return g < stack.size() ? cls[g] : -1;
+        };
+        Grid depth(w, h, static_cast<uint8_t>(kDepthCap));
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const int me = cls_at(x, y);
+                bool edge = false;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx) edge = edge || cls_at(x + dx, y + dy) != me;
+                if (edge) depth.at(x, y) = 1;
+            }
+        const auto relax = [&](int x, int y, int dx, int dy) {
+            if (x + dx < 0 || y + dy < 0 || x + dx >= w || y + dy >= h) return;
+            const int via = depth.v[static_cast<std::size_t>(y + dy) * w + x + dx] + 1;
+            uint8_t& d = depth.v[static_cast<std::size_t>(y) * w + x];
+            if (via < d) d = static_cast<uint8_t>(via);
+        };
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) relax(x, y, -1, 0), relax(x, y, -1, -1), relax(x, y, 0, -1), relax(x, y, 1, -1);
+        for (int y = h - 1; y >= 0; --y)
+            for (int x = w - 1; x >= 0; --x) relax(x, y, 1, 0), relax(x, y, 1, 1), relax(x, y, 0, 1), relax(x, y, -1, 1);
+
+        const int cx0 = floor_div(o.origin_x, kCell), cy0 = floor_div(o.origin_y, kCell);
+        const int cx1 = floor_div(o.origin_x + w - 1, kCell), cy1 = floor_div(o.origin_y + h - 1, kCell);
+        for (int cy = cy0; cy <= cy1; ++cy)
+            for (int cx = cx0; cx <= cx1; ++cx) {
+                const uint64_t hash = cell_hash(seed, salt("detail_top"), cx, cy);
+                const int wx = cx * kCell + static_cast<int>(hash & 7), wy = cy * kCell + static_cast<int>((hash >> 3) & 7);
+                const int x = wx - o.origin_x, y = wy - o.origin_y;
+                if (x < 0 || y < 0 || x >= w || y >= h) continue;
+                const std::string_view on = material(x, y);
+                const int deep = depth.v[static_cast<std::size_t>(y) * w + x];
+                const detail::Dress dress = on == "grass" ? detail::kInGrass : (on == "water" ? detail::kInWater : detail::kBare);
+                const int64_t lot = static_cast<int64_t>((hash >> 8) % 1000) * 1024 * 1024;
+                int64_t sum = 0;
+                for (std::size_t k = 0; k < rules.size(); ++k) {
+                    const KindRule& rule = rules[k];
+                    if (!listed(rule.on, on) || deep < rule.inside_min || (rule.inside_max > 0 && deep > rule.inside_max)) continue;
+                    const std::vector<int>& choice = of[k * detail::kDressCount + dress];
+                    if (choice.empty()) continue;
+                    sum += static_cast<int64_t>(rule.per_mille) * scale * share(rule, seed, wx, wy);
+                    if (lot >= sum) continue;
+                    const int which = choice[static_cast<std::size_t>((hash >> 24) % choice.size())];
+                    // room for what it stands on (but a kind that keeps to the border of its ground stands where it is put)
+                    if (rule.inside_min >= 4 && deep < std::min(made[static_cast<std::size_t>(which)].radius + 2, kDepthCap)) break;
+                    all.push_back({x, y, which, made[static_cast<std::size_t>(which)].radius,
+                                   (static_cast<uint64_t>(rule.order) << 40) | (hash >> 24), made[static_cast<std::size_t>(which)].detail.flat});
+                    break;
+                }
+            }
+    } else {
+        // Side view: things stand on floors, hang from ceilings, and hang over
+        // the edges of floors. A candidate looks for the surfaces in its column
+        // of its cell, and for the first edge in its cell.
+        const auto solid = [&](int x, int y) { return x >= 0 && y >= 0 && x < w && y < h && !is_air(x, y); };
+        const auto lottery = [&](int x, int y, int wx, int wy, int hangs, uint64_t pick, int side) {
+            const std::string_view on = material(x, y);
+            const int64_t lot = static_cast<int64_t>((pick >> 8) % 1000) * 1024 * 1024;
+            int64_t sum = 0;
+            for (std::size_t k = 0; k < rules.size(); ++k) {
+                const KindRule& rule = rules[k];
+                if (rule.hangs != hangs || !listed(rule.on, on)) continue;
+                // (what stands on soil stands in its turf)
+                const std::vector<int>& choice = of[k * detail::kDressCount + (hangs == 0 && on == "soil" ? detail::kInGrass : detail::kBare)];
+                if (choice.empty()) continue;
+                sum += static_cast<int64_t>(rule.per_mille) * scale * share(rule, seed, wx, wy);
+                if (lot >= sum) continue;
+                const int which = choice[static_cast<std::size_t>((pick >> 24) % choice.size())];
+                const Made& m = made[static_cast<std::size_t>(which)];
+                bool fits = true;
+                int px = x;
+                if (hangs == 2) {
+                    // over an edge: it hangs in the air beside the wall, all its length
+                    px = x + side;
+                    const int reach = m.detail.image.height - m.detail.foot_y;
+                    for (int d = 0; d <= reach && fits; d += 2) fits = is_air(px, y + d) && is_air(px + side, y + d);
+                } else {
+                    // Room: the surface runs on about level to both sides of the foot, and the
+                    // air before it is free as far as the thing reaches.
+                    const int out = hangs ? 1 : -1;  // the way from the surface into the air
+                    const int reach = hangs ? m.detail.image.height - m.detail.foot_y : m.detail.foot_y;
+                    const int slack = hangs ? 3 : 2;  // (what hangs is rooted deeper)
+                    for (int dx = -m.radius; dx <= m.radius && fits; ++dx) {
+                        bool level = false;
+                        for (int dy = -slack; dy <= slack && !level; ++dy) level = solid(x + dx, y + dy) && is_air(x + dx, y + dy + out);
+                        fits = level;
+                        for (int d = slack + 2; d <= reach && fits; d += 2) fits = is_air(x + dx, y + out * d);
+                    }
+                }
+                if (fits) all.push_back({px, y, which, m.radius, (static_cast<uint64_t>(rule.order) << 40) | (pick >> 24), false});
+                return;
+            }
+        };
+        const int cx0 = floor_div(o.origin_x, kCell), cy0 = floor_div(o.origin_y, kCell);
+        const int cx1 = floor_div(o.origin_x + w - 1, kCell), cy1 = floor_div(o.origin_y + h - 1, kCell);
+        for (int cy = cy0; cy <= cy1; ++cy)
+            for (int cx = cx0; cx <= cx1; ++cx) {
+                const uint64_t hash = cell_hash(seed, salt("detail_side"), cx, cy);
+                const int wx = cx * kCell + static_cast<int>(hash & 7);
+                const int x = wx - o.origin_x;
+                bool edge = false;
+                for (int row = 0; row < kCell; ++row) {
+                    const int wy = cy * kCell + row, y = wy - o.origin_y;
+                    if (y < 0 || y >= h) continue;
+                    if (x >= 0 && x < w && solid(x, y)) {
+                        if (is_air(x, y - 1)) lottery(x, y, wx, wy, 0, mix64(hash ^ 0x7374616EULL), 0);
+                        if (is_air(x, y + 1)) lottery(x, y, wx, wy, 1, mix64(hash ^ 0x68616E67ULL), 0);
+                    }
+                    // an edge: the floor ends and the air goes on down beside it
+                    for (int col = 0; col < kCell && !edge; ++col) {
+                        const int ex = cx * kCell + col - o.origin_x;
+                        if (!solid(ex, y) || !is_air(ex, y - 1)) continue;
+                        for (int side = -1; side <= 1 && !edge; side += 2) {
+                            if (!is_air(ex + side, y) || !is_air(ex + side, y + 6) || !is_air(ex + side, y - 1)) continue;
+                            edge = true;
+                            lottery(ex, y, cx * kCell + col, wy, 2, mix64(hash ^ 0x65646765ULL), side);
+                        }
+                    }
+                }
+            }
+    }
+    return in_order(thin(all));
+}
+
+}  // namespace spritegen::tiles

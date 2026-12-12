@@ -85,6 +85,8 @@ struct Ground {
     // Which of its material's designs it shows, for a material that has
     // several (the carpet); below 0: the tile set's seed chooses.
     int design = -1;
+    // How weathered it is, for a built material (see Where::weather): 0 to 2.
+    int weather = 0;
     // The border against lower ground: straight along the middle of the tiles
     // (built things), or winding, with bays and bulges of up to this many
     // pixels on top of its course (0 to 4).
@@ -226,5 +228,10 @@ const char* name_of(const Ground& ground);
 std::vector<Ground> side_grounds();
 std::vector<Ground> wall_grounds();
 std::vector<Ground> platform_grounds();
+
+// The same stack with all that is built in it weathered to `level` (0 to 2;
+// see Where::weather). What is laid out is the same: the same stones, boards
+// and bricks, older.
+std::vector<Ground> weathered(std::vector<Ground> stack, int level);
 
 }  // namespace spritegen::tiles

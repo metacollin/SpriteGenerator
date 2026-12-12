@@ -133,8 +133,18 @@ Canvas draw_grass(Layout& L, const Where& where) {
 // =============================================================== cobbles ==
 
 namespace cobble {
-enum Ramps { kEarth, kCoolGrey, kWarmGrey, kSlate, kSandstone };
+enum Ramps { kEarth, kCoolGrey, kWarmGrey, kSlate, kSandstone, kMoss };
 enum Kinds { kJoint, kStone };
+
+// Hairline cracks in weathered stones: d two tones darker.
+const Motif kCracks[] = {
+    {5, 4, {"d....", ".dd..", "...d.", "...d."}}, {4, 5, {".d..", ".d..", "..d.", "..dd", "...d"}}, {6, 3, {"dd....", "..dd..", "....dd"}},
+    {3, 5, {"..d", ".d.", ".d.", "d..", "d.."}},  {5, 3, {"...dd", ".dd..", "d...."}},
+};
+// Grass that has taken root in a joint: l a blade in the light, t its tip, k a dark blade.
+const Motif kSprouts[] = {
+    {3, 3, {"t..", "l.k", ".lk"}}, {2, 3, {".t", "kl", "kl"}}, {3, 2, {"t.k", ".l."}}, {1, 2, {"t", "l"}}, {3, 3, {"..t", "k.l", ".kl"}},
+};
 
 // Marks on a stone's flat top: d one tone darker, a one tone lighter.
 const Motif kMarks[] = {
@@ -163,6 +173,7 @@ Inks cobble_inks(const Tint& t) {
         k.add(make_ramp(0.580, 0.026, 285 + j));
         k.add(make_ramp(0.700, 0.055, 60 + j));
     }
+    k.add(moss_ramp(t));  // where the weather has been at it
     return k;
 }
 
@@ -177,11 +188,18 @@ Stones cobble_pieces(Layout& L) {
     return L.stones(1, sp, rp);
 }
 
-Canvas draw_cobble(Layout& L, const Where&) {
+Canvas draw_cobble(Layout& L, const Where& where) {
     using namespace cobble;
     const int w = L.w(), h = L.h();
     const bool wrap = L.wrap();
     const Stones st = cobble_pieces(L);
+    // Weather: moss in the joints and over the rims of the stones, and
+    // stains. On old paving the thick moss leaves only the middles of the
+    // stones bare.
+    const int weather = where.weather;
+    const Read read{wrap};
+    Weather W;
+    if (weather > 0) W = weather_of(L, weather, L.blobs(3, life_rule("B4678/S35678"), 0.5, 30), 20);
     const Labels& piece = st.labels;
     // Joints: a pixel whose right or lower neighbour belongs to another stone.
     // (Reach, in all: 1 for the joints, 1 for the worn corners, 2 for the
@@ -216,16 +234,25 @@ Canvas draw_cobble(Layout& L, const Where&) {
             }
     }
     const Grid depth = depth_in_region(lab, 3, wrap);
+    // Moss: 0 none, 1 a cushion, 2 thick. It covers the joint and the stone
+    // beside it as far as it swells.
+    Grid green(w, h);
+    if (weather > 0)
+        for (std::size_t i = 0; i < green.v.size(); ++i) {
+            const int far = W.thick.v[i] ? 2 : moss_reach(W, i);
+            if (moss_at(W, i, depth.v[i], far)) green.v[i] = W.thick.v[i] ? 2 : 1;  // depth: 0 in a joint
+        }
+    const auto cushion = [&](int x, int y) { return read(green, x, y) != 0; };
     Canvas c(w, h, Ink{kEarth, 2, kJoint}, wrap);
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const uint16_t me = lab.get(x, y);
+            const bool under = Labels::region(at(lab, x, y - 1)) || Labels::region(at(lab, x - 1, y));
             if (!Labels::region(me)) {
                 // joints: deep shadow under a stone, a little light in the open pockets
                 int open = 0;
                 for (int dy = -1; dy <= 1; ++dy)
                     for (int dx = -1; dx <= 1; ++dx) open += !Labels::region(at(lab, x + dx, y + dy));
-                const bool under = Labels::region(at(lab, x, y - 1)) || Labels::region(at(lab, x - 1, y));
                 c.set(x, y, Ink{kEarth, static_cast<uint8_t>(open >= 6 ? 3 : (under ? 1 : 2)), kJoint});
                 continue;
             }
@@ -234,8 +261,13 @@ Canvas draw_cobble(Layout& L, const Where&) {
             const int pick = static_cast<int>(id % 100);
             const uint8_t ramp = pick < 46 ? kCoolGrey : (pick < 74 ? kWarmGrey : (pick < 92 ? kSlate : kSandstone));
             const int base = kMidTone + static_cast<int>((id >> 8) % 4 == 0 ? -1 : ((id >> 8) % 4 == 3 ? 1 : 0));
-            const int tone = std::clamp(base + relief_tone(depth, x, y, wrap), 0, kTones - 1);
-            c.set(x, y, Ink{ramp, static_cast<uint8_t>(tone), kStone});
+            const int relief = relief_tone(depth, x, y, wrap);
+            int tone = base + relief;
+            if (weather > 0) {
+                if (read(W.stain, x, y) != 0 && relief <= 0) --tone;
+                if (cushion(x - 1, y) || cushion(x, y - 1)) --tone;  // in the shadow of the moss
+            }
+            c.set(x, y, Ink{ramp, static_cast<uint8_t>(std::clamp(tone, 0, kTones - 1)), kStone});
         }
     // Small pits and scratches on the flat tops. Every pixel of a mark is
     // tested by itself, so that a mark needs to know no more of the stones
@@ -255,6 +287,40 @@ Canvas draw_cobble(Layout& L, const Where&) {
                 c.tone(x, y, ch == 'a' ? 1 : -1);
             }
     }
+    if (weather == 0) return c;
+    // The moss, on top of what it grows on.
+    const Cover covered{where.cover, wrap};
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            if (!cushion(x, y) || !covered(x, y)) continue;  // (a detail shows wherever it is drawn: only on the paving, then)
+            const bool lit = !cushion(x - 1, y) || !cushion(x, y - 1), dark = !cushion(x + 1, y) || !cushion(x, y + 1);
+            const bool joint = !Labels::region(lab.get(x, y));
+            const bool under = Labels::region(at(lab, x, y - 1)) || Labels::region(at(lab, x - 1, y));
+            c.set(x, y, Ink{kMoss, moss_tone(lit, dark, joint, under, read(green, x, y) == 2, read(W.speckle, x, y)), kCrisp});
+        }
+    // Hairline cracks. Like the marks above, every pixel of one is tested by itself.
+    for (const Spot& s : L.spots(7, weather == 1 ? 15.0 : 10.0, 6, 5)) {
+        const Motif& m = kCracks[(s.id >> 8) % (sizeof kCracks / sizeof kCracks[0])];
+        const bool flip = ((s.id >> 16) & 1) != 0;
+        for (int j = 0; j < m.h; ++j)
+            for (int i = 0; i < m.w; ++i) {
+                const char ch = m.rows[j][flip ? m.w - 1 - i : i];
+                const int x = s.x + i, y = s.y + j;
+                if (ch == '.' || !c.has(x, y) || read(depth, x, y) < 2 || cushion(x, y)) continue;
+                c.tone(x, y, -2);
+            }
+    }
+    // Grass in the joints of old paving: a sprout stands where its foot is on a mossy joint.
+    if (weather >= 2)
+        for (const Spot& s : L.spots(8, 7.0, 3, 3)) {
+            const Motif& m = kSprouts[(s.id >> 8) % (sizeof kSprouts / sizeof kSprouts[0])];
+            const int fx = s.x + 1, fy = s.y + m.h - 1;
+            if (!c.has(fx, fy) || !cushion(fx, fy) || Labels::region(at(lab, fx, fy))) continue;
+            if (where.cover && !Cover{where.cover, wrap}(fx, fy)) continue;
+            stamp(c, m, s.x, s.y, ((s.id >> 16) & 1) != 0, [](char ch, Ink) {
+                return Ink{kMoss, static_cast<uint8_t>(ch == 't' ? 8 : (ch == 'l' ? 7 : 3)), kCrisp};
+            });
+        }
     return c;
 }
 
@@ -550,7 +616,7 @@ Canvas draw_sand(Layout& L, const Where&) {
 // ================================================================ planks ==
 
 namespace planks {
-enum Ramps { kGapRamp, kOak, kPaleWood, kDarkWood };
+enum Ramps { kGapRamp, kOak, kPaleWood, kDarkWood, kFaded, kSilver, kMoss };
 enum Kinds : uint8_t { kGap = 0, kBoard = 1 };
 
 // Boards lie in rows of 8 pixels and are 32 pixels long: one board's length
@@ -563,6 +629,7 @@ const int kOffset[4] = {5, 21, 12, 27};
 
 // What one board looks like.
 struct Board {
+    uint64_t id = 0;
     uint8_t ramp[2] = {kOak, kOak};
     int8_t tone[2] = {0, 0};
     int cut = -1;        // above 0: the board is two shorter ones, which meet here
@@ -579,6 +646,7 @@ uint8_t pick_ramp(uint64_t r) {
 Board make_board(uint64_t id) {
     FeatureRng r(id, salt("plank_board"));
     Board b;
+    b.id = id;
     for (int part = 0; part < 2; ++part) {
         b.ramp[part] = pick_ramp(r.next() >> 16);
         const int t = r.below(10);
@@ -611,18 +679,42 @@ Inks planks_inks(const Tint& t) {
         k.add(make_ramp(0.640, 0.095, 70 + j, 0.9));    // oak
         k.add(make_ramp(0.668, 0.088, 75 + j, 0.9));    // a paler board
         k.add(make_ramp(0.612, 0.094, 64 + j, 0.9));    // a darker one
+        k.add(make_ramp(0.632, 0.056, 74 + j, 0.9));    // a board that has lost its colour
+        k.add(make_ramp(0.640, 0.024, 80 + j, 0.9));    // one that sun and rain have turned silver
     } else {
         k.add(make_ramp(0.30, 0.045, 30 + j));
         k.add(make_ramp(0.550, 0.085, 46 + j, 0.9));
         k.add(make_ramp(0.578, 0.078, 51 + j, 0.9));
         k.add(make_ramp(0.522, 0.084, 41 + j, 0.9));
+        k.add(make_ramp(0.552, 0.048, 48 + j, 0.9));
+        k.add(make_ramp(0.560, 0.020, 285 + j, 0.9));
     }
+    k.add(moss_ramp(t));
     return k;
 }
 
-Canvas draw_planks(Layout& L, const Where&) {
+Canvas draw_planks(Layout& L, const Where& where) {
     using namespace planks;
     const int w = L.w(), h = L.h();
+    // Weather. Boards turn silver one by one, split along the grain from an
+    // end, and lose their corners; where the damp stays they are stained
+    // dark, and moss grows out of the gaps between the rows. On an old floor
+    // the boards have shrunk apart at their ends.
+    const int weather = where.weather;
+    const Read read{L.wrap()};
+    Weather W;
+    Grid green(w, h);  // moss: 0 none, 1 a cushion, 2 thick
+    if (weather > 0) {
+        W = weather_of(L, weather, L.blobs(3, life_rule("B4678/S35678"), 0.5, 30), 20);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const std::size_t i = static_cast<std::size_t>(y) * w + x;
+                const int wy = y + L.oy(), ly = wy - floor_div(wy, kRowH) * kRowH;
+                const int deep = ly == kRowH - 1 ? 0 : std::min(ly + 1, kRowH - 1 - ly);  // from the nearest gap
+                if (moss_at(W, i, deep, moss_reach(W, i))) green.v[i] = W.thick.v[i] ? 2 : 1;
+            }
+    }
+    const auto moss = [&](int x, int y) { return read(green, x, y) != 0; };
     Canvas c(w, h, Ink{kGapRamp, 2, kGap}, L.wrap());
     std::map<std::pair<int, int>, Board> boards;
     for (int y = 0; y < h; ++y)
@@ -641,15 +733,35 @@ Canvas draw_planks(Layout& L, const Where&) {
                 continue;
             }
             const int part = b.cut >= 0 && lx > b.cut ? 1 : 0;
+            // what the years have done to this board
+            const uint64_t age = weather > 0 ? mix64(b.id ^ (0x9E3779B97F4A7C15ULL * static_cast<uint64_t>(part + 1))) : 0;
+            const int faded = weather > 0 ? static_cast<int>(age % 100) : 100;
+            const uint8_t ramp = faded < (weather == 1 ? 8 : 40) ? static_cast<uint8_t>(kSilver)
+                                 : (faded < (weather == 1 ? 40 : 78) ? static_cast<uint8_t>(kFaded) : b.ramp[part]);
             if (lx == kLen - 1 || lx == b.cut) {
-                // a fine line in dark wood: the rows read as long planks
-                c.set(x, y, Ink{b.ramp[part], static_cast<uint8_t>(ly == 0 ? kMidTone - 1 : kMidTone - 3), kBoard});
+                // a fine line in dark wood: the rows read as long planks. (Some old boards have shrunk apart.)
+                if (weather >= 2 && mix64(b.id ^ static_cast<uint64_t>(lx + 1)) % 100 < 35) c.set(x, y, Ink{kGapRamp, static_cast<uint8_t>(ly == 0 ? 3 : 2), kGap});
+                else c.set(x, y, Ink{ramp, static_cast<uint8_t>(ly == 0 ? kMidTone - 1 : kMidTone - 3), kBoard});
                 continue;
             }
             const int first = part ? b.cut + 1 : 0, last = (part || b.cut < 0 ? kLen - 1 : b.cut) - 1;
+            // a corner has broken off
+            if (weather > 0 && (lx == first || lx == last) && (ly == 0 || ly == kRowH - 2) && read(W.chance, x, y) < (weather == 1 ? 60 : 110)) {
+                c.set(x, y, Ink{kGapRamp, 2, kGap});
+                continue;
+            }
             int tone = kMidTone + b.tone[part];
+            // a split along the grain, from one end of the board: open at the end, a hairline further in
+            int split = 0;
+            if (weather > 0 && static_cast<int>((age >> 8) % 100) < (weather == 1 ? 18 : 40)) {
+                const int at_row = 2 + static_cast<int>((age >> 16) % 3);
+                const int len = std::min(5 + static_cast<int>((age >> 24) % 9), last - first - 2);
+                const int from_end = ((age >> 20) & 1) ? last - lx : lx - first;
+                if (ly == at_row && from_end < len) split = from_end < 3 ? 3 : 2;
+            }
             // the face: lit along the top and the left end, shaded along the bottom and the right end
-            if (ly == 0 || (lx == first && ly < kRowH - 2)) tone += 1;
+            if (split) tone -= split;
+            else if (ly == 0 || (lx == first && ly < kRowH - 2)) tone += 1;
             else if (ly == kRowH - 2 || lx == last) tone -= 1;
             else if (b.knot_x >= 0 && lx >= b.knot_x && lx < b.knot_x + 4 && ly >= b.knot_y - 1 && ly <= b.knot_y + 1) {
                 // a knot: a dark eye with a ring around it
@@ -661,8 +773,22 @@ Canvas draw_planks(Layout& L, const Where&) {
             } else if ((lx == first + 2 || lx == last - 2) && (ly == 2 || ly == kRowH - 4)) {
                 tone -= 3;  // nails
             }
-            c.set(x, y, Ink{b.ramp[part], static_cast<uint8_t>(std::clamp(tone, 0, kTones - 1)), kBoard});
+            if (weather > 0) {
+                if (read(W.stain, x, y) != 0 && ly > 0 && !split) --tone;  // damp wood
+                if (moss(x - 1, y) || moss(x, y - 1)) --tone;              // in the shadow of the moss
+            }
+            c.set(x, y, Ink{ramp, static_cast<uint8_t>(std::clamp(tone, 0, kTones - 1)), kBoard});
         }
+    // The moss, on top of what it grows on.
+    const Cover covered{where.cover, L.wrap()};
+    if (weather > 0)
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                if (!moss(x, y) || !covered(x, y)) continue;  // (a detail shows wherever it is drawn: only on the floor, then)
+                const bool lit = !moss(x - 1, y) || !moss(x, y - 1), dark = !moss(x + 1, y) || !moss(x, y + 1);
+                const bool gap = c.get(x, y).kind == kGap;
+                c.set(x, y, Ink{kMoss, moss_tone(lit, dark, gap, gap, read(green, x, y) == 2, read(W.speckle, x, y)), kCrisp});
+            }
     return c;
 }
 

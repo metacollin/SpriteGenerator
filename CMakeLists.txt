@@ -97,6 +97,9 @@ target_link_libraries(spritegen-cli PRIVATE spritegen Threads::Threads)
 add_library(spritetiles STATIC
   cpp/src/tiles/automata.cpp
   cpp/src/tiles/core.cpp
+  cpp/src/tiles/details.cpp
+  cpp/src/tiles/details_side.cpp
+  cpp/src/tiles/details_top.cpp
   cpp/src/tiles/draw.cpp
   cpp/src/tiles/engine.cpp
   cpp/src/tiles/lab.cpp
