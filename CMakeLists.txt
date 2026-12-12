@@ -120,7 +120,7 @@ add_library(spritetiles STATIC
 )
 target_link_libraries(spritetiles PUBLIC spritegen)
 
-add_executable(tilegen cpp/tools/tilegen_main.cpp)
+add_executable(tilegen cpp/tools/tilegen_main.cpp cpp/tools/tilegen_export.cpp)
 target_link_libraries(tilegen PRIVATE spritetiles)
 
 if(SPRITEGEN_BUILD_TESTS)

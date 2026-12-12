@@ -1,0 +1,521 @@
+// tilegen: tile sets and baked maps as files, and the pictures of the README.
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+#include "spritegen/png.hpp"
+#include "spritegen/rng.hpp"
+#include "spritegen/tiles.hpp"
+#include "tilegen.hpp"
+
+using namespace spritegen;
+using namespace spritegen::tiles;
+
+namespace tilegen_tool {
+
+namespace {
+
+// A name as part of the name of a file.
+std::string file_name(std::string name) {
+    std::replace(name.begin(), name.end(), ' ', '_');
+    return name;
+}
+
+// A name as it is compared: small letters, and a space for _ and -.
+std::string plain(std::string name) {
+    for (char& ch : name) ch = (ch == '_' || ch == '-') ? ' ' : static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return name;
+}
+
+std::string stack_names() {
+    std::string s;
+    for (const StackInfo& info : stacks()) s += (s.empty() ? "" : ", ") + std::string(info.name);
+    return s;
+}
+
+std::string ground_names(const std::vector<Ground>& stack) {
+    std::string s;
+    for (std::size_t k = 0; k < stack.size(); ++k) s += (k ? ", " : "") + std::to_string(k) + " " + name_of(stack[k]);
+    return s;
+}
+
+// A ground of the stack by its number or its name; -1 if there is none.
+int ground_of(const std::string& text, const std::vector<Ground>& stack) {
+    if (!text.empty() && std::all_of(text.begin(), text.end(), [](char ch) { return ch >= '0' && ch <= '9'; })) {
+        const int n = text.size() > 3 ? 999 : std::atoi(text.c_str());
+        return n < static_cast<int>(stack.size()) ? n : -1;
+    }
+    for (std::size_t k = 0; k < stack.size(); ++k)
+        if (plain(name_of(stack[k])) == plain(text)) return static_cast<int>(k);
+    return -1;
+}
+
+// "grass/water,3/4" as pairs of grounds of the stack; "all" as none (which StaticSet takes for all).
+std::vector<std::pair<int, int>> pairs_of(const std::string& text, const std::vector<Ground>& stack) {
+    std::vector<std::pair<int, int>> out;
+    if (plain(text) == "all") return out;
+    std::size_t pos = 0;
+    while (pos <= text.size()) {
+        std::size_t end = text.find(',', pos);
+        if (end == std::string::npos) end = text.size();
+        const std::string pair = text.substr(pos, end - pos);
+        const std::size_t slash = pair.find('/');
+        if (slash == std::string::npos) die("--pairs: '" + pair + "' is not a pair of grounds (write them as grass/water)");
+        const int a = ground_of(pair.substr(0, slash), stack), b = ground_of(pair.substr(slash + 1), stack);
+        if (a < 0 || b < 0) die("--pairs: '" + pair + "': the grounds of this stack are " + ground_names(stack));
+        if (a == b) die("--pairs: '" + pair + "' names one ground twice");
+        out.push_back({a, b});
+        pos = end + 1;
+    }
+    return out;
+}
+
+std::string read_text(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) fail("cannot read " + path);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+long differing(const Image& a, const Image& b) {
+    if (a.width != b.width || a.height != b.height) return -1;
+    long n = 0;
+    for (std::size_t i = 0; i < a.rgba.size(); i += 4) n += a.rgba[i] != b.rgba[i] || a.rgba[i + 1] != b.rgba[i + 1] || a.rgba[i + 2] != b.rgba[i + 2] || a.rgba[i + 3] != b.rgba[i + 3];
+    return n;
+}
+
+// ------------------------------------------------------------ static sets ----
+
+// A small map of one pair of grounds, and where it lies on the picture of the samples.
+struct SampleMap {
+    int low = 0, high = 0;
+    int x = 0, y = 0;
+    TileMap map;
+};
+
+// One small map for every pair of the set: an island of the higher ground
+// with a ragged shore. Of up to 64 such islands it is the first that shows
+// all sixteen tiles of the pair.
+std::vector<SampleMap> sample_maps(const StaticSet& set, const std::vector<Ground>& plain_stack, const Staging& g, uint64_t seed) {
+    const int W = 10, H = 5, across = 3, gap = 8;
+    std::vector<SampleMap> out;
+    for (const SetBlock& b : set.blocks()) {
+        if (b.variant != 0) continue;
+        const int n = static_cast<int>(out.size());
+        SampleMap s;
+        s.low = b.low;
+        s.high = b.high;
+        s.x = (n % across) * (W * g.T + gap);
+        s.y = (n / across) * (H * g.T + gap);
+        s.map = TileMap(W, H, g, seed + static_cast<uint64_t>(n));
+        std::vector<uint8_t> best;
+        int best_shown = -1;
+        for (int attempt = 0; attempt < 64 && best_shown < 16; ++attempt) {
+            FeatureRng r = FeatureRng(seed, salt("set_sample")).fork(static_cast<uint64_t>(n) * 64 + static_cast<uint64_t>(attempt));
+            std::vector<uint8_t> high(static_cast<std::size_t>((W + 1) * (H + 1)));
+            for (int j = 0; j <= H; ++j)
+                for (int i = 0; i <= W; ++i) {
+                    const int dx = 2 * i - W, dy = 2 * j - H;         // from the middle, in half tiles
+                    bool in = dx * dx * 49 + dy * dy * 196 < 2401;    // an ellipse 7 by 3.5 half tiles
+                    if (r.below(7) == 0) in = !in;
+                    high[static_cast<std::size_t>(j * (W + 1) + i)] = in;
+                }
+            unsigned seen = 0;
+            for (int j = 0; j < H; ++j)
+                for (int i = 0; i < W; ++i) {
+                    const auto at = [&](int x, int y) { return static_cast<unsigned>(high[static_cast<std::size_t>(y * (W + 1) + x)]); };
+                    seen |= 1u << (at(i + 1, j) + 2 * at(i + 1, j + 1) + 4 * at(i, j + 1) + 8 * at(i, j));
+                }
+            int shown = 0;
+            for (int k = 0; k < 16; ++k) shown += (seen >> k) & 1;
+            if (shown > best_shown) best_shown = shown, best = high;
+        }
+        for (std::size_t k = 0; k < best.size(); ++k) s.map.ground[k] = static_cast<uint8_t>(best[k] ? b.high : b.low);
+        fit_codes(s.map, plain_stack, g);
+        for (uint8_t& v : s.map.codes.variant) v = static_cast<uint8_t>(v % set.variants());
+        out.push_back(std::move(s));
+    }
+    return out;
+}
+
+// The samples as a game puts them together: every tile from its cell of the sheet.
+Image samples_from_sheet(const StaticSet& set, const Image& sheet, const std::vector<SampleMap>& maps, int frame, int w, int h) {
+    const int T = set.tile_size();
+    Image img;
+    img.resize(w, h);
+    for (const SampleMap& s : maps)
+        for (int j = 0; j < s.map.H; ++j)
+            for (int i = 0; i < s.map.W; ++i) {
+                const int cell = set.cell(tile_id(s.map, i, j), frame);
+                if (cell < 0) continue;
+                blit(img, crop(sheet, (cell % set.columns()) * T, (cell / set.columns()) * T, T, T), s.x + i * T, s.y + j * T);
+            }
+    return img;
+}
+
+std::string samples_json(const std::string& set_file, const std::vector<SampleMap>& maps, const std::vector<std::pair<int, std::string>>& frames) {
+    static const char kDigit[] = "0123456789abcdef";
+    std::string s = "{\n  \"tilegen\": 1,\n  \"kind\": \"sample\",\n  \"set\": \"" + set_file + "\",\n";
+    s += "  \"note\": \"Small maps drawn whole by the generator. Put together from the set's sheet by the lookup of the set, they come out the same, pixel for pixel.\",\n";
+    s += "  \"frames\": [";
+    for (std::size_t k = 0; k < frames.size(); ++k)
+        s += std::string(k ? ", " : "") + "{\"frame\": " + std::to_string(frames[k].first) + ", \"image\": \"" + frames[k].second + "\"}";
+    s += "],\n  \"maps\": [\n";
+    for (std::size_t k = 0; k < maps.size(); ++k) {
+        const SampleMap& m = maps[k];
+        const auto rows = [&](const std::vector<uint8_t>& values, int per_row) {
+            std::string out = "[";
+            for (std::size_t at = 0; at < values.size(); ++at) {
+                if (at % static_cast<std::size_t>(per_row) == 0) out += at ? "\", \"" : "\"";
+                out += kDigit[values[at] & 15];
+            }
+            return out + "\"]";
+        };
+        s += "    {\"low\": " + std::to_string(m.low) + ", \"high\": " + std::to_string(m.high) + ", \"x\": " + std::to_string(m.x) + ", \"y\": " + std::to_string(m.y) +
+             ", \"width\": " + std::to_string(m.map.W) + ", \"height\": " + std::to_string(m.map.H) + ",\n";
+        s += "     \"grounds\": " + rows(m.map.ground, m.map.W + 1) + ",\n";
+        s += "     \"codes\": " + rows(m.map.codes.code, m.map.W + 1) + ",\n";
+        s += "     \"variants\": " + rows(m.map.codes.variant, m.map.W) + "}" + (k + 1 < maps.size() ? ",\n" : "\n");
+    }
+    s += "  ]\n}\n";
+    return s;
+}
+
+}  // namespace
+
+void run_set(const Options& o) {
+    if (o.stack.empty()) die("set: say which stack with --stack (there are: " + stack_names() + ")");
+    const std::vector<Ground> plain_stack = stack_of(o.stack);
+    if (plain_stack.empty()) die("no stack called " + o.stack + " (there are: " + stack_names() + ")");
+    const int weather = std::max(0, o.weather);
+    const std::vector<Ground> stack = weathered(plain_stack, weather);
+    Staging g;
+    g.codes = o.codes > 0 ? o.codes : 1;
+    const std::string biome = o.biome.empty() ? "temperate" : o.biome;
+    const int T = g.T;
+    Tiler tiler(stack, g, Tint{find_biome(biome), o.seed}, o.seed);
+
+    SetOptions so;
+    so.pairs = pairs_of(o.pairs, stack);
+    so.variants = o.variants;
+    so.span = o.span > 0 ? o.span : g.codes * g.codes;
+    StaticSet set(tiler, stack, so);
+    // A sheet of 4096 pixels a side is what every graphics card takes: more units to a row while that helps.
+    while (o.span == 0 && set.rows() * T > 4096 && 2 * set.columns() * T <= 4096) {
+        so.span *= 2;
+        set = StaticSet(tiler, stack, so);
+    }
+    const long tiles = 16L * set.units();
+    const long width = static_cast<long>(set.columns()) * T, height = static_cast<long>(set.rows()) * T;
+    if (set.units() == 0) fail("the set has no pairs of grounds");
+    if (tiles > 16384 || width > 16384 || height > 16384)
+        fail("this set would have " + std::to_string(tiles) + " tiles on a sheet of " + std::to_string(width) + " x " + std::to_string(height) +
+             " pixels; I stop at 16384 tiles. Name fewer pairs (--pairs), or take fewer codes or variants. " +
+             "Or bake the map (tilegen bake): that makes only the tiles a map needs.");
+
+    std::string base = "set_" + o.stack;
+    if (!o.biome.empty()) base += "_" + file_name(o.biome);
+    if (g.codes > 1) base += "_c" + std::to_string(g.codes);
+    if (!o.name.empty()) base = o.name;
+    const std::string dir = o.out + "/";
+
+    const Image sheet = set.sheet();
+    SetInfo info;
+    info.image = base + ".png";
+    info.stack = o.stack;
+    info.biome = biome;
+    info.seed = o.seed;
+    info.weather = weather;
+    save(dir + base + ".png", sheet);
+    save_text(dir + base + ".json", set_json(set, info));
+    std::size_t pairs = 0;
+    for (const SetBlock& b : set.blocks()) pairs += b.variant == 0;
+    const auto s_if = [](long n) { return n == 1 ? "" : "s"; };
+    std::printf("%s.png  %d x %d: %ld tiles in %d unit%s of 16 (%zu pair%s of grounds, %d variant%s, %d code%s; the loop has %d frame%s); %d unit%s to a row\n", base.c_str(),
+                sheet.width, sheet.height, tiles, set.units(), s_if(set.units()), pairs, s_if(static_cast<long>(pairs)), set.variants(), s_if(set.variants()), set.codes(),
+                s_if(set.codes()), set.frames(), s_if(set.frames()), set.span(), s_if(set.span()));
+    std::printf("%s.json  the grounds, the blocks and the formula\n", base.c_str());
+    const std::string tsx = set_tsx(set, sheet, info);
+    if (!tsx.empty()) {
+        save_text(dir + base + ".tsx", tsx);
+        std::printf("%s.tsx  for Tiled: the terrain set \"grounds\" and the animations\n", base.c_str());
+    }
+
+    // Small maps of every pair, drawn whole, and what the sheet gives for them.
+    const std::vector<SampleMap> maps = sample_maps(set, plain_stack, g, o.seed);
+    int w = 0, h = 0;
+    for (const SampleMap& s : maps) {
+        w = std::max(w, s.x + s.map.W * T);
+        h = std::max(h, s.y + s.map.H * T);
+    }
+    std::vector<std::pair<int, std::string>> frames;
+    long differ = 0;
+    for (const int frame : {0, 3}) {
+        if (frame > 0 && set.frames() < 2) break;
+        Image whole;
+        whole.resize(w, h);
+        for (const SampleMap& s : maps) blit(whole, tiler.render(s.map, frame), s.x, s.y);
+        const std::string file = base + "_sample" + (frame ? "_f" + std::to_string(frame) : "") + ".png";
+        save(dir + file, whole);
+        frames.push_back({frame, file});
+        differ += differing(whole, samples_from_sheet(set, sheet, maps, frame, w, h));
+    }
+    save_text(dir + base + "_sample.json", samples_json(base + ".json", maps, frames));
+    std::printf("%s_sample.png, %s_sample.json  %zu small map%s drawn whole; put together from the sheet: %ld pixels differ\n", base.c_str(), base.c_str(), maps.size(),
+                s_if(static_cast<long>(maps.size())), differ);
+    if (width > 4096 || height > 4096) std::printf("note: the sheet is larger than 4096 pixels a side, which old graphics cards do not take as one texture\n");
+}
+
+// ------------------------------------------------------------- baked maps ----
+
+namespace {
+
+// A picture of a side view over the sky of its biome.
+Image sky_under(const Baked& b, const Image& picture) {
+    const Biome& biome = biomes()[static_cast<std::size_t>(std::max(0, find_biome(b.biome)))];
+    Image sky = backdrop(b.W * b.T, b.H * b.T, biome.sky_high, biome.sky_low, 7);
+    over(sky, picture);
+    return sky;
+}
+
+// Writes all files of a baked map; returns what it wrote, for the report.
+std::vector<std::string> write_baked(const Baked& b, const std::string& dir, const std::string& base) {
+    std::vector<std::string> files;
+    const auto text = [&](const std::string& file, const std::string& content) {
+        save_text(dir + file, content);
+        files.push_back(file);
+    };
+    const auto picture = [&](const std::string& file, const Image& img) {
+        save(dir + file, img);
+        files.push_back(file);
+    };
+    text(base + ".json", baked_json(b, base));
+    for (std::size_t l = 0; l < b.layers.size(); ++l) {
+        picture(base + "_" + b.layers[l].name + ".png", b.layers[l].sheet);
+        text(base + "_" + b.layers[l].name + ".tsx", baked_tsx(b, l, base));
+    }
+    if (b.things_after >= 0) {
+        picture(base + "_things.png", b.things);
+        picture(base + "_things_layer.png", b.things_layer());
+    }
+    text(base + ".tmx", baked_tmx(b, base));
+    picture(base + "_map.png", b.picture(0));
+    return files;
+}
+
+}  // namespace
+
+void run_bake(const Options& o) {
+    if (o.scene.empty() == o.map.empty()) die("bake: give a sample map with --scene NAME, or a map of your own with --map FILE");
+    MapSpec spec;
+    std::string base;
+    if (!o.scene.empty()) {
+        if (!sample_map(o.scene, o.seed, spec)) {
+            std::string known;
+            for (const std::string& name : sample_names()) known += (known.empty() ? "" : ", ") + name;
+            die("no scene called " + o.scene + " (there are: " + known + ")");
+        }
+        base = o.scene;
+    } else {
+        std::string error;
+        if (!read_map(read_text(o.map), spec, error)) fail(o.map + ": " + error);
+        if (o.seed_given) spec.seed = o.seed;
+        const std::size_t slash = o.map.find_last_of("/\\");
+        base = slash == std::string::npos ? o.map : o.map.substr(slash + 1);
+        if (base.find('.') != std::string::npos && base.find('.') > 0) base = base.substr(0, base.find_last_of('.'));
+    }
+    if (!o.biome.empty()) {
+        spec.biome = o.biome;
+        base += "_" + file_name(o.biome);
+    }
+    if (o.weather >= 0) spec.weather = o.weather;
+    if (o.codes > 0) spec.codes = o.codes;
+    if (o.details >= 0) spec.details = o.details;
+    if (!o.name.empty()) base = o.name;
+    std::string error;
+    if (!check_map(spec, error)) fail(error);
+
+    const Baked b = bake(spec);
+    const std::string dir = o.out + "/";
+    std::vector<std::string> files = write_baked(b, dir, base);
+    std::printf("%s: %d x %d tiles of %d pixels, %s, biome %s, seed %llu, weather %d, %d codes; ", base.c_str(), b.W, b.H, b.T, b.view == View::top ? "top-down" : "side view",
+                b.biome.c_str(), static_cast<unsigned long long>(b.seed), b.weather, b.codes);
+    if (b.frames > 1) std::printf("a loop of %d frames\n", b.frames);
+    else std::printf("nothing moves\n");
+    for (const BakedLayer& layer : b.layers) {
+        std::size_t cells = 0, moving = 0;
+        for (const BakedTile& tile : layer.tiles) {
+            cells += tile.cells.size();
+            moving += tile.cells.size() > 1;
+        }
+        std::printf("  layer %s: %zu different tiles (%zu of them move) in %zu cells on %s_%s.png, %d x %d", layer.name.c_str(), layer.tiles.size(), moving, cells, base.c_str(),
+                    layer.name.c_str(), layer.sheet.width, layer.sheet.height);
+        const long empty = std::count(layer.index.begin(), layer.index.end(), -1);
+        if (empty > 0) std::printf("; %ld of %zu places are empty", empty, layer.index.size());
+        std::printf("\n");
+    }
+    if (b.things_after >= 0)
+        std::printf("  things: %zu placed, %zu different ones on %s_things.png, %d x %d; drawn after layer %s\n", b.placed.size(), b.thing.size(), base.c_str(), b.things.width,
+                    b.things.height, b.layers[static_cast<std::size_t>(b.things_after)].name.c_str());
+    else std::printf("  things: none\n");
+    if (b.view == View::side) {
+        save(dir + base + "_sky.png", sky_under(b, b.picture(0)));
+        files.push_back(base + "_sky.png");
+    }
+    if (b.frames > 1) {
+        // the loop as an animated PNG: every frame as a game draws it
+        std::vector<Image> frames;
+        for (int f = 0; f < b.frames; ++f) frames.push_back(b.picture(f));
+        std::vector<ApngFrame> apng;
+        for (const Image& f : frames) apng.push_back({&f, static_cast<uint16_t>(kFrameMs), 1000});
+        if (!write_file(dir + base + "_anim.png", encode_apng(apng))) fail("cannot write " + dir + base + "_anim.png");
+        files.push_back(base + "_anim.png");
+    }
+    if (!o.scene.empty()) {
+        save_text(dir + base + ".txt", write_map(spec));
+        files.push_back(base + ".txt");
+    }
+    std::string list;
+    for (const std::string& f : files) list += (list.empty() ? "" : ", ") + f;
+    std::printf("  files: %s\n", list.c_str());
+}
+
+// ---------------------------------------------------------------- gallery ----
+
+namespace {
+
+// The small map of the README: a pond with a sandy shore, a path of dirt and
+// a corner of cobbles on grass.
+const char* const kPond =
+    "# A pond with a sandy shore, a path and a corner of cobbles, on grass.\n"
+    "view top\n"
+    "biome temperate\n"
+    "seed 3\n"
+    "weather 1\n"
+    "layer top\n"
+    "44444444444\n"
+    "44422224444\n"
+    "44221122444\n"
+    "42211112244\n"
+    "42211112234\n"
+    "44222222334\n"
+    "44443333355\n"
+    "44443344555\n";
+
+MapSpec sample(const char* name, uint64_t seed, const char* biome) {
+    MapSpec spec;
+    if (!sample_map(name, seed, spec)) fail(std::string("no sample map called ") + name);
+    spec.biome = biome;
+    return spec;
+}
+
+}  // namespace
+
+void run_gallery(const Options& o) {
+    const std::string dir = o.out + "/";
+    const uint64_t seed = o.seed;
+    const auto report = [&](const char* file, const Image& img, const char* what) {
+        save(dir + file, img);
+        std::printf("%-22s %4d x %-4d %s\n", file, img.width, img.height, what);
+    };
+    // Pictures for a page that is some 830 pixels wide: all at their own size, small text.
+    SheetOptions page;
+    page.zoom = 1;
+    page.gap = 8;
+    page.text_scale = 1;
+    // Whole scenes.
+    const Baked coast = bake(sample("coast", seed, "temperate"));
+    report("coast.png", coast.picture(0), "the coast, baked: tiles and things");
+    report("village_autumn.png", bake(sample("village", seed, "autumn")).picture(0), "the village in autumn");
+    report("badlands_ashlands.png", bake(sample("badlands", seed, "ashlands")).picture(0), "the badlands in the ashlands");
+    {
+        const Baked side = bake(sample("side", seed, "twilight"));
+        report("side_twilight.png", sky_under(side, side.picture(0)), "the side view at twilight, over its sky");
+    }
+    // The water in motion: a piece of the coast, all frames of the loop.
+    {
+        std::vector<Image> frames;
+        for (int f = 0; f < coast.frames; ++f) frames.push_back(crop(coast.picture(f), 0, 4 * 32, 9 * 32, 6 * 32));
+        std::vector<ApngFrame> apng;
+        for (const Image& f : frames) apng.push_back({&f, static_cast<uint16_t>(kFrameMs), 1000});
+        if (!write_file(dir + "coast_water.png", encode_apng(apng))) fail("cannot write " + dir + "coast_water.png");
+        std::printf("%-22s %4d x %-4d %s\n", "coast_water.png", frames[0].width, frames[0].height, "a piece of the coast in motion (animated PNG)");
+    }
+    // Every biome: the same piece of the coast.
+    {
+        std::vector<SheetItem> items;
+        for (const Biome& biome : biomes()) {
+            const Baked b = std::string(biome.name) == "temperate" ? coast : bake(sample("coast", seed, biome.name));
+            items.push_back({crop(b.picture(0), 6 * 32, 4 * 32, 8 * 32, 5 * 32), {biome.name}, 0});
+        }
+        page.columns = 3;
+        report("biomes.png", make_sheet("One map in the nine biomes", items, page), "a piece of the coast in every biome");
+    }
+    // Classic and rich matching: the same map and tiles of the same grounds.
+    {
+        MapSpec spec = sample("coast", seed, "temperate");
+        spec.details = 0;
+        spec.codes = 1;
+        const Image classic = bake(spec).picture(0);
+        spec.codes = 0;
+        const Image rich = bake(spec).picture(0);
+        std::vector<SheetItem> items;
+        items.push_back({crop(classic, 0, 2 * 32, 11 * 32, 8 * 32), {"classic: 16 tiles for two grounds;", "every border crosses the edge of a tile in its middle"}, 0});
+        items.push_back({crop(rich, 0, 2 * 32, 11 * 32, 8 * 32), {"rich: every corner has a code (one of four here);", "the codes say where a border crosses the edges"}, 0});
+        page.columns = 2;
+        report("matching.png", make_sheet("One map, classic and with rich matching", items, page), "classic and rich matching side by side");
+    }
+    // A classic set: four pairs of the top-down grounds.
+    {
+        const std::vector<Ground> stack = top_grounds();
+        Staging g;
+        g.codes = 1;
+        Tiler tiler(stack, g, Tint{0, seed}, seed);
+        SetOptions so;
+        so.pairs = {{2, 4}, {3, 4}, {4, 5}, {5, 6}};  // sand, dirt, grass, cobble, planks
+        const StaticSet set(tiler, stack, so);
+        report("classic_set.png", set.sheet(), "a classic set: sand/grass, dirt/grass, grass/cobble, cobble/planks");
+    }
+    // A baked map and what it is made of: the map and its things on the left, the sheet of its tiles on the right.
+    {
+        MapSpec spec;
+        std::string error;
+        if (!read_map(kPond, spec, error)) fail("the pond: " + error);
+        if (o.seed_given) spec.seed = seed;
+        const Baked b = bake(spec);
+        const Image map = b.picture(0);
+        const Image& sheet = b.layers[0].sheet;
+        std::size_t cells = 0, moving = 0;
+        for (const BakedTile& tile : b.layers[0].tiles) {
+            cells += tile.cells.size();
+            moving += tile.cells.size() > 1;
+        }
+        const int gap = page.gap, line = 9, title = 18 + gap;
+        const int left = std::max(map.width, b.things.width), top = gap + title;
+        Image board;
+        board.resize(gap + left + gap + sheet.width + gap, top + std::max(map.height + 4 + line + gap + b.things.height + 4 + 2 * line, sheet.height + 4 + 2 * line) + gap);
+        fill_rect(board, 0, 0, board.width, board.height, page.background);
+        draw_text(board, gap, gap, "A baked map, the sheet of its tiles and the sheet of its things", page.text, 2);
+        blit(board, map, gap, top);
+        int y = top + map.height + 4;
+        draw_text(board, gap, y, "the map: " + std::to_string(b.W) + " x " + std::to_string(b.H) + " tiles", page.text, 1);
+        y += line + gap;
+        over_at(board, b.things, gap, y);
+        y += b.things.height + 4;
+        draw_text(board, gap, y, "its things: " + std::to_string(b.thing.size()) + " different ones,", page.text, 1);
+        draw_text(board, gap, y + line, "put at " + std::to_string(b.placed.size()) + " places", page.dim_text, 1);
+        const int x = gap + left + gap;
+        over_at(board, sheet, x, top);  // the cells left over stay dark
+        draw_text(board, x, top + sheet.height + 4, "its tiles: " + std::to_string(b.layers[0].tiles.size()) + " different ones, each once;", page.text, 1);
+        draw_text(board, x, top + sheet.height + 4 + line,
+                  "then the other frames of the " + std::to_string(moving) + " that move (" + std::to_string(cells) + " cells in all)", page.dim_text, 1);
+        report("baked.png", board, "a baked map and what it is made of");
+        save_text(dir + "pond.txt", kPond);
+        std::printf("%-22s             %s\n", "pond.txt", "the map of baked.png as text");
+    }
+}
+
+}  // namespace tilegen_tool

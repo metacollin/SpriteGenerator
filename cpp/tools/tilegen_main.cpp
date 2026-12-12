@@ -20,6 +20,15 @@
 //   tilegen palettes [--out DIR]  the palettes (biomes): the same four scenes
 //                                 in every one of them, the two worlds and
 //                                 the palettes painted over them
+//   tilegen set --stack NAME      a static tile set for use in a game or an
+//                                 editor: a sheet with every tile of pairs of
+//                                 grounds, found by a formula; a JSON that
+//                                 says how; a Tiled tileset for classic sets
+//   tilegen bake --scene NAME | --map FILE
+//                                 a baked map: the tiles one map needs, each
+//                                 once, the table of which lies where, the
+//                                 detail layer, and a map for Tiled
+//   tilegen gallery [--out DIR]   the pictures of the README (docs/tiles)
 //   tilegen hero [--out DIR]      the hero materials in full colour (32 px)
 //   tilegen lab [--out DIR]       the automata lab: every candidate rule at
 //                                 tile scale, on labelled sheets
@@ -37,24 +46,35 @@
 #include "spritegen/gif.hpp"
 #include "spritegen/png.hpp"
 #include "spritegen/tiles.hpp"
+#include "tilegen.hpp"
 
 using namespace spritegen;
 using namespace spritegen::tiles;
+using namespace tilegen_tool;
 
 namespace {
 
-struct Options {
-    std::string command;
-    std::string out = "tiles_out";
-    uint64_t seed = 1;
-    int codes = 0;  // 0: as the staging has it
-    std::string biome;  // palettes: this one alone
-};
-
 void usage(FILE* f) {
     std::fprintf(f,
-                 "usage: tilegen <command> [--out DIR] [--seed N] [--codes N] [--biome NAME]\n"
-                 "commands:\n"
+                 "usage: tilegen <command> [--out DIR] [--seed N] [--codes N] [--biome NAME] ...\n"
+                 "commands for tiles to use:\n"
+                 "  set      a static tile set: every tile of pairs of grounds on one sheet (PNG), a JSON with the\n"
+                 "           formula that finds a tile, and for classic sets a Tiled tileset (.tsx)\n"
+                 "             --stack NAME     top, raised, village, badlands; side, wall, platform\n"
+                 "             --pairs LIST     all (the default), or pairs of grounds by name or number: grass/water,3/4\n"
+                 "             --codes N        1 (the default): a classic set; 2 or 3: a rich set\n"
+                 "             --variants N     interiors per tile: 1 (the default) to 4\n"
+                 "             --span N         units of 16 tiles in a row of the sheet (chosen by the size of the sheet if left out)\n"
+                 "             --weather N      how old the built grounds are: 0 (the default) to 2\n"
+                 "  bake     a baked map: per layer a sheet with every tile the map needs, a JSON with the table of\n"
+                 "           which lies where and the detail layer, a picture of the map, and a map for Tiled (.tmx)\n"
+                 "             --scene NAME     a sample map: coast, raised, village, badlands, side (also written as text)\n"
+                 "             --map FILE       a map as text (what --scene writes shows the format)\n"
+                 "             --weather N, --codes N, --details X (how much of the detail layer; 0: none),\n"
+                 "             --seed N, --biome NAME: these go before what the map says\n"
+                 "  set and bake name their files after what they make; --name BASE gives another name\n"
+                 "  gallery  the pictures of the README\n"
+                 "commands for pictures to judge the look by:\n"
                  "  top      the top-down grounds at 32 px with rich matching: scenes, tiles, swatches;\n"
                  "           the scene in motion; the scene with raised ground\n"
                  "  side     the side view at 32 px: a scene in three layers of tiles, close-ups, swatches\n"
@@ -67,15 +87,93 @@ void usage(FILE* f) {
                  "  lab      the automata lab: every candidate rule on labelled sheets\n"
                  "  legacy   the first look prototype (16 px): scenes, swatches, corner sets\n"
                  "options:\n"
-                 "  --codes N   top, side, more, dress, palettes: values a corner code can take (1 to 16; 1 gives classic sets)\n"
-                 "  --biome NAME   palettes: that one alone (a name in quotes if it has a space)\n");
+                 "  --out DIR      where the files go (the directory must be there; tiles_out if left out)\n"
+                 "  --seed N       another seed, other tiles (1 if left out)\n"
+                 "  --codes N      top, side, more, dress, palettes: values a corner code can take (1 to 16; 1 gives classic sets)\n"
+                 "  --biome NAME   the palette (a name in quotes if it has a space); palettes: that one alone\n");
 }
+
+}  // namespace
+
+namespace tilegen_tool {
 
 [[noreturn]] void die(const std::string& msg) {
     std::fprintf(stderr, "tilegen: %s\n", msg.c_str());
     usage(stderr);
     std::exit(2);
 }
+
+[[noreturn]] void fail(const std::string& msg) {
+    std::fprintf(stderr, "tilegen: %s\n", msg.c_str());
+    std::exit(1);
+}
+
+void save(const std::string& path, const Image& img) {
+    if (!write_png(path, img)) fail("cannot write " + path + " (does the directory exist?)");
+}
+
+void save_text(const std::string& path, const std::string& text) {
+    if (!write_file(path, std::vector<uint8_t>(text.begin(), text.end()))) fail("cannot write " + path + " (does the directory exist?)");
+}
+
+// Writes frames as an animated PNG (exact colours) and as a GIF. A GIF holds
+// 255 colours: of more it keeps the commonest, and every other pixel gets
+// the nearest of them. Returns how many colours the GIF had to do without.
+int save_animation(const std::string& base, const std::vector<Image>& frames, int centiseconds) {
+    std::vector<ApngFrame> apng;
+    for (const Image& f : frames) apng.push_back({&f, static_cast<uint16_t>(centiseconds), 100});
+    if (!write_file(base + ".png", encode_apng(apng))) fail("cannot write " + base + ".png");
+    const std::vector<uint16_t> delays(frames.size(), static_cast<uint16_t>(centiseconds));
+    std::vector<uint8_t> gif = encode_gif(frames, delays);
+    int dropped = 0;
+    if (gif.empty()) {
+        std::map<uint32_t, long> uses;
+        for (const Image& f : frames)
+            for (int y = 0; y < f.height; ++y)
+                for (int x = 0; x < f.width; ++x) ++uses[f.get(x, y)];
+        std::vector<std::pair<long, uint32_t>> order;
+        for (const auto& [colour, n] : uses) order.push_back({-n, colour});
+        std::sort(order.begin(), order.end());
+        std::vector<uint32_t> keep;
+        for (std::size_t k = 0; k < order.size() && k < 255; ++k) keep.push_back(order[k].second);
+        dropped = static_cast<int>(order.size() - keep.size());
+        PaletteMap palette;
+        if (!palette.set(keep)) fail("cannot build a palette for " + base + ".gif");
+        std::vector<std::vector<uint8_t>> indices;
+        for (const Image& f : frames) indices.push_back(palette.indices(f));
+        gif = encode_gif(frames[0].width, frames[0].height, palette, indices, delays);
+    }
+    if (!write_file(base + ".gif", gif)) fail("cannot write " + base + ".gif");
+    return dropped;
+}
+
+// A backdrop to put tiles over: bands of colour from `top` down to `bottom`.
+Image backdrop(int w, int h, uint32_t top, uint32_t bottom, int bands) {
+    Image img;
+    img.resize(w, h);
+    for (int y = 0; y < h; ++y) {
+        const int band = y * bands / h;
+        uint32_t colour = 0xFF000000u;
+        for (int k = 0; k < 3; ++k) {
+            const int a = static_cast<int>((top >> (8 * k)) & 255), b = static_cast<int>((bottom >> (8 * k)) & 255);
+            colour |= static_cast<uint32_t>(a + (b - a) * band / std::max(1, bands - 1)) << (8 * k);
+        }
+        for (int x = 0; x < w; ++x) img.set(x, y, colour);
+    }
+    return img;
+}
+
+Image crop(const Image& src, int x, int y, int w, int h) {
+    Image out;
+    out.resize(w, h);
+    for (int j = 0; j < h; ++j)
+        for (int i = 0; i < w; ++i) out.set(i, j, src.get(x + i, y + j));
+    return out;
+}
+
+}  // namespace tilegen_tool
+
+namespace {
 
 Options parse(int argc, char** argv) {
     Options o;
@@ -85,11 +183,33 @@ Options parse(int argc, char** argv) {
             if (i + 1 >= argc) die("missing value for " + a);
             return argv[++i];
         };
+        // a whole number within limits
+        const auto number = [&](int low, int high) {
+            const std::string v = value();
+            char* end = nullptr;
+            const long n = std::strtol(v.c_str(), &end, 10);
+            if (v.empty() || *end != 0 || n < low || n > high) die(a + " takes " + std::to_string(low) + " to " + std::to_string(high));
+            return static_cast<int>(n);
+        };
         if (a == "--out") o.out = value();
-        else if (a == "--seed") o.seed = std::strtoull(value().c_str(), nullptr, 10);
-        else if (a == "--codes") {
-            o.codes = std::atoi(value().c_str());
-            if (o.codes < 1 || o.codes > 16) die("--codes takes 1 to 16");
+        else if (a == "--seed") {
+            o.seed = std::strtoull(value().c_str(), nullptr, 10);
+            o.seed_given = true;
+        }
+        else if (a == "--codes") o.codes = number(1, 16);
+        else if (a == "--name") o.name = value();
+        else if (a == "--stack") o.stack = value();
+        else if (a == "--pairs") o.pairs = value();
+        else if (a == "--variants") o.variants = number(1, 4);
+        else if (a == "--span") o.span = number(1, 64);
+        else if (a == "--weather") o.weather = number(0, 2);
+        else if (a == "--scene") o.scene = value();
+        else if (a == "--map") o.map = value();
+        else if (a == "--details") {
+            const std::string v = value();
+            char* end = nullptr;
+            o.details = std::strtod(v.c_str(), &end);
+            if (v.empty() || *end != 0 || !(o.details >= 0 && o.details <= 4)) die("--details takes 0 to 4");
         }
         else if (a == "--biome") {
             o.biome = value();
@@ -110,45 +230,10 @@ Options parse(int argc, char** argv) {
     return o;
 }
 
-void save(const std::string& path, const Image& img) {
-    if (!write_png(path, img)) die("cannot write " + path + " (does the directory exist?)");
-}
-
 long differing_pixels(const Image& a, const Image& b) {
     long diff = 0;
     for (std::size_t i = 0; i < a.rgba.size(); i += 4) diff += std::memcmp(&a.rgba[i], &b.rgba[i], 4) != 0;
     return diff;
-}
-
-// Writes frames as an animated PNG (exact colours) and as a GIF. A GIF holds
-// 255 colours: of more it keeps the commonest, and every other pixel gets
-// the nearest of them. Returns how many colours the GIF had to do without.
-int save_animation(const std::string& base, const std::vector<Image>& frames, int centiseconds) {
-    std::vector<ApngFrame> apng;
-    for (const Image& f : frames) apng.push_back({&f, static_cast<uint16_t>(centiseconds), 100});
-    if (!write_file(base + ".png", encode_apng(apng))) die("cannot write " + base + ".png");
-    const std::vector<uint16_t> delays(frames.size(), static_cast<uint16_t>(centiseconds));
-    std::vector<uint8_t> gif = encode_gif(frames, delays);
-    int dropped = 0;
-    if (gif.empty()) {
-        std::map<uint32_t, long> uses;
-        for (const Image& f : frames)
-            for (int y = 0; y < f.height; ++y)
-                for (int x = 0; x < f.width; ++x) ++uses[f.get(x, y)];
-        std::vector<std::pair<long, uint32_t>> order;
-        for (const auto& [colour, n] : uses) order.push_back({-n, colour});
-        std::sort(order.begin(), order.end());
-        std::vector<uint32_t> keep;
-        for (std::size_t k = 0; k < order.size() && k < 255; ++k) keep.push_back(order[k].second);
-        dropped = static_cast<int>(order.size() - keep.size());
-        PaletteMap palette;
-        if (!palette.set(keep)) die("cannot build a palette for " + base + ".gif");
-        std::vector<std::vector<uint8_t>> indices;
-        for (const Image& f : frames) indices.push_back(palette.indices(f));
-        gif = encode_gif(frames[0].width, frames[0].height, palette, indices, delays);
-    }
-    if (!write_file(base + ".gif", gif)) die("cannot write " + base + ".gif");
-    return dropped;
 }
 
 void run_lab(const Options& o) {
@@ -160,14 +245,6 @@ void run_lab(const Options& o) {
     for (const Image& f : lab_lava_frames(o.seed)) lava.push_back(upscale(f, 4));
     save_animation(o.out + "/lab_lava", lava, 14);
     std::printf("lab_lava.png, lab_lava.gif  %zu frames\n", lava.size());
-}
-
-Image crop(const Image& src, int x, int y, int w, int h) {
-    Image out;
-    out.resize(w, h);
-    for (int j = 0; j < h; ++j)
-        for (int i = 0; i < w; ++i) out.set(i, j, src.get(x + i, y + j));
-    return out;
 }
 
 // The hero materials in full colour. Each is drawn as one piece of material
@@ -501,22 +578,6 @@ void run_more(const Options& o) {
     so.columns = 4;
     so.zoom = 1;
     save(o.out + "/more_swatches.png", make_sheet("The new grounds over 8 x 8 tiles: classic and rich", swatches, so));
-}
-
-// A backdrop to put tiles over: bands of colour from `top` down to `bottom`.
-Image backdrop(int w, int h, uint32_t top, uint32_t bottom, int bands) {
-    Image img;
-    img.resize(w, h);
-    for (int y = 0; y < h; ++y) {
-        const int band = y * bands / h;
-        uint32_t colour = 0xFF000000u;
-        for (int k = 0; k < 3; ++k) {
-            const int a = static_cast<int>((top >> (8 * k)) & 255), b = static_cast<int>((bottom >> (8 * k)) & 255);
-            colour |= static_cast<uint32_t>(a + (b - a) * band / std::max(1, bands - 1)) << (8 * k);
-        }
-        for (int x = 0; x < w; ++x) img.set(x, y, colour);
-    }
-    return img;
 }
 
 // Squares in two greys: what shows through is transparent.
@@ -1228,6 +1289,9 @@ int main(int argc, char** argv) {
     else if (o.command == "more") run_more(o);
     else if (o.command == "dress") run_dress(o);
     else if (o.command == "palettes") run_palettes(o);
+    else if (o.command == "set") run_set(o);
+    else if (o.command == "bake") run_bake(o);
+    else if (o.command == "gallery") run_gallery(o);
     else if (o.command == "lab") run_lab(o);
     else if (o.command == "hero") run_hero(o);
     else if (o.command == "legacy") run_legacy(o);
