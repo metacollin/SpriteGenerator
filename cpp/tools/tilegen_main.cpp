@@ -17,6 +17,9 @@
 //                                 grass, flowers, reeds, vines ...), sheets
 //                                 of the things, and the built grounds as
 //                                 laid, worn and old
+//   tilegen palettes [--out DIR]  the palettes (biomes): the same four scenes
+//                                 in every one of them, the two worlds and
+//                                 the palettes painted over them
 //   tilegen hero [--out DIR]      the hero materials in full colour (32 px)
 //   tilegen lab [--out DIR]       the automata lab: every candidate rule at
 //                                 tile scale, on labelled sheets
@@ -45,11 +48,12 @@ struct Options {
     std::string out = "tiles_out";
     uint64_t seed = 1;
     int codes = 0;  // 0: as the staging has it
+    std::string biome;  // palettes: this one alone
 };
 
 void usage(FILE* f) {
     std::fprintf(f,
-                 "usage: tilegen <command> [--out DIR] [--seed N] [--codes N]\n"
+                 "usage: tilegen <command> [--out DIR] [--seed N] [--codes N] [--biome NAME]\n"
                  "commands:\n"
                  "  top      the top-down grounds at 32 px with rich matching: scenes, tiles, swatches;\n"
                  "           the scene in motion; the scene with raised ground\n"
@@ -57,11 +61,14 @@ void usage(FILE* f) {
                  "  more     more top-down grounds: cracked earth, lava, thatch, rugs; a village and badlands\n"
                  "  dress    the detail layer and the weather: dressed scenes, the things by themselves,\n"
                  "           and the built grounds as laid, worn and old\n"
+                 "  palettes the same scenes in every palette (biome): the two worlds, and the palettes\n"
+                 "           painted over them\n"
                  "  hero     the hero materials in full colour (32 px)\n"
                  "  lab      the automata lab: every candidate rule on labelled sheets\n"
                  "  legacy   the first look prototype (16 px): scenes, swatches, corner sets\n"
                  "options:\n"
-                 "  --codes N   top, side, more, dress: values a corner code can take (1 to 16; 1 gives classic sets)\n");
+                 "  --codes N   top, side, more, dress, palettes: values a corner code can take (1 to 16; 1 gives classic sets)\n"
+                 "  --biome NAME   palettes: that one alone (a name in quotes if it has a space)\n");
 }
 
 [[noreturn]] void die(const std::string& msg) {
@@ -83,6 +90,14 @@ Options parse(int argc, char** argv) {
         else if (a == "--codes") {
             o.codes = std::atoi(value().c_str());
             if (o.codes < 1 || o.codes > 16) die("--codes takes 1 to 16");
+        }
+        else if (a == "--biome") {
+            o.biome = value();
+            if (find_biome(o.biome) < 0) {
+                std::string known;
+                for (const Biome& b : biomes()) known += (known.empty() ? "" : ", ") + std::string(b.name);
+                die("no biome called " + o.biome + " (there are: " + known + ")");
+            }
         }
         else if (a == "--help" || a == "-h") {
             usage(stdout);
@@ -1014,6 +1029,102 @@ void run_dress(const Options& o) {
     }
 }
 
+// The palettes: four scenes (a coast, a village, badlands, a side view) with
+// their things and a little weather, the same maps in every palette.
+void run_palettes(const Options& o) {
+    Staging rich;
+    if (o.codes > 0) rich.codes = o.codes;
+    Staging tall = rich;  // the side view
+    tall.codes = o.codes > 0 ? o.codes : 6;
+    const int T = rich.T;
+    const uint64_t seed = o.seed;
+    struct Scene {
+        const char* name;
+        std::vector<Ground> stack;
+        TileMap (*map)(uint64_t, const Staging&);
+    };
+    const Scene scenes[] = {{"coast", top_grounds(), top_map}, {"village", village_grounds(), village_map}, {"badlands", badlands_grounds(), badlands_map}};
+    const TileMap maps[] = {scenes[0].map(seed, rich), scenes[1].map(seed, rich), scenes[2].map(seed, rich)};
+    const SideMaps side = side_maps(seed, tall);
+    const std::vector<Ground> side_stacks[3] = {weathered(wall_grounds(), 1), weathered(side_grounds(), 1), weathered(platform_grounds(), 1)};
+    const std::vector<Biome>& all = biomes();
+    // how many things of each kind were put, in words
+    const auto tally = [](const DetailSet& set, const std::vector<Placed>& placed) {
+        std::string out;
+        for (const std::string& kind : set.kinds()) {
+            int n = 0;
+            for (const Placed& p : placed) n += set.details()[static_cast<std::size_t>(p.detail)].kind == kind;
+            if (n > 0) out += (out.empty() ? "" : ", ") + std::to_string(n) + " " + kind;
+        }
+        return out;
+    };
+    std::vector<SheetItem> sheets[4];
+    for (std::size_t b = 0; b < all.size(); ++b) {
+        if (!o.biome.empty() && o.biome != all[b].name) continue;
+        const Tint tint{static_cast<int>(b), seed};
+        std::string file = all[b].name;
+        std::replace(file.begin(), file.end(), ' ', '_');
+        const std::vector<std::string> caption = {all[b].name, all[b].note};
+        std::vector<SheetItem> board;
+        long differ = 0;
+        std::size_t things = 0;
+        int colours = 0;
+        const DetailSet top_things(View::top, tint, seed);
+        for (int n = 0; n < 3; ++n) {
+            const std::vector<Ground> stack = weathered(scenes[n].stack, 1);
+            Tiler tiler(stack, rich, tint, seed);
+            Image scene = tiler.assemble(maps[n]);
+            differ += differing_pixels(scene, tiler.render(maps[n]));
+            const std::vector<Placed> placed = top_things.scatter(tiler.grounds(maps[n]), stack, seed);
+            top_things.draw(scene, placed);
+            things += placed.size();
+            colours = std::max(colours, count_colors(scene));
+            std::printf("  %s %s: %s\n", all[b].name, scenes[n].name, tally(top_things, placed).c_str());
+            save(o.out + "/palette_" + file + "_" + scenes[n].name + ".png", scene);
+            board.push_back({scene, {scenes[n].name}, 0});
+            sheets[n].push_back({scene, caption, 0});
+        }
+        {
+            const int w = side.terrain.W * T, h = side.terrain.H * T;
+            Image scene = backdrop(w, h, all[b].sky_high, all[b].sky_low, 7);
+            const DetailSet side_things(View::side, tint, seed);
+            for (int k = 0; k < 3; ++k) {
+                const TileMap& m = k == 0 ? side.wall : (k == 1 ? side.terrain : side.platform);
+                Tiler tiler(side_stacks[k], tall, tint, seed);
+                const Image layer = tiler.assemble(m);
+                differ += differing_pixels(layer, tiler.render(m));
+                over(scene, layer);
+                if (k != 1) continue;
+                const std::vector<Placed> placed = side_things.scatter(tiler.grounds(m), side_stacks[k], seed);
+                side_things.draw(scene, placed);
+                things += placed.size();
+                std::printf("  %s side view: %s\n", all[b].name, tally(side_things, placed).c_str());
+            }
+            colours = std::max(colours, count_colors(scene));
+            save(o.out + "/palette_" + file + "_side.png", scene);
+            board.push_back({scene, {"side view"}, 0});
+            sheets[3].push_back({scene, caption, 0});
+        }
+        SheetOptions so;
+        so.columns = 2;
+        so.zoom = 1;
+        save(o.out + "/palette_" + file + ".png", make_sheet(std::string(all[b].name) + ": " + all[b].note, board, so));
+        std::printf("palette %zu %s (over world %d): %zu things in four scenes, up to %d colours in one; assembled vs whole: %ld pixels differ\n", b, all[b].name,
+                    all[b].world, things, colours, differ);
+    }
+    if (!o.biome.empty()) return;
+    static const char* const kSheet[4] = {"coast", "village", "badlands", "side"};
+    static const char* const kTitle[4] = {"The palettes: one coast in every biome (the same map and the same shapes; the inks change, and how much there is of each small thing)",
+                                          "The palettes: one village in every biome", "The palettes: badlands in every biome",
+                                          "The palettes: one side view in every biome"};
+    for (int n = 0; n < 4; ++n) {
+        SheetOptions so;
+        so.columns = 3;
+        so.zoom = 1;
+        save(o.out + "/palettes_" + kSheet[n] + ".png", make_sheet(kTitle[n], sheets[n], so));
+    }
+}
+
 // The first look prototype, kept as the baseline that later rounds are compared with.
 void run_legacy(const Options& o) {
     static const int kShow[] = {kGrass, kDirt, kSand, kWater, kCobble, kPlanks, kSoil, kDeep, kRock, kBrick, kWood, kBgWall};
@@ -1116,6 +1227,7 @@ int main(int argc, char** argv) {
     else if (o.command == "side") run_side(o);
     else if (o.command == "more") run_more(o);
     else if (o.command == "dress") run_dress(o);
+    else if (o.command == "palettes") run_palettes(o);
     else if (o.command == "lab") run_lab(o);
     else if (o.command == "hero") run_hero(o);
     else if (o.command == "legacy") run_legacy(o);
