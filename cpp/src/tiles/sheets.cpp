@@ -1,0 +1,585 @@
+// Tile sheets and baked maps (see sheets.hpp): static sets, maps as text,
+// and the baker. What is written to files is in sheets_files.cpp.
+#include "spritegen/tiles/sheets.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+
+#include "spritegen/tiles/scenes.hpp"
+
+namespace spritegen::tiles {
+
+// ================================================================ stacks ==
+
+namespace {
+
+struct StackEntry {
+    const char* name;
+    View view;
+    std::vector<Ground> (*make)();
+};
+const StackEntry kStacks[] = {
+    {"top", View::top, top_grounds},           {"raised", View::top, raised_grounds}, {"village", View::top, village_grounds},
+    {"badlands", View::top, badlands_grounds}, {"side", View::side, side_grounds},    {"wall", View::side, wall_grounds},
+    {"platform", View::side, platform_grounds},
+};
+
+const StackEntry* find_stack(std::string_view name) {
+    for (const StackEntry& e : kStacks)
+        if (name == e.name) return &e;
+    return nullptr;
+}
+
+// "0 deep water, 1 water, 2 sand ..."
+std::string grounds_note(const std::vector<Ground>& stack) {
+    std::string s;
+    for (std::size_t k = 0; k < stack.size(); ++k) s += (k ? ", " : "") + std::to_string(k) + " " + name_of(stack[k]);
+    return s;
+}
+
+// Copies a rectangle of `src` to (dx, dy) of `dst`. Must fit.
+void copy_rect(Image& dst, int dx, int dy, const Image& src, int sx, int sy, int w, int h) {
+    for (int y = 0; y < h; ++y) std::memcpy(dst.pixel(dx, dy + y), src.pixel(sx, sy + y), static_cast<std::size_t>(w) * 4);
+}
+
+Image cut(const Image& src, int x, int y, int w, int h) {
+    Image out;
+    out.resize(w, h);
+    copy_rect(out, 0, 0, src, x, y, w, h);
+    return out;
+}
+
+// True if the picture shows nothing: every pixel is fully transparent.
+bool blank(const Image& img) {
+    for (int y = 0; y < img.height; ++y) {
+        const uint8_t* row = img.pixel(0, y);
+        for (int x = 0; x < img.width; ++x)
+            if (row[x * 4 + 3] != 0) return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+const std::vector<StackInfo>& stacks() {
+    static const std::vector<std::string> notes = [] {
+        std::vector<std::string> out;
+        for (const StackEntry& e : kStacks) out.push_back(grounds_note(e.make()));
+        return out;
+    }();
+    static const std::vector<StackInfo> all = [] {
+        std::vector<StackInfo> out;
+        std::size_t k = 0;
+        for (const StackEntry& e : kStacks) out.push_back({e.name, e.view, notes[k++].c_str()});
+        return out;
+    }();
+    return all;
+}
+
+std::vector<Ground> stack_of(std::string_view name) {
+    const StackEntry* e = find_stack(name);
+    return e ? e->make() : std::vector<Ground>{};
+}
+
+int frames_of(const std::vector<Ground>& stack, const TileId& id) {
+    int loop = 1;
+    for (const uint8_t t : id.ground) loop = std::max(loop, stack[t].material->frames);
+    return loop;
+}
+
+// =========================================================== static sets ==
+
+StaticSet::StaticSet(Tiler& tiler, std::vector<Ground> stack, const SetOptions& o) : tiler_(&tiler), stack_(std::move(stack)) {
+    const Staging& g = tiler.staging();
+    T_ = g.T;
+    codes_ = g.codes;
+    variants_ = std::clamp(o.variants, 1, g.variants);
+    span_ = std::max(1, o.span);
+    per_frame_ = codes_ * codes_ * codes_ * codes_;
+    const int n = static_cast<int>(stack_.size());
+    std::vector<std::pair<int, int>> pairs;
+    if (o.pairs.empty()) {
+        for (int a = 0; a < n; ++a)
+            for (int b = a + 1; b < n; ++b) pairs.push_back({a, b});
+    } else {
+        for (std::pair<int, int> p : o.pairs) {
+            if (p.first > p.second) std::swap(p.first, p.second);
+            if (p.first < 0 || p.second >= n || p.first == p.second) continue;
+            if (std::find(pairs.begin(), pairs.end(), p) == pairs.end()) pairs.push_back(p);
+        }
+    }
+    for (int v = 0; v < variants_; ++v)
+        for (const auto& [low, high] : pairs) {
+            SetBlock block;
+            block.low = low;
+            block.high = high;
+            block.variant = v;
+            block.unit = units_;
+            block.frames = std::max(stack_[static_cast<std::size_t>(low)].material->frames, stack_[static_cast<std::size_t>(high)].material->frames);
+            units_ += block.frames * per_frame_;
+            blocks_.push_back(block);
+        }
+}
+
+int StaticSet::frames() const {
+    int loop = 1;
+    for (const SetBlock& block : blocks_) loop = std::max(loop, block.frames);
+    return loop;
+}
+
+int StaticSet::cell(const TileId& id, int frame) const {
+    // the grounds at its corners: one, or two
+    int low = id.ground[0], high = id.ground[0];
+    for (const uint8_t t : id.ground) low = std::min<int>(low, t), high = std::max<int>(high, t);
+    for (const uint8_t t : id.ground)
+        if (t != low && t != high) return -1;
+    for (const uint8_t code : id.code)
+        if (code >= codes_) return -1;
+    // A tile of one ground is in the first block that has this ground.
+    const int variant = id.variant % variants_;
+    const SetBlock* block = nullptr;
+    for (const SetBlock& b : blocks_) {
+        if (b.variant != variant) continue;
+        if (low == high ? (b.low == low || b.high == low) : (b.low == low && b.high == high)) {
+            block = &b;
+            break;
+        }
+    }
+    if (!block) return -1;
+    // corners are counted 0 NW, 1 NE, 2 SW, 3 SE
+    const int up = block->high;
+    const int number = (id.ground[1] == up) + 2 * (id.ground[3] == up) + 4 * (id.ground[2] == up) + 8 * (id.ground[0] == up);
+    const int combination = ((id.code[0] * codes_ + id.code[1]) * codes_ + id.code[2]) * codes_ + id.code[3];
+    const int f = ((frame % block->frames) + block->frames) % block->frames;
+    const int unit = block->unit + f * per_frame_ + combination;
+    return (unit / span_) * columns() + 16 * (unit % span_) + number;
+}
+
+SetCell StaticSet::at(int cell) const {
+    SetCell out;
+    if (cell < 0 || cell >= rows() * columns()) return out;
+    const int row = cell / columns(), column = cell % columns();
+    const int unit = row * span_ + column / 16, number = column % 16;
+    if (unit >= units_) return out;
+    // the block: the last one that begins at or before this unit
+    std::size_t k = 0;
+    while (k + 1 < blocks_.size() && blocks_[k + 1].unit <= unit) ++k;
+    const SetBlock& block = blocks_[k];
+    out.block = static_cast<int>(k);
+    out.frame = (unit - block.unit) / per_frame_;
+    int combination = (unit - block.unit) % per_frame_;
+    for (int c = 3; c >= 0; --c) {
+        out.id.code[c] = static_cast<uint8_t>(combination % codes_);
+        combination /= codes_;
+    }
+    static const int kBit[4] = {8, 1, 4, 2};  // of the corners NW, NE, SW, SE
+    for (int c = 0; c < 4; ++c) out.id.ground[c] = static_cast<uint8_t>((number & kBit[c]) ? block.high : block.low);
+    out.id.variant = static_cast<uint8_t>(block.variant);
+    return out;
+}
+
+Image StaticSet::sheet() const {
+    Image img;
+    img.resize(columns() * T_, rows() * T_);
+    for (int cell = 0; cell < rows() * columns(); ++cell) {
+        const SetCell c = at(cell);
+        if (c.block < 0) continue;
+        blit(img, tiler_->tile(c.id, c.frame), (cell % columns()) * T_, (cell / columns()) * T_);
+    }
+    return img;
+}
+
+// ========================================================== maps as text ==
+
+Staging staging_of(const MapSpec& spec) {
+    Staging g;
+    // In side view level ground keeps to a third of the codes: six leave it two to choose from.
+    g.codes = spec.codes > 0 ? spec.codes : (spec.view == View::side ? 6 : 4);
+    return g;
+}
+
+int main_layer(const MapSpec& spec) {
+    if (spec.view == View::top) return spec.layers.empty() ? -1 : 0;
+    for (std::size_t l = 0; l < spec.layers.size(); ++l)
+        if (spec.layers[l].stack == "side") return static_cast<int>(l);
+    return -1;
+}
+
+TileMap tile_map(const MapSpec& spec, std::size_t layer) {
+    const Staging g = staging_of(spec);
+    TileMap m(spec.W, spec.H, g, spec.seed);
+    m.ground = spec.layers[layer].ground;
+    fit_codes(m, stack_of(spec.layers[layer].stack), g);
+    return m;
+}
+
+bool check_map(const MapSpec& spec, std::string& error) {
+    const auto fail = [&](const std::string& why) {
+        error = why;
+        return false;
+    };
+    if (spec.W < 1 || spec.H < 1) return fail("a map has at least one tile each way");
+    if (spec.W > 1024 || spec.H > 1024) return fail("a map has at most 1024 tiles each way");
+    if (find_biome(spec.biome) < 0) {
+        std::string known;
+        for (const Biome& b : biomes()) known += (known.empty() ? "" : ", ") + std::string(b.name);
+        return fail("no biome called '" + spec.biome + "' (there are: " + known + ")");
+    }
+    if (spec.weather < 0 || spec.weather > 2) return fail("weather goes from 0 to 2");
+    if (spec.codes < 0 || spec.codes > 16) return fail("codes go from 1 to 16");
+    if (!(spec.details >= 0 && spec.details <= 4)) return fail("details go from 0 to 4");
+    if (spec.layers.empty()) return fail("a map has at least one layer");
+    if (spec.view == View::top && spec.layers.size() > 1) return fail("a top-down map has one layer");
+    const std::size_t corners = static_cast<std::size_t>(spec.W + 1) * static_cast<std::size_t>(spec.H + 1);
+    for (const MapLayer& layer : spec.layers) {
+        const StackEntry* e = find_stack(layer.stack);
+        if (!e) {
+            std::string known;
+            for (const StackEntry& s : kStacks) known += (known.empty() ? "" : ", ") + std::string(s.name);
+            return fail("no stack called '" + layer.stack + "' (there are: " + known + ")");
+        }
+        if (e->view != spec.view) return fail("stack '" + layer.stack + "' is for the " + (e->view == View::top ? "top-down view" : "side view"));
+        if (layer.ground.size() != corners)
+            return fail("layer '" + layer.stack + "' has " + std::to_string(layer.ground.size()) + " corners; a map of " + std::to_string(spec.W) + " x " +
+                        std::to_string(spec.H) + " tiles has " + std::to_string(corners));
+        const std::size_t n = e->make().size();
+        for (const uint8_t t : layer.ground)
+            if (t >= n) return fail("layer '" + layer.stack + "' has ground " + std::to_string(t) + "; its stack has grounds 0 to " + std::to_string(n - 1));
+    }
+    return true;
+}
+
+namespace {
+
+std::string_view trimmed(std::string_view s) {
+    const char* const kSpace = " \t\r";
+    const std::size_t a = s.find_first_not_of(kSpace);
+    if (a == std::string_view::npos) return {};
+    return s.substr(a, s.find_last_not_of(kSpace) - a + 1);
+}
+
+// A whole number without a sign; false if the text is anything else.
+bool read_number(std::string_view text, uint64_t& out) {
+    if (text.empty() || text.size() > 19) return false;
+    out = 0;
+    for (const char ch : text) {
+        if (ch < '0' || ch > '9') return false;
+        out = out * 10 + static_cast<uint64_t>(ch - '0');
+    }
+    return true;
+}
+
+// The shortest way to write a number that reads back as the same number.
+std::string shortest(double v) {
+    char buf[40];
+    for (const int digits : {3, 6, 9, 12, 17}) {
+        std::snprintf(buf, sizeof buf, "%.*g", digits, v);
+        if (std::strtod(buf, nullptr) == v) break;
+    }
+    return buf;
+}
+
+}  // namespace
+
+bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
+    spec = MapSpec{};
+    int line_no = 0;
+    const auto fail_at = [&](int line, const std::string& why) {
+        error = "line " + std::to_string(line) + ": " + why;
+        return false;
+    };
+    const auto fail = [&](const std::string& why) { return fail_at(line_no, why); };
+    struct Seen {
+        int line = 0;       // where the layer is named
+        int rows = 0;
+        std::size_t grounds = 0;  // of its stack
+    };
+    std::vector<Seen> seen;  // per layer
+    std::size_t width = 0;   // corners in a row; 0: not known yet
+    for (std::size_t pos = 0; pos <= text.size();) {
+        std::size_t end = text.find('\n', pos);
+        if (end == std::string_view::npos) end = text.size();
+        const std::string_view line = trimmed(text.substr(pos, end - pos));
+        pos = end + 1;
+        ++line_no;
+        if (line.empty() || line[0] == '#') continue;
+        const std::size_t space = line.find_first_of(" \t");
+        if (space == std::string_view::npos) {
+            // a row of corners
+            if (spec.layers.empty()) return fail("the rows of a map come after a line that says `layer` and a stack");
+            if (width == 0) width = line.size();
+            else if (line.size() != width)
+                return fail("this row has " + std::to_string(line.size()) + " corners, the rows before it have " + std::to_string(width));
+            for (const char ch : line) {
+                if (ch != '.' && (ch < '0' || ch > '9')) return fail(std::string("'") + ch + "' is not a ground: grounds are numbers, and a dot for 0");
+                const std::size_t t = ch == '.' ? 0 : static_cast<std::size_t>(ch - '0');
+                if (t >= seen.back().grounds)
+                    return fail("ground " + std::to_string(t) + ": the stack '" + spec.layers.back().stack + "' has grounds 0 to " +
+                                std::to_string(seen.back().grounds - 1));
+                spec.layers.back().ground.push_back(static_cast<uint8_t>(t));
+            }
+            ++seen.back().rows;
+            continue;
+        }
+        const std::string_view key = line.substr(0, space), value = trimmed(line.substr(space + 1));
+        uint64_t number = 0;
+        if (key == "view") {
+            if (value == "top") spec.view = View::top;
+            else if (value == "side") spec.view = View::side;
+            else return fail("the view is top or side");
+        } else if (key == "biome") {
+            spec.biome = std::string(value);
+            if (find_biome(spec.biome) < 0) {
+                std::string known;
+                for (const Biome& b : biomes()) known += (known.empty() ? "" : ", ") + std::string(b.name);
+                return fail("no biome called '" + spec.biome + "' (there are: " + known + ")");
+            }
+        } else if (key == "seed") {
+            if (!read_number(value, number)) return fail("the seed is a whole number");
+            spec.seed = number;
+        } else if (key == "weather") {
+            if (!read_number(value, number) || number > 2) return fail("weather goes from 0 to 2");
+            spec.weather = static_cast<int>(number);
+        } else if (key == "codes") {
+            if (!read_number(value, number) || number < 1 || number > 16) return fail("codes go from 1 to 16");
+            spec.codes = static_cast<int>(number);
+        } else if (key == "details") {
+            const std::string v(value);
+            char* stop = nullptr;
+            spec.details = std::strtod(v.c_str(), &stop);
+            if (v.empty() || *stop != '\0' || !(spec.details >= 0 && spec.details <= 4)) return fail("details go from 0 to 4");
+        } else if (key == "layer") {
+            const StackEntry* e = find_stack(value);
+            if (!e) {
+                std::string known;
+                for (const StackEntry& s : kStacks) known += (known.empty() ? "" : ", ") + std::string(s.name);
+                return fail("no stack called '" + std::string(value) + "' (there are: " + known + ")");
+            }
+            spec.layers.push_back({std::string(value), {}});
+            seen.push_back({line_no, 0, e->make().size()});
+        } else {
+            return fail("'" + std::string(key) + "' is not something a map says (view, biome, seed, weather, codes, details, layer)");
+        }
+    }
+    if (spec.layers.empty()) {
+        error = "the map has no layer: a line that says `layer` and a stack, and the rows of corners after it";
+        return false;
+    }
+    for (std::size_t l = 0; l < seen.size(); ++l) {
+        const std::string name = "layer '" + spec.layers[l].stack + "'";
+        if (spec.view == View::top && l > 0) return fail_at(seen[l].line, "a top-down map has one layer");
+        if (find_stack(spec.layers[l].stack)->view != spec.view)
+            return fail_at(seen[l].line, "the stack '" + spec.layers[l].stack + "' is for the " + (spec.view == View::top ? "side view" : "top-down view") +
+                                             ", and the map's view is " + (spec.view == View::top ? "top" : "side"));
+        if (seen[l].rows < 2)
+            return fail_at(seen[l].line, name + " has " + std::to_string(seen[l].rows) + " rows of corners; a map of one tile has two");
+        if (seen[l].rows != seen[0].rows)
+            return fail_at(seen[l].line, name + " has " + std::to_string(seen[l].rows) + " rows, layer '" + spec.layers[0].stack + "' has " +
+                                             std::to_string(seen[0].rows));
+    }
+    if (width < 2) return fail_at(seen[0].line, "a row has at least two corners");
+    spec.W = static_cast<int>(width) - 1;
+    spec.H = seen[0].rows - 1;
+    return check_map(spec, error);
+}
+
+std::string write_map(const MapSpec& spec) {
+    std::string out = "# A map for `tilegen bake`: " + std::to_string(spec.W) + " x " + std::to_string(spec.H) +
+                      " tiles. Each character is a corner of the tiles: the\n# number of its ground in the layer's stack (a dot is 0).\n";
+    out += std::string("view ") + (spec.view == View::top ? "top" : "side") + "\n";
+    out += "biome " + spec.biome + "\n";
+    out += "seed " + std::to_string(spec.seed) + "\n";
+    out += "weather " + std::to_string(spec.weather) + "\n";
+    if (spec.codes > 0) out += "codes " + std::to_string(spec.codes) + "\n";
+    out += "details " + shortest(spec.details) + "\n";
+    for (const MapLayer& layer : spec.layers) {
+        const std::vector<Ground> stack = stack_of(layer.stack);
+        out += "\n# " + grounds_note(stack) + "\nlayer " + layer.stack + "\n";
+        for (int j = 0; j <= spec.H; ++j) {
+            for (int i = 0; i <= spec.W; ++i) {
+                const uint8_t t = layer.ground[static_cast<std::size_t>(j) * static_cast<std::size_t>(spec.W + 1) + static_cast<std::size_t>(i)];
+                out += t < stack.size() && stack[t].air ? '.' : static_cast<char>('0' + t);
+            }
+            out += '\n';
+        }
+    }
+    return out;
+}
+
+const std::vector<std::string>& sample_names() {
+    static const std::vector<std::string> names = {"coast", "raised", "village", "badlands", "side"};
+    return names;
+}
+
+bool sample_map(std::string_view name, uint64_t seed, MapSpec& spec) {
+    spec = MapSpec{};
+    spec.seed = seed;
+    spec.weather = 1;
+    const auto layer = [&](const char* stack, const TileMap& m) {
+        spec.W = m.W;
+        spec.H = m.H;
+        spec.layers.push_back({stack, m.ground});
+    };
+    if (name == "side") {
+        spec.view = View::side;
+        const SideMaps maps = side_maps(seed, staging_of(spec));
+        layer("wall", maps.wall);
+        layer("side", maps.terrain);
+        layer("platform", maps.platform);
+        return true;
+    }
+    const Staging g = staging_of(spec);
+    if (name == "coast") layer("top", top_map(seed, g));
+    else if (name == "raised") layer("raised", raised_map(seed, g));
+    else if (name == "village") layer("village", village_map(seed, g));
+    else if (name == "badlands") layer("badlands", badlands_map(seed, g));
+    else return false;
+    return true;
+}
+
+// ================================================================ baking ==
+
+Baked bake(const MapSpec& spec) {
+    Baked b;
+    b.view = spec.view;
+    b.W = spec.W;
+    b.H = spec.H;
+    b.biome = spec.biome;
+    b.seed = spec.seed;
+    b.weather = spec.weather;
+    const Staging g = staging_of(spec);
+    b.T = g.T;
+    b.codes = g.codes;
+    const int T = g.T;
+    const Tint tint{std::max(0, find_biome(spec.biome)), spec.seed};
+    const int main = spec.details > 0 ? main_layer(spec) : -1;
+    for (std::size_t l = 0; l < spec.layers.size(); ++l) {
+        const std::vector<Ground> stack = weathered(stack_of(spec.layers[l].stack), spec.weather);
+        const TileMap m = tile_map(spec, l);
+        Tiler tiler(stack, g, tint, spec.seed);
+        BakedLayer layer;
+        layer.name = spec.layers[l].stack;
+        int same = 0;
+        for (std::size_t k = 0; k < l; ++k) same += spec.layers[k].stack == spec.layers[l].stack;
+        if (same > 0) layer.name += std::to_string(same + 1);
+        for (const Ground& ground : stack) layer.grounds.push_back(name_of(ground));
+        // The tiles the map needs, each once, sorted by the grounds at their corners. A tile that shows
+        // nothing in any frame (air, in a side view) is not baked: its places hold -1.
+        std::vector<TileId> ids;
+        for (int j = 0; j < m.H; ++j)
+            for (int i = 0; i < m.W; ++i) ids.push_back(tile_id(m, i, j));
+        const auto rank = [](const TileId& id) {
+            uint64_t r = 0;
+            for (int c = 0; c < 4; ++c) r = (r << 8) | id.ground[c];
+            for (int c = 0; c < 4; ++c) r = (r << 4) | id.code[c];
+            return (r << 4) | id.variant;
+        };
+        std::sort(ids.begin(), ids.end(), [&](const TileId& a, const TileId& c) { return rank(a) < rank(c); });
+        ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+        // Frame 0 of every tile first, in that order; then the other frames of those that move.
+        std::map<uint64_t, int> number;
+        for (const TileId& id : ids) {
+            bool shows = false;
+            for (int f = 0; f < frames_of(stack, id) && !shows; ++f) shows = !blank(tiler.tile(id, f));
+            const int k = static_cast<int>(layer.tiles.size());
+            number[id.key()] = shows ? k : -1;
+            if (shows) layer.tiles.push_back({id, {k}});
+        }
+        int cells = static_cast<int>(layer.tiles.size());
+        for (BakedTile& tile : layer.tiles) {
+            for (int f = 1; f < frames_of(stack, tile.id); ++f) tile.cells.push_back(cells++);
+            b.frames = std::max(b.frames, static_cast<int>(tile.cells.size()));  // the loop of the map: the longest of its tiles
+        }
+        layer.columns = 8;
+        while (layer.columns < 64 && layer.columns * layer.columns < cells) ++layer.columns;
+        layer.sheet.resize(layer.columns * T, std::max(1, (cells + layer.columns - 1) / layer.columns) * T);  // one row at least: a picture to write
+        for (const BakedTile& tile : layer.tiles)
+            for (std::size_t f = 0; f < tile.cells.size(); ++f)
+                blit(layer.sheet, tiler.tile(tile.id, static_cast<int>(f)), (tile.cells[f] % layer.columns) * T, (tile.cells[f] / layer.columns) * T);
+        for (int j = 0; j < m.H; ++j)
+            for (int i = 0; i < m.W; ++i) layer.index.push_back(number[tile_id(m, i, j).key()]);
+        b.layers.push_back(std::move(layer));
+        if (static_cast<int>(l) != main) continue;
+
+        // The detail layer, scattered over the grounds of this layer.
+        const DetailSet set(spec.view, tint, spec.seed);
+        ScatterOptions so;
+        so.density = spec.details;
+        const std::vector<Placed> placed = set.scatter(tiler.grounds(m), stack, spec.seed, so);
+        if (placed.empty()) continue;
+        b.things_after = static_cast<int>(l);
+        // The things used, in the order of the set, on shelves: left to right, a new shelf when one is full.
+        const std::vector<Detail>& details = set.details();
+        std::vector<int> thing_of(details.size(), -1);
+        for (const Placed& p : placed) thing_of[static_cast<std::size_t>(p.detail)] = 0;
+        const int kShelf = 256;
+        int x = 0, y = 0, shelf = 0, width = 0;
+        for (std::size_t d = 0; d < details.size(); ++d) {
+            if (thing_of[d] < 0) continue;
+            const Detail& detail = details[d];
+            if (x > 0 && x + detail.image.width > kShelf) {
+                x = 0;
+                y += shelf + 1;
+                shelf = 0;
+            }
+            thing_of[d] = static_cast<int>(b.thing.size());
+            b.thing.push_back({detail.kind, x, y, detail.image.width, detail.image.height, detail.foot_x, detail.foot_y, detail.flat});
+            x += detail.image.width + 1;
+            shelf = std::max(shelf, detail.image.height);
+            width = std::max(width, x - 1);
+        }
+        b.things.resize(width, y + shelf);
+        for (std::size_t d = 0; d < details.size(); ++d)
+            if (thing_of[d] >= 0) blit(b.things, details[d].image, b.thing[static_cast<std::size_t>(thing_of[d])].x, b.thing[static_cast<std::size_t>(thing_of[d])].y);
+        for (const Placed& p : placed) b.placed.push_back({thing_of[static_cast<std::size_t>(p.detail)], p.x, p.y});
+    }
+    return b;
+}
+
+int Baked::cell(std::size_t layer, int i, int j, int frame) const {
+    const BakedLayer& of = layers[layer];
+    const int k = of.index[static_cast<std::size_t>(j) * static_cast<std::size_t>(W) + static_cast<std::size_t>(i)];
+    if (k < 0) return -1;
+    const BakedTile& tile = of.tiles[static_cast<std::size_t>(k)];
+    const int loop = static_cast<int>(tile.cells.size());
+    return tile.cells[static_cast<std::size_t>(((frame % loop) + loop) % loop)];
+}
+
+Image Baked::picture(int frame) const {
+    Image img;
+    img.resize(W * T, H * T);
+    std::vector<Image> cuts;
+    for (const BakedThing& t : thing) cuts.push_back(cut(things, t.x, t.y, t.w, t.h));
+    for (std::size_t l = 0; l < layers.size(); ++l) {
+        const BakedLayer& of = layers[l];
+        Image layer;
+        layer.resize(W * T, H * T);
+        for (int j = 0; j < H; ++j)
+            for (int i = 0; i < W; ++i) {
+                const int c = cell(l, i, j, frame);
+                if (c >= 0) copy_rect(layer, i * T, j * T, of.sheet, (c % of.columns) * T, (c / of.columns) * T, T, T);
+            }
+        over(img, layer);
+        if (static_cast<int>(l) != things_after) continue;
+        for (const BakedPlaced& p : placed) {
+            const BakedThing& t = thing[static_cast<std::size_t>(p.thing)];
+            over_at(img, cuts[static_cast<std::size_t>(p.thing)], p.x - t.foot_x, p.y - t.foot_y);
+        }
+    }
+    return img;
+}
+
+Image Baked::things_layer() const {
+    Image img;
+    img.resize(W * T, H * T);
+    for (const BakedPlaced& p : placed) {
+        const BakedThing& t = thing[static_cast<std::size_t>(p.thing)];
+        over_at(img, cut(things, t.x, t.y, t.w, t.h), p.x - t.foot_x, p.y - t.foot_y);
+    }
+    return img;
+}
+
+}  // namespace spritegen::tiles

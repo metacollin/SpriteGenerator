@@ -1,0 +1,276 @@
+// Tile generator: tile sheets and baked maps, for use outside this library.
+//
+// A Tiler makes a tile when it is asked for one. A game that is not built on
+// this library wants pictures and tables instead. There are two kinds:
+//
+//   * A static set holds every tile of pairs of grounds on one sheet, laid
+//     out so that a tile is found by a formula. With one code per corner it
+//     is the classic set of 16 tiles per pair: any two of its tiles fit
+//     together, and stock editors can paint with it (see set_tsx). With more
+//     codes it is a rich set: the game gives every corner of its map a code
+//     as it likes (a hash of the position will do) and gets borders that
+//     cross the edges of the tiles at different places, and stones and tufts
+//     that run on from tile to tile.
+//   * A baked map holds the tiles that one map needs, each once, a table
+//     that says which lies where, and the detail layer of that map. Any map
+//     can be baked, also one where three or four grounds meet in a tile,
+//     which the static sets have no tiles for.
+//
+// The sheet of a static set. A unit is a row of 16 tiles: the 16 ways in
+// which two grounds can share the four corners of a tile. Tile number
+//
+//     NE + 2 SE + 4 SW + 8 NW          (1 where the corner is the higher ground)
+//
+// of a unit has the higher ground at the corners counted in. A pair of
+// grounds in one variant is a block of units: one for every combination of
+// the codes at the corners,
+//
+//     ((NW * codes + NE) * codes + SW) * codes + SE,
+//
+// and all of those again for every frame of its loop, if it moves. So:
+//
+//     unit   = first unit of the block + frame * codes^4 + combination
+//     column = 16 * (unit % span) + tile number
+//     row    = unit / span
+//
+// (`span` units lie side by side in a row of the sheet: 1 unless the sheet
+// would get too high.) A tile of one ground alone is tile 0 or tile 15 of
+// every block that has this ground.
+//
+// A map to bake is written as text. Lines of `key value` come first, then
+// one block of rows per layer, one character per corner of the tiles:
+//
+//     view top                 top or side
+//     biome autumn             one of biomes(); temperate if left out
+//     seed 7
+//     weather 1                how old the built grounds are: 0 to 2
+//     details 1                how much of the detail layer: 0 none, 1 as tuned
+//     layer top                a stack (see stacks()); then its rows:
+//     4444444
+//     4441144                  0 to 7: the ground of the stack; a dot is 0
+//     4411114
+//
+// A top-down map has one layer. A side view may have several, drawn in the
+// order given (a wall in the background, the terrain, platforms), all of
+// one size. Lines that start with # are comments.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "spritegen/image.hpp"
+#include "spritegen/tiles/details.hpp"
+#include "spritegen/tiles/staged.hpp"
+#include "spritegen/tiles/terrain.hpp"
+
+namespace spritegen::tiles {
+
+// How long a frame of the loops (water, lava) is shown, in milliseconds.
+constexpr int kFrameMs = 120;
+
+// ------------------------------------------------------------ stacks ----
+
+struct StackInfo {
+    const char* name;  // "top", "raised", "village", "badlands"; "side", "wall", "platform"
+    View view;
+    const char* note;  // its grounds, in words
+};
+const std::vector<StackInfo>& stacks();
+// The grounds of the stack of that name; empty if there is none.
+std::vector<Ground> stack_of(std::string_view name);
+// How many frames the loop of a tile has: the longest loop of the grounds at
+// its corners; 1 if none of them moves.
+int frames_of(const std::vector<Ground>& stack, const TileId& id);
+
+// ------------------------------------------------------- static sets ----
+
+struct SetOptions {
+    // The pairs of grounds to make blocks for, as indices into the stack;
+    // empty: every pair of the stack.
+    std::vector<std::pair<int, int>> pairs;
+    // Interiors per tile, each in blocks of its own: 1 to Staging::variants.
+    int variants = 1;
+    // Units side by side in a row of the sheet.
+    int span = 1;
+};
+
+// The units of one pair of grounds in one variant.
+struct SetBlock {
+    int low = 0, high = 0;  // the grounds: indices into the stack, low < high
+    int variant = 0;
+    int unit = 0;           // its first unit
+    int frames = 1;         // of its loop: the block has frames * codes^4 units
+};
+
+// What a cell of the sheet shows.
+struct SetCell {
+    int block = -1;  // an index into StaticSet::blocks(); -1: the cell is empty
+    int frame = 0;
+    TileId id;
+};
+
+class StaticSet {
+public:
+    // `stack` is the tiler's own; the tiler must outlive the set. Its staging
+    // says how many codes a corner can have.
+    StaticSet(Tiler& tiler, std::vector<Ground> stack, const SetOptions& o = {});
+
+    int tile_size() const { return T_; }
+    int codes() const { return codes_; }
+    int variants() const { return variants_; }
+    int span() const { return span_; }
+    int units() const { return units_; }
+    int columns() const { return 16 * span_; }
+    int rows() const { return (units_ + span_ - 1) / span_; }
+    int frames() const;  // the longest loop of a block
+    const std::vector<SetBlock>& blocks() const { return blocks_; }
+    const std::vector<Ground>& stack() const { return stack_; }
+
+    // The cell of a tile in a frame: row * columns() + column. A tile's
+    // variant counts modulo variants(), a frame modulo the loop. -1 if the
+    // set has no such tile: its corners are of three grounds or more, or of
+    // a pair that has no block.
+    int cell(const TileId& id, int frame = 0) const;
+    SetCell at(int cell) const;
+    // The sheet: every tile of the set drawn in its cell.
+    Image sheet() const;
+
+private:
+    Tiler* tiler_;
+    std::vector<Ground> stack_;
+    std::vector<SetBlock> blocks_;
+    int T_ = 32, codes_ = 1, variants_ = 1, span_ = 1, per_frame_ = 1, units_ = 0;
+};
+
+// --------------------------------------------------------- baked maps ----
+
+// One layer of a map to bake: a stack by name and the ground at every
+// corner, (W + 1) x (H + 1) of them, row by row.
+struct MapLayer {
+    std::string stack;
+    std::vector<uint8_t> ground;
+};
+
+struct MapSpec {
+    View view = View::top;
+    std::string biome = "temperate";
+    uint64_t seed = 1;
+    int weather = 0;       // 0 to 2
+    int codes = 0;         // values a corner code can take; 0: four top-down, six in side view
+    double details = 1.0;  // density of the detail layer; 0: none
+    int W = 0, H = 0;      // tiles
+    std::vector<MapLayer> layers;
+};
+
+// Says what is wrong with a map, if anything is.
+bool check_map(const MapSpec& spec, std::string& error);
+// Reads a map from text (the format is described at the top). False, and an
+// error that names the line, if the text is not a map.
+bool read_map(std::string_view text, MapSpec& spec, std::string& error);
+std::string write_map(const MapSpec& spec);
+// The sample maps as maps to bake: "coast", "raised", "village", "badlands",
+// "side". False if there is none of that name.
+const std::vector<std::string>& sample_names();
+bool sample_map(std::string_view name, uint64_t seed, MapSpec& spec);
+
+// How a map is baked, for those who want to do the same by hand: tiles of
+// this staging; a layer's corners get their codes from hashes of the seed,
+// fitted to the borders of its grounds (fit_codes); its tiler is
+// Tiler(weathered(stack_of(layer.stack), spec.weather), staging_of(spec),
+// Tint{biome, spec.seed}, spec.seed). The detail layer is scattered over the
+// grounds of the main layer: the only one of a top-down map, the first of
+// stack "side" in side view.
+Staging staging_of(const MapSpec& spec);
+TileMap tile_map(const MapSpec& spec, std::size_t layer);
+int main_layer(const MapSpec& spec);  // -1 if there is none
+
+struct BakedTile {
+    TileId id;
+    std::vector<int> cells;  // its cell on the sheet in every frame of its loop (one, if it does not move)
+};
+
+struct BakedLayer {
+    std::string name;                  // the stack's name (with a number, if two layers share a stack)
+    std::vector<std::string> grounds;  // what the grounds of the stack are called
+    int columns = 0;                   // cells in a row of the sheet; cell c lies at column c % columns, row c / columns
+    Image sheet;
+    std::vector<BakedTile> tiles;      // every tile the layer needs that shows something, once
+    // W x H, row by row: the tile at each place, as an index into `tiles`; -1
+    // where the tile shows nothing in any frame (the open air of a side view).
+    std::vector<int> index;
+};
+
+// One of the things of the detail layer that the map uses.
+struct BakedThing {
+    std::string kind;
+    int x = 0, y = 0, w = 0, h = 0;  // where it is on the sheet of things
+    int foot_x = 0, foot_y = 0;      // the pixel of it that goes on the place it is put at
+    bool flat = false;               // lies on the ground
+};
+
+struct BakedPlaced {
+    int thing = 0;     // an index into Baked::thing
+    int x = 0, y = 0;  // where its foot goes, in pixels of the map
+};
+
+struct Baked {
+    View view = View::top;
+    int T = 32, W = 0, H = 0;
+    int frames = 1;    // the loop of the whole map: the longest loop of a tile in it (1: nothing moves)
+    std::string biome;
+    uint64_t seed = 1;
+    int weather = 0, codes = 0;
+    std::vector<BakedLayer> layers;  // in drawing order
+    // The detail layer: drawn after layer `things_after` (-1: there is none),
+    // in the order of `placed`.
+    int things_after = -1;
+    Image things;  // the sheet of the things used
+    std::vector<BakedThing> thing;
+    std::vector<BakedPlaced> placed;
+
+    // The cell of the tile at place (i, j) of a layer in a frame; -1 where
+    // nothing is drawn.
+    int cell(std::size_t layer, int i, int j, int frame = 0) const;
+    // The map as a game draws it from the sheets and tables alone: the
+    // layers in order, each tile from its cell, and the things. Transparent
+    // where nothing is (the open air of a side view).
+    Image picture(int frame = 0) const;
+    // All the things by themselves, on an empty picture of the map's size.
+    Image things_layer() const;
+};
+
+// The map must be one that check_map() passes.
+Baked bake(const MapSpec& spec);
+
+// --------------------------------------------------------------- files ----
+
+struct SetInfo {
+    std::string image;  // the file the sheet is written to, as the other files should name it
+    std::string stack;  // its name
+    std::string biome;
+    uint64_t seed = 1;
+    int weather = 0;
+};
+// What a game needs to know of a static set, as JSON: the size of the tiles,
+// the grounds, the blocks and the numbers of the formula.
+std::string set_json(const StaticSet& set, const SetInfo& info);
+// A classic set (one code) as a Tiled tileset: a terrain set of the corner
+// kind with one colour per ground, so that Tiled's terrain brush paints with
+// the set, and the animations of the tiles that move. `sheet` is the set's
+// sheet (for the colours that stand for the grounds).
+std::string set_tsx(const StaticSet& set, const Image& sheet, const SetInfo& info);
+
+// The files of a baked map are named after a base: the sheet of a layer is
+// <base>_<layer>.png, its Tiled tileset <base>_<layer>.tsx, the sheet of
+// things <base>_things.png, and all the things on one picture
+// <base>_things_layer.png.
+std::string baked_json(const Baked& b, const std::string& base);
+std::string baked_tsx(const Baked& b, std::size_t layer, const std::string& base);
+// The map for Tiled: its tile layers, and the detail layer as one picture
+// over them.
+std::string baked_tmx(const Baked& b, const std::string& base);
+
+}  // namespace spritegen::tiles
