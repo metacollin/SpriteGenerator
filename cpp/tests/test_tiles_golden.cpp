@@ -9,7 +9,7 @@
 //
 // The rows:
 //   inks/<biome>                      every ramp of every material
-//   tiles/<map>/...                   a map put together from its tiles, without the things: the five sample
+//   tiles/<map>/...                   a map put together from its tiles, without the things: the eight sample
 //                                     maps whole, and small maps of patches of all grounds of a stack
 //                                     (patch.<stack>) in the biomes and the weather
 //   things/<view>/<biome>             every thing of the detail layer: picture, foot, room
@@ -139,7 +139,10 @@ Rows compute_rows() {
     sample_rows(out, "raised", 1, {0, 3});
     sample_rows(out, "village", 1, {0});
     sample_rows(out, "badlands", 1, {0, 3});
+    sample_rows(out, "woods", 1, {0, 3});
+    sample_rows(out, "maze", 1, {0});
     sample_rows(out, "side", 1, {0});
+    sample_rows(out, "cave", 1, {0});
     // ---- patches of every stack in other biomes and other weather. (The inks
     // of all biomes have rows of their own, and what is drawn in ink is the
     // same in every biome: these rows pin what remains, the smoothing, which
@@ -151,6 +154,8 @@ Rows compute_rows() {
     patch_rows(out, "village", "autumn", 1, 4);
     patch_rows(out, "badlands", "ashlands", 1, 5);
     patch_rows(out, "badlands", "savanna", 1, 5);
+    patch_rows(out, "woods", "autumn", 1, 8);
+    patch_rows(out, "woods", "frost", 0, 8);
     patch_rows(out, "side", "temperate", 0, 6);
     patch_rows(out, "side", "temperate", 2, 6);
     patch_rows(out, "side", "twilight", 1, 6);
@@ -176,7 +181,7 @@ Rows compute_rows() {
         SetInfo info;
         info.image = "set.png";
         info.biome = "temperate";
-        for (const char* name : {"top", "side"}) {
+        for (const char* name : {"top", "woods", "side"}) {
             const std::vector<Ground> stack = stack_of(name);
             Tiler tiler(stack, classic, Tint{0, 1}, 1);
             const StaticSet set(tiler, stack);
