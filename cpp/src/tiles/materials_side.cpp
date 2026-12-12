@@ -49,6 +49,25 @@ const Motif kStones[] = {
     {3, 2, {"hsd", ".de"}},
     {2, 2, {"hd", ".e"}},
 };
+// ... for tiles of 24 pixels, and of 16
+const Motif kStones24[] = {
+    {5, 4, {".hhs.", "hsssd", "ssddd", ".dde."}},
+    {4, 4, {".hs.", "hssd", "sssd", ".dde"}},
+    {4, 3, {"hhs.", "ssdd", ".dee"}},
+    {3, 3, {"hs.", "sdd", ".de"}},
+    {3, 2, {"hsd", ".de"}},
+    {2, 2, {"hd", ".e"}},
+    {2, 2, {"hd", ".e"}},
+};
+const Motif kStones16[] = {
+    {4, 3, {"hhs.", "ssdd", ".dee"}},
+    {3, 3, {"hs.", "sdd", ".de"}},
+    {3, 2, {"hsd", ".de"}},
+    {3, 2, {"hsd", ".de"}},
+    {2, 2, {"hd", ".e"}},
+    {2, 2, {"hd", ".e"}},
+    {2, 2, {"hd", ".e"}},
+};
 // Grit: d a darker grain, a a lighter one.
 const Motif kGrit[] = {
     {1, 1, {"d"}}, {2, 1, {"dd"}}, {2, 2, {"d.", ".d"}}, {1, 1, {"a"}}, {3, 1, {"d.d"}}, {3, 2, {"d..", "..d"}}, {2, 1, {"da"}},
@@ -70,6 +89,47 @@ const Motif kFlowers[] = {
     {1, 2, {"y", "s"}},
     {1, 3, {"w", "s", "s"}},
 };
+// ... for tiles of 24 pixels, and of 16
+const Motif kFlowers24[] = {
+    {3, 3, {".w.", "wyw", ".s."}},
+    {3, 3, {".p.", "pyp", ".s."}},
+    {2, 2, {"wy", "s."}},
+    {2, 2, {"pq", ".s"}},
+    {1, 2, {"y", "s"}},
+    {1, 2, {"w", "s"}},
+};
+const Motif kFlowers16[] = {
+    {2, 2, {"wy", "s."}},
+    {2, 2, {"py", ".s"}},
+    {1, 2, {"w", "s"}},
+    {1, 2, {"p", "s"}},
+    {1, 1, {"y"}},
+    {1, 1, {"w"}},
+};
+
+// What faces the air, in pixels, for the size of the tiles (in parentheses:
+// the numbers of 32-pixel tiles). The rules that draw the turf read the air
+// as far down as the turf and its shadow reach and `slope` rows above the top
+// of the ground, and the blades read `slope` rows under their foot: on
+// smaller tiles all of it is shallower, so that it keeps to the reach of
+// their band (on tiles of 16 pixels the fine roots under the turf would not).
+struct Facing {
+    int body;    // rows of the turf's body, which are ground (3)
+    int middle;  // rows more under the middle of a lobe, now and then (1)
+    int cap;     // how far under the air the turf and its shadow are drawn (6)
+    int slope;   // grass grows on slopes of up to this many rows to a column (2)
+    int gap;     // blades between the clumps: this high, or a row more (1)
+    int clump;   // blades of a clump: at its ends, and a row more inside it (3)
+    int hang;    // blades that hang over a ledge: rows, and a row more now and then (2)
+    int roots;   // rows of the fine roots under the turf (3; 0: none)
+    int under;   // the shade under an overhang: rows two tones darker (2) ...
+    int under_cap;  // ... and one tone darker down to here (4)
+};
+Facing facing_of(const Scale& S) {
+    if (S.T >= 32) return {3, 1, 6, 2, 1, 3, 2, 3, 2, 4};
+    if (S.T >= 24) return {2, 1, 5, 1, 1, 2, 2, 3, 2, 3};
+    return {2, 0, 3, 1, 1, 1, 1, 0, 1, 2};
+}
 
 Ink mark(char ch, Ink under) {
     switch (ch) {
@@ -140,13 +200,15 @@ Canvas draw(Layout& L, const Where& where, const Look& look) {
     const int w = L.w(), h = L.h();
     const Read at{L.wrap()};
     const Side side{where.cover, where.air, L.wrap()};
+    const Scale S = L.scale();
+    const Facing F = facing_of(S);
     const LifeRule vote = life_rule("B5678/S45678");
     // Large scale: damp patches and a few dry ones in the plain earth, and
     // here and there a darker lens, long and level: the strata.
     const Grid damp = L.blobs(1, vote, 0.46, 10), dry = L.blobs(2, vote, 0.43, 10);
     TuringParams lenses;
-    lenses.r1 = 1.6;
-    lenses.r2 = 3.8;
+    lenses.r1 = S.d(1.6);
+    lenses.r2 = S.d(3.8);
     lenses.ratio = 1.3;
     lenses.stretch_x = 3.2;
     const Grid lens = L.pattern(14, lenses);
@@ -163,23 +225,27 @@ Canvas draw(Layout& L, const Where& where, const Look& look) {
         stamp(c, kGrit[(s.id >> 8) % (sizeof kGrit / sizeof kGrit[0])], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
     }
     // Medium scale: buried stones, a few together where the earth is stony.
+    // (Smaller tiles: smaller stones, as many to a tile.)
     const Grid stony = L.blobs(5, vote, 0.44, 10);
-    for (const Spot& s : L.spots(6, 7.0, 6, 5)) {
-        const bool bed = at(stony, s.x + 3, s.y + 2) != 0;
+    const Motif* stones = S.pick(kStones16, kStones24, kStones);
+    const int sw = S.pick(4, 5, 6), sh = S.pick(3, 4, 5);
+    for (const Spot& s : L.spots(6, S.d(7.0), sw, sh)) {
+        const bool bed = at(stony, s.x + sw / 2, s.y + sh / 2) != 0;
         if (s.rank == 0 || (s.id & 31) >= (bed ? look.bed : look.loose)) continue;
         const int size = static_cast<int>((s.id >> 8) % 16);
         const int which = size < 1 ? 0 : (size < 3 ? 1 : (size < 6 ? 2 : (size < 9 ? 3 : (size < 12 ? 4 : (size < 14 ? 5 : 6)))));
-        stamp(c, kStones[which], s.x, s.y, false, mark);
+        stamp(c, stones[which], s.x, s.y, false, mark);
     }
     if (!where.air) return c;
 
     // What faces the air. The turf is a cap of grass on top of the soil:
     // clumps of blades that stand up over the ground line, a body three to
-    // five pixels thick below it, whose lower edge hangs down in lobes, and
-    // its shadow on the soil. `clumps` says where the clumps and the lobes are.
+    // five pixels thick below it (two or three on smaller tiles), whose lower
+    // edge hangs down in lobes, and its shadow on the soil. `clumps` says
+    // where the clumps and the lobes are.
     TuringParams fringe;
-    fringe.r1 = 1.4;
-    fringe.r2 = 3.2;
+    fringe.r1 = S.d(1.4);
+    fringe.r2 = S.d(3.2);
     fringe.stretch_y = 2.5;
     const Grid clumps = look.turf ? L.pattern(7, fringe) : Grid();
     const Grid noise = L.noise(8);
@@ -201,9 +267,9 @@ Canvas draw(Layout& L, const Where& where, const Look& look) {
     };
     // how thick the turf's body is in the column whose top pixel is (x, ys)
     const auto thickness = [&](int x, int ys) {
-        const Place p = place(x, ys + 3);
-        if (!p.in()) return 3;
-        return p.middle() && (at(noise, x, ys) & 1) ? 5 : 4;  // the middle of a lobe hangs lowest
+        const Place p = place(x, ys + F.body);
+        if (!p.in()) return F.body;
+        return p.middle() && (at(noise, x, ys) & 1) ? F.body + 1 + F.middle : F.body + 1;  // the middle of a lobe hangs lowest
     };
     const auto surface = [&](int x, int y) { return side.mine(x, y) && side.open(x, y - 1); };
     // Grass grows on what faces up: on level ground and on slopes, not on the
@@ -211,21 +277,21 @@ Canvas draw(Layout& L, const Where& where, const Look& look) {
     const auto grassy = [&](int x, int y) {
         if (!look.turf || !surface(x, y)) return false;
         for (int dir = -1; dir <= 1; dir += 2)
-            for (int d = -2; d <= 2; ++d)
+            for (int d = -F.slope; d <= F.slope; ++d)
                 if (surface(x + dir, y + d)) return true;
         return false;
     };
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             if (!side.mine(x, y)) continue;
-            // (the rows from the fourth on lie further from the air than the
+            // (the rows below the body lie further from the air than the
             // ground may be read for: what the turf does there is drawn as
             // details)
-            const int up = side.to_air(x, y, 0, -1, 6);
+            const int up = side.to_air(x, y, 0, -1, F.cap);
             const int ys = y - up + 1;
             const bool turf = up && grassy(x, ys);
             const int t = turf ? thickness(x, ys) : 0;
-            if (turf && up <= 3) {
+            if (turf && up <= F.body) {
                 const Place p = place(x, ys);
                 Ink ink{kCool, 4, kGrass};
                 if (up == 1) ink = p.in() && p.before > p.after ? Ink{kCool, 4, kGrass} : Ink{kTurf, kMidTone, kGrass};
@@ -235,9 +301,9 @@ Canvas draw(Layout& L, const Where& where, const Look& look) {
             }
             int tone = 0;
             if (up == 1) tone = 1;  // bare earth: a lit top
-            const int down = side.to_air(x, y, 0, 1, 4);
+            const int down = side.to_air(x, y, 0, 1, F.under_cap);
             const int left = side.to_air(x, y, -1, 0, 1), right = side.to_air(x, y, 1, 0, 2);
-            if (down == 1 || down == 2 || right == 1) tone = -2;
+            if ((down && down <= F.under) || right == 1) tone = -2;
             else if (down || right) tone = std::min(tone, -1);
             else if (left) tone = std::min(tone, -1);
             if (tone) c.px[c.idx(x, y)] = toned(c.base(x, y), tone);
@@ -257,10 +323,10 @@ Canvas draw(Layout& L, const Where& where, const Look& look) {
             if (!grassy(x, y)) continue;
             const int r = at(noise, x, y);
             const Place p = place(x, y);
-            int tall = 1 + ((r >> 3) & 1);
+            int tall = F.gap + (S.small() ? 0 : (r >> 3) & 1);  // (on small tiles short grass is a row high)
             bool shaded = false;
             if (p.in()) {
-                tall = 2 + std::min(2, std::min(p.before, p.after) + 1);
+                tall = F.clump + std::min(1, std::min(p.before, p.after));
                 if (p.middle() && (r & 6) == 0) ++tall;  // a blade that stands out
                 shaded = p.before > p.after;
             }
@@ -275,51 +341,57 @@ Canvas draw(Layout& L, const Where& where, const Look& look) {
             // at a ledge the grass hangs over the side
             for (int dir = -1; dir <= 1; dir += 2) {
                 if (!side.open(x + dir, y)) continue;
-                blade(x + dir, y, dir < 0 ? Ink{kTurf, kMidTone, kCrisp} : Ink{kCool, 4, kCrisp});
-                blade(x + dir, y + 1, Ink{kCool, static_cast<uint8_t>(dir < 0 ? 4 : 3), kCrisp});
-                if (r & 16) blade(x + dir, y + 2, Ink{kCool, 3, kCrisp});
+                const int rows = F.hang + ((r & 16) ? 1 : 0);
+                for (int j = 0; j < rows; ++j)
+                    blade(x + dir, y + j,
+                          j == 0 ? (dir < 0 ? Ink{kTurf, kMidTone, kCrisp} : Ink{kCool, 4, kCrisp}) : Ink{kCool, static_cast<uint8_t>(j == 1 && dir < 0 ? 4 : 3), kCrisp});
             }
         }
     // Fine roots under the turf, here and there.
-    for (const Spot& s : L.spots(10, 6.0, 3, 3)) {
-        if ((s.id & 3) != 0 || !side.mine(s.x, s.y)) continue;
-        // only just under the turf where it is thinnest: further down, what
-        // a root's pixels are drawn from would lie too far from them
-        if (side.to_air(s.x, s.y, 0, -1, 4) != 4 || !grassy(s.x, s.y - 3) || thickness(s.x, s.y - 3) != 3) continue;
-        const Motif& m = kRoots[(s.id >> 8) % (sizeof kRoots / sizeof kRoots[0])];
-        for (int j = 0; j < m.h; ++j)
-            for (int i = 0; i < m.w; ++i) {
-                const char ch = m.rows[j][i];
-                const int x = s.x + i, y = s.y + j;
-                if (ch == '.' || !c.has(x, y) || !side.mine(x, y)) continue;
-                c.set(x, y, ch == 'r' ? Ink{kRoot, 4, kCrisp} : Ink{kDamp, 2, kCrisp});
-            }
-    }
+    if (F.roots > 0)
+        for (const Spot& s : L.spots(10, 6.0, 3, F.roots)) {
+            if ((s.id & 3) != 0 || !side.mine(s.x, s.y)) continue;
+            // only just under the turf where it is thinnest: further down, what
+            // a root's pixels are drawn from would lie too far from them
+            if (side.to_air(s.x, s.y, 0, -1, F.body + 1) != F.body + 1 || !grassy(s.x, s.y - F.body) || thickness(s.x, s.y - F.body) != F.body) continue;
+            const Motif& m = kRoots[(s.id >> 8) % (sizeof kRoots / sizeof kRoots[0])];
+            for (int j = 0; j < m.h; ++j)
+                for (int i = 0; i < m.w; ++i) {
+                    const char ch = m.rows[j][i];
+                    const int x = s.x + i, y = s.y + j;
+                    if (ch == '.' || !c.has(x, y) || !side.mine(x, y)) continue;
+                    c.set(x, y, ch == 'r' ? Ink{kRoot, 4, kCrisp} : Ink{kDamp, 2, kCrisp});
+                }
+        }
     // ... and roots that hang from the underside.
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             if (!side.mine(x, y) || !side.open(x, y + 1)) continue;
             const int r = at(noise, x, y);
             if (r < 150 || r <= at(noise, x - 1, y) || r <= at(noise, x + 1, y) || r < at(noise, x - 2, y) || r < at(noise, x + 2, y)) continue;
-            const int len = 2 + (r & 3), bend = 1 + ((r >> 2) & 1), dir = (r & 16) ? 1 : -1;
+            // (a pixel or two shorter on smaller tiles)
+            const int len = S.px(2) + (r & 3) * S.T / 32, bend = S.small() ? 1 : 1 + ((r >> 2) & 1), dir = (r & 16) ? 1 : -1;
             for (int k = 1; k <= len; ++k) {
                 const int xx = x + (k > bend ? dir : 0);
                 if (!side.open(xx, y + k)) break;
                 c.set(xx, y + k, Ink{kRoot, static_cast<uint8_t>(k == len ? 4 : 3), kCrisp});
             }
         }
-    // Flowers, a few together and seldom: they stand on the turf.
+    // Flowers, a few together and seldom: they stand on the turf. A box of
+    // `fh` rows: the flower in its upper half, the turf in its lower half.
     const Grid meadow = L.blobs(11, vote, 0.42, 10), kind_field = L.blobs(12, vote, 0.5, 10);
-    for (const Spot& s : L.spots(13, 5.0, 3, 8)) {
-        if (s.rank == 0 || at(meadow, s.x + 1, s.y + 5) == 0 || (s.id >> 24) % 3 == 0) continue;
+    const Motif* flowers = S.pick(kFlowers16, kFlowers24, kFlowers);
+    const int fh = S.pick(4, 6, 8), mid = S.px(5);
+    for (const Spot& s : L.spots(13, 5.0, 3, fh)) {
+        if (s.rank == 0 || at(meadow, s.x + 1, s.y + mid) == 0 || (s.id >> 24) % 3 == 0) continue;
         // the first stretch of turf in the lower half of its box, three pixels wide
         int ground = -1;
-        for (int dy = 4; dy < 8 && ground < 0; ++dy)
+        for (int dy = fh / 2; dy < fh && ground < 0; ++dy)
             if (grassy(s.x + 1, s.y + dy)) ground = s.y + dy;
         if (ground < 0 || !grassy(s.x, ground) || !grassy(s.x + 2, ground)) continue;
-        const bool pink = at(kind_field, s.x + 1, s.y + 5) != 0;
+        const bool pink = at(kind_field, s.x + 1, s.y + mid) != 0;
         const int size = static_cast<int>((s.id >> 8) % 3);
-        const Motif& m = kFlowers[(pink ? 1 : 0) + 2 * size];
+        const Motif& m = flowers[(pink ? 1 : 0) + 2 * size];
         bool free_air = true;
         for (int j = 0; j < m.h; ++j)
             for (int i = 0; i < m.w; ++i) free_air = free_air && side.open(s.x + i, ground - m.h + j);
@@ -359,6 +431,11 @@ const Motif kMarks[] = {
     {4, 3, {"d...", ".dd.", "...d"}}, {3, 2, {"dd.", "..d"}},  {2, 2, {"d.", "ad"}}, {3, 1, {"dda"}},
     {2, 3, {"d.", "d.", ".d"}},       {4, 2, {"..aa", "dd.."}}, {1, 1, {"d"}},        {2, 1, {"aa"}},
 };
+// ... on the smaller faces of tiles of 16 pixels
+const Motif kMarks16[] = {
+    {2, 2, {"d.", ".d"}}, {2, 1, {"dd"}}, {2, 2, {"d.", "ad"}}, {2, 1, {"da"}},
+    {1, 2, {"d", "d"}},   {2, 1, {"aa"}}, {1, 1, {"d"}},        {1, 1, {"a"}},
+};
 }  // namespace rock
 
 Inks rock_inks(const Tint& t) {
@@ -381,10 +458,12 @@ Inks rock_inks(const Tint& t) {
 }
 
 Stones rock_pieces(Layout& L) {
+    // (as many boulders to a tile at every size: four)
+    const Scale S = L.scale();
     SeedParams sp;
-    sp.min_dist = 13.0;
-    sp.max_dist = 18.0;
-    sp.clear = 6.0;
+    sp.min_dist = S.d(13.0);
+    sp.max_dist = S.d(18.0);
+    sp.clear = S.d(6.0);
     RaceParams rp;
     rp.jitter = 600;
     rp.joints = false;
@@ -397,6 +476,7 @@ Canvas draw_rock(Layout& L, const Where& where) {
     const bool wrap = L.wrap();
     const Read at{wrap};
     const Side side{where.cover, where.air, wrap};
+    const Scale S = L.scale();
     // Large scale: the rock is laid out as boulders, and most of them are
     // part of one mass: nothing shows where two of those meet, unless the mass
     // has cracked there. The others have come loose. Each of them is cut in
@@ -408,7 +488,16 @@ Canvas draw_rock(Layout& L, const Where& where) {
         if (!wrap && !piece.inside(x, y)) return Labels::kWall;
         return piece.get(x, y);
     };
-    const auto massive = [&](uint16_t l) { return Labels::region(l) && (st.id[l] >> 30) % 10 < kMassive; };
+    // Whether a boulder is part of the mass: its own value says. (A tile that
+    // is not smoothed may not know the value of a boulder that lies across
+    // its border, which a crack beside it reads, only where its seed lies: on
+    // tiles of 16 pixels a value of that place says it.)
+    std::vector<uint8_t> mass(st.id.size(), 0);
+    for (std::size_t l = 1; l < st.id.size(); ++l) {
+        const uint64_t v = S.small() ? L.box_id(16, st.home_x[l], st.home_y[l], 1, 1) : st.id[l];
+        mass[l] = (v >> 30) % 10 < kMassive ? 1 : 0;
+    }
+    const auto massive = [&](uint16_t l) { return Labels::region(l) && mass[l] != 0; };
     const LifeRule vote = life_rule("B5678/S45678");
     const Grid split = L.blobs(5, vote, 0.46, 10);
     const Grid fused = L.blobs(8, vote, 0.45, 10);
@@ -428,9 +517,9 @@ Canvas draw_rock(Layout& L, const Where& where) {
     // which lie a little deeper or stand out a little, with a hairline along
     // the joint between two of them here and there.
     SeedParams chip_seeds;
-    chip_seeds.min_dist = 8.0;
-    chip_seeds.max_dist = 11.5;
-    chip_seeds.clear = 4.0;
+    chip_seeds.min_dist = S.d(8.0);
+    chip_seeds.max_dist = S.d(11.5);
+    chip_seeds.clear = S.d(4.0);
     RaceParams chip_race;
     chip_race.jitter = 700;
     chip_race.joints = false;
@@ -478,8 +567,8 @@ Canvas draw_rock(Layout& L, const Where& where) {
                 const int dx = from_home(x, st.home_x[me], w), dy = from_home(y, st.home_y[me], h);
                 const int tilt = static_cast<int>((id >> 12) % 5) - 2, lean = static_cast<int>((id >> 20) % 5) - 2;
                 const int v = 8 * dy + tilt * dx, u = 8 * dx - lean * dy;  // in eighths of a pixel
-                const int top = 8 * (2 + static_cast<int>((id >> 16) % 3)), bottom = 8 * (3 + static_cast<int>((id >> 18) % 3));
-                const int flank = 8 * (4 + static_cast<int>((id >> 23) % 3));
+                const int top = S.px(8 * (2 + static_cast<int>((id >> 16) % 3))), bottom = S.px(8 * (3 + static_cast<int>((id >> 18) % 3)));
+                const int flank = S.px(8 * (4 + static_cast<int>((id >> 23) % 3)));
                 on_top = v < -top, under = v > bottom, aside = u > flank;
                 tone += static_cast<int>((id >> 8) % 6 == 0 ? -1 : ((id >> 8) % 6 == 5 ? 1 : 0));
                 tone += (on_top ? 1 : 0) - (under ? 1 : 0) - (aside ? 1 : 0);
@@ -500,9 +589,9 @@ Canvas draw_rock(Layout& L, const Where& where) {
             // what faces the air: a brighter ledge with moss on it in patches,
             // a dark underside, a right side in shade
             const bool ledge = side.open(x, y - 1);
-            const int down = side.to_air(x, y, 0, 1, 4), right = side.to_air(x, y, 1, 0, 2);
+            const int down = side.to_air(x, y, 0, 1, S.px(4)), right = side.to_air(x, y, 1, 0, S.px(2));
             if (ledge) tone += 1;
-            if (down) tone -= down <= 2 ? 2 : 1;
+            if (down) tone -= down <= S.px(2) ? 2 : 1;
             else if (right) tone -= 1;
             Ink ink{ramp, static_cast<uint8_t>(std::clamp(tone, 1, kTones - 1)), kStone};
             if (at(mossy, x, y) != 0) {
@@ -516,9 +605,10 @@ Canvas draw_rock(Layout& L, const Where& where) {
     // Small scale: scratches and chips on the open faces. Every pixel of a
     // mark is tested by itself, so that a mark needs to know no more of the
     // boulders than the pixel under it does.
-    for (const Spot& s : L.spots(4, 6.0, 4, 3)) {
+    const Motif* marks = S.small() ? kMarks16 : kMarks;
+    for (const Spot& s : L.spots(4, 6.0, S.small() ? 2 : 4, S.small() ? 2 : 3)) {
         if ((s.id & 1) == 0) continue;
-        const Motif& m = kMarks[(s.id >> 8) % (sizeof kMarks / sizeof kMarks[0])];
+        const Motif& m = marks[(s.id >> 8) % (sizeof kMarks / sizeof kMarks[0])];
         const bool flip = ((s.id >> 16) & 1) != 0;
         for (int j = 0; j < m.h; ++j)
             for (int i = 0; i < m.w; ++i) {
@@ -563,22 +653,41 @@ Canvas draw_cavern(Layout& L, const Where& where) { return draw_rock(L, where); 
 namespace brick {
 enum Ramps { kMortar, kRed, kOrange, kBurnt, kStone, kMoss };
 enum Kinds : uint8_t { kJoint = 0, kFace = 1, kTrim = 2 };
-const int kW = 16, kH = 8;  // one brick with its mortar
-const int kTile = 32;       // a brick may be missing once in so many pixels, each way
 
 struct Look {
     bool cornice = true;
     bool worn = true;  // chipped corners, pits, a brick missing now and then
 };
 
-// A crack through a brick, from its top to its bottom: where it lies in each row, from its column.
-const int8_t kCrack[3][kH - 1] = {{0, 0, 1, 1, 0, 0, -1}, {0, 1, 1, 2, 2, 1, 1}, {0, 0, -1, -1, 0, 1, 1}};
+// A crack through a brick, from its top to its bottom: where it lies in each
+// row, from its column. (Bricks of smaller tiles have fewer rows: the first.)
+const int8_t kCrack[3][7] = {{0, 0, 1, 1, 0, 0, -1}, {0, 1, 1, 2, 2, 1, 1}, {0, 0, -1, -1, 0, 1, 1}};
+
+// The cornice, row by row from the top: the coping stone, its shadow, a band
+// of dentils and the line under it (tones of the stone; 0 ends it). From the
+// row `crisp` on it lies further from the air than the ground may be read
+// for, and is drawn as a detail.
+struct Cornice {
+    uint8_t row[8];
+    int dentils[2];  // the rows of the dentils (from 1)
+    int crisp;
+};
+Cornice cornice_of(const Scale& S) {
+    if (S.T >= 32) return {{7, 6, 5, 2, 5, 5, 3, 0}, {5, 6}, 6};
+    if (S.T >= 24) return {{7, 6, 2, 5, 5, 3, 0, 0}, {4, 5}, 5};
+    return {{7, 5, 2, 5, 0, 0, 0, 0}, {4, 4}, 5};
+}
 
 Canvas draw(Layout& L, const Where& where, const Look& look) {
     const int w = L.w(), h = L.h();
     const Read at{L.wrap()};
     const Side side{where.cover, where.air, L.wrap()};
     const Grid noise = L.noise(2);
+    // The lattice repeats with the tile: a brick (with its mortar) is half a
+    // tile long and a quarter of one high, and one may be missing once in a
+    // tile each way.
+    const Scale S = L.scale();
+    const int kW = S.T / 2, kH = S.T / 4, kTile = S.T;
     // Large scale: weathering. Broad damp patches, one tone darker, that take
     // in whole groups of bricks.
     const Grid stain = L.blobs(3, life_rule("B4678/S35678"), 0.5, 30);
@@ -626,7 +735,7 @@ Canvas draw(Layout& L, const Where& where, const Look& look) {
             // every corner of the same code, so it is only ever the brick in
             // the middle of a tile, which belongs to that tile alone.
             if (look.worn && floor_div(wx - lx, kTile) * kTile + kW / 2 == wx - lx && floor_div(wy - ly, kTile) * kTile + kH == wy - ly &&
-                at(noise, x - lx + 7, y - ly + 3) < 20 + 6 * weather) {
+                at(noise, x - lx + kW / 2 - 1, y - ly + kH / 2 - 1) < 20 + 6 * weather) {
                 c.set(x, y, Ink{kMortar, static_cast<uint8_t>(top || left ? 0 : 1), kJoint});
                 continue;
             }
@@ -639,7 +748,7 @@ Canvas draw(Layout& L, const Where& where, const Look& look) {
             }
             // a crack from top to bottom
             const bool cracked = weather > 0 && static_cast<int>((id >> 20) % 100) < (weather == 1 ? 7 : 16) &&
-                                 lx == 3 + static_cast<int>((id >> 28) % 9) + kCrack[(id >> 34) % 3][ly];
+                                 lx == S.px(3) + static_cast<int>((id >> 28) % static_cast<uint64_t>(kW - 7)) + kCrack[(id >> 34) % 3][ly];
             // the face: lit along the top and left, shaded along the bottom and right
             if (cracked) tone -= 2;
             else if (top || (left && !bottom)) tone += 1;
@@ -668,19 +777,21 @@ Canvas draw(Layout& L, const Where& where, const Look& look) {
     // What faces the air: a cornice along the top of the wall (a coping
     // stone, its shadow, and a band of dentils), a lit left edge, and shade
     // along the right edge and underneath.
+    const Cornice K = cornice_of(S);
+    int rows = 0;
+    while (rows < 8 && K.row[rows] != 0) ++rows;
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             if (!side.mine(x, y)) continue;
-            const int up = look.cornice ? side.to_air(x, y, 0, -1, 7) : 0;
-            static const uint8_t kRow[7] = {7, 6, 5, 2, 5, 5, 3};
+            const int up = look.cornice ? side.to_air(x, y, 0, -1, rows) : 0;
             const bool tooth = (floor_div(x + L.ox(), 2) & 1) != 0;
-            Ink trim{kStone, up ? kRow[up - 1] : uint8_t{0}, kTrim};
-            if ((up == 5 || up == 6) && tooth) trim.tone = 3;
-            if (up >= 1 && up <= 5) {
+            Ink trim{kStone, up ? K.row[up - 1] : uint8_t{0}, kTrim};
+            if ((up == K.dentils[0] || up == K.dentils[1]) && tooth) trim.tone = 3;
+            if (up >= 1 && up < K.crisp) {
                 c.set(x, y, trim);
                 continue;
             }
-            const int down = side.to_air(x, y, 0, 1, 3);
+            const int down = side.to_air(x, y, 0, 1, S.px(3));
             const int left = side.to_air(x, y, -1, 0, 1), right = side.to_air(x, y, 1, 0, 2);
             int tone = 0;
             if (down == 1) tone = -2;
@@ -689,7 +800,7 @@ Canvas draw(Layout& L, const Where& where, const Look& look) {
             if (tone) c.shade(x, y, tone);  // the wall, and the moss on it
             // The lowest rows of the cornice lie further from the air than the
             // ground may be read for: they are drawn as details, on top of it.
-            if (up > 5) {
+            if (up >= K.crisp) {
                 trim.kind = kCrisp;
                 c.set(x, y, trim);
             }
@@ -755,8 +866,26 @@ Canvas draw_wall(Layout& L, const Where& where) {
 namespace platform {
 enum Ramps { kNone, kPlank, kBeam, kIron };
 enum Kinds : uint8_t { kOpen = 0, kTimber = 1 };
-const int kPeriod = 32;  // boards are one tile long; the walkway's top is at half height of the tiles
-const int kTop = 16;
+
+// Boards are one tile long, from the middle of a tile to the middle of the
+// next; the walkway's top is at half height of the tiles. Below it, in rows:
+// the plank (its lit top, a face with grain, its shaded lower edge), the beam
+// that carries it, and the ends of the joists that carry the beam. How far
+// the walkway's ends are is told up to `reach` pixels: a walkway ends in the
+// middle of a tile, and no pixel within the reach of a tile's border sees
+// that far.
+struct Dims {
+    int plank, beam, joist;  // rows
+    int reach;               // the walkway's ends are looked for this far
+    int set_back;            // the beam stops this far short of the plank's ends ...
+    int joist_from, joist_w; // ... a joist stands this far from an end, so wide
+    int strap;               // iron straps over the joints of the boards, so wide on each side
+};
+Dims dims_of(const Scale& S) {
+    if (S.T >= 32) return {4, 4, 3, 8, 2, 4, 4, 2};
+    if (S.T >= 24) return {3, 3, 2, 6, 2, 3, 3, 2};
+    return {3, 2, 2, 4, 1, 2, 2, 1};
+}
 }  // namespace platform
 
 Inks platform_inks(const Tint& t) {
@@ -779,22 +908,26 @@ Canvas draw_platform(Layout& L, const Where& where) {
     using namespace platform;
     const int w = L.w(), h = L.h();
     const Side side{where.cover, where.air, L.wrap()};
+    const Scale S = L.scale();
+    const Dims D = dims_of(S);
+    const int kPeriod = S.T, kTop = S.T / 2;
+    const int beam = D.plank, joist = D.plank + D.beam, bottom = joist + D.joist;  // the rows where each begins, and where it all ends
     Canvas c(w, h, Ink{kNone, kMidTone, kOpen}, L.wrap());
     std::map<std::pair<int, int>, Grid> grains;  // per board
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const int wx = x + L.ox(), wy = y + L.oy();
             const int level = floor_div(wy - kTop, kPeriod), ry = wy - (level * kPeriod + kTop);  // rows from the walkway's top
-            if (ry >= 11 || !side.mine(x, y)) continue;
+            if (ry >= bottom || !side.mine(x, y)) continue;
             const int board = floor_div(wx - kTop, kPeriod), lx = wx - (board * kPeriod + kTop);  // position in the board
             // how far the walkway's two ends are, as far as that can be told
-            int to_left = 9, to_right = 9;
-            for (int d = 8; d >= 1; --d) {
+            int to_left = D.reach + 1, to_right = D.reach + 1;
+            for (int d = D.reach; d >= 1; --d) {
                 if (!side.mine(x - d, y)) to_left = d - 1;
                 if (!side.mine(x + d, y)) to_right = d - 1;
             }
             const int end = std::min(to_left, to_right);
-            if (ry < 4) {
+            if (ry < beam) {
                 // the plank: a lit top, a face with grain, a shaded lower edge
                 auto it = grains.find({level, board});
                 if (it == grains.end()) {
@@ -804,27 +937,30 @@ Canvas draw_platform(Layout& L, const Where& where) {
                     sp.wander = 0.05;
                     sp.split = 0.01;
                     sp.birth = 0.006;
-                    const FeatureRng r(L.box_id(1, x - lx, y - ry, kPeriod, 4), salt("platform_grain"));
-                    it = grains.emplace(std::make_pair(level, board), transposed(streaks(2, kPeriod, sp, r, false))).first;
+                    const FeatureRng r(L.box_id(1, x - lx, y - ry, kPeriod, D.plank), salt("platform_grain"));
+                    it = grains.emplace(std::make_pair(level, board), transposed(streaks(D.plank - 2, kPeriod, sp, r, false))).first;
                 }
-                int tone = ry == 0 ? 7 : (ry == 3 ? 3 : (it->second.get(lx, ry - 1) != 0 ? 5 : 6));
-                if (ry > 0 && ry < 3 && (lx == 0 || lx == kPeriod - 1)) tone = 4;  // where two boards meet
-                if (end == 0 && ry > 0) tone = std::min(tone, 4);                   // the end grain
+                int tone = ry == 0 ? 7 : (ry == D.plank - 1 ? 3 : (it->second.get(lx, ry - 1) != 0 ? 5 : 6));
+                if (ry > 0 && ry < D.plank - 1 && (lx == 0 || lx == kPeriod - 1)) tone = 4;  // where two boards meet
+                if (end == 0 && ry > 0) tone = std::min(tone, 4);                           // the end grain
                 c.set(x, y, Ink{kPlank, static_cast<uint8_t>(tone), kTimber});
-            } else if (ry < 8) {
+            } else if (ry < joist) {
                 // the beam under it, set back from the plank's ends
-                if (end < 2) continue;
-                int tone = ry == 4 ? 3 : (ry == 7 ? 2 : 5);
-                if (end == 2) tone = to_left == 2 ? std::min(tone + 1, 6) : 3;
+                if (end < D.set_back) continue;
+                const int by = ry - beam;
+                int tone = by == 0 ? 3 : (by == D.beam - 1 ? 2 : 5);
+                if (end == D.set_back) tone = to_left == D.set_back ? std::min(tone + 1, 6) : 3;
                 // iron straps where the boards meet
-                const bool strap = lx <= 1 || lx >= kPeriod - 2;
-                c.set(x, y, strap && end > 3 ? Ink{kIron, static_cast<uint8_t>(ry == 4 ? 6 : (ry == 7 ? 2 : 4)), kTimber}
-                                             : Ink{kBeam, static_cast<uint8_t>(tone), kTimber});
+                const bool strap = lx < D.strap || lx >= kPeriod - D.strap;
+                c.set(x, y, strap && end > D.set_back + 1 ? Ink{kIron, static_cast<uint8_t>(by == 0 ? 6 : (by == D.beam - 1 ? 2 : 4)), kTimber}
+                                                          : Ink{kBeam, static_cast<uint8_t>(tone), kTimber});
             } else {
                 // the ends of the joists that carry it: one under each end, drawn as a detail
-                const int from = std::min(to_left, to_right);
-                if (from < 4 || from > 7) continue;
-                const int tone = ry == 8 ? 2 : (ry == 10 ? 2 : (from == 4 ? 5 : (from == 7 ? 3 : 4)));
+                const int from = std::min(to_left, to_right), last = D.joist_from + D.joist_w - 1;
+                if (from < D.joist_from || from > last) continue;
+                const int jy = ry - joist;
+                const bool rim = (jy == 0 && D.joist >= 3) || jy == D.joist - 1;  // its upper edge in the beam's shadow, and its lower edge
+                const int tone = rim ? 2 : (from == D.joist_from ? 5 : (from == last ? 3 : 4));
                 c.set(x, y, Ink{kBeam, static_cast<uint8_t>(tone), kCrisp});
             }
         }
