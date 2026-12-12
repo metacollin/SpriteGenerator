@@ -531,6 +531,30 @@ Canvas draw_rock(Layout& L, const Where& where) {
     return c;
 }
 
+// The rock at the back of a cave: the same boulders and facets, other ones,
+// in the dark and low in contrast, as the brick wall in the background is to
+// the brick.
+Inks cavern_inks(const Tint& t) {
+    const double j = hue_jitter(t, "cobble_hue", 12.0);
+    Inks k;
+    if (world_of(t) == 0) {
+        k.add(ramp_of(t, Stuff::gloom, 0.220, 0.022, 285, 0.4));      // the cracks between the boulders
+        k.add(ramp_of(t, Stuff::gloom, 0.270, 0.024, 278 + j, 0.4));  // grey
+        k.add(ramp_of(t, Stuff::gloom, 0.275, 0.024, 292 + j, 0.4));  // a warmer grey
+        k.add(ramp_of(t, Stuff::gloom, 0.252, 0.028, 282 + j, 0.4));  // slate
+        k.add(ramp_of(t, Stuff::moss, 0.290, 0.040, 160, 0.4));       // moss in the dark
+    } else {
+        k.add(ramp_of(t, Stuff::gloom, 0.205, 0.022, 265, 0.4));
+        k.add(ramp_of(t, Stuff::gloom, 0.252, 0.026, 268 + j, 0.4));
+        k.add(ramp_of(t, Stuff::gloom, 0.257, 0.026, 280 + j, 0.4));
+        k.add(ramp_of(t, Stuff::gloom, 0.235, 0.028, 262 + j, 0.4));
+        k.add(ramp_of(t, Stuff::moss, 0.270, 0.036, 172, 0.4));
+    }
+    return k;
+}
+
+Canvas draw_cavern(Layout& L, const Where& where) { return draw_rock(L, where); }
+
 // ================================================================= brick ==
 //
 // A brick wall, and the same wall in the background: darker, cooler and

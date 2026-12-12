@@ -28,6 +28,10 @@ enum Ramps : uint8_t {
     kCapRed,                                      // mushrooms
     kMoss,
     kRoot,
+    kLeaf, kLeafLit, kLeafDeep,                   // the foliage of trees and bushes: in plain light, in the sun, in shade
+    kNeedle, kNeedleLit,                          // pines: their boughs, and the tips of the boughs
+    kBark, kBarkPine, kBarkPale,                  // trunks: of broadleaved trees, of pines, of dead wood
+    kFruit,                                       // what hangs in a tree
     kRampCount
 };
 
@@ -90,9 +94,23 @@ Grid lump(int w, int h, FeatureRng r, int cuts);
 // pixel around it.
 void add(std::vector<Made>& out, const Sprite& s, const Inks& inks, const Tint& tint, const char* kind_name, int kind, uint8_t dresses, int radius, bool flat);
 
+// The kinds of each view, in the order of kinds_top() / kinds_side(): that
+// of the lottery for a place. What is tall comes last: a place is a small
+// thing first, and only then a tree.
+enum TopKind { kBoulder, kStone, kTallGrass, kDryGrass, kFlowers, kLilyPads, kReeds, kPuddle, kLeaves, kMushrooms, kTree, kPine, kBareTree, kBush };
+enum SideKind { kTuft, kSideFlowers, kToadstools, kSideStone, kVine, kRoots, kHangingMoss, kCreeper, kStalactite, kStalagmite, kSideTree, kSidePine, kSideBareTree, kSideBush };
+
 // The things of each view. `kind` numbers index kinds_top() / kinds_side().
 void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed);
 void make_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed);
+// ... and the tall ones among them: trees and bushes (details_trees.cpp).
+void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base);
+void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base);
+
+// Blades of grass before the foot of a thing that stands in it: each rises
+// from the ground just below the thing and covers a pixel or two of it.
+// `count` tries, in the columns x0 to x1.
+void blades_before(Sprite& s, FeatureRng r, int x0, int x1, int count);
 
 // How a kind is scattered.
 struct KindRule {
@@ -104,12 +122,19 @@ struct KindRule {
     // most (0: no limit).
     int inside_min, inside_max;
     int per_mille;   // of the candidates on its ground that become one of it where its drift is full
-    int drift;       // which field of drifts it follows (0 to 7); below 0: it stands everywhere alike
+    int drift;       // which field of drifts it follows (0 and up); below 0: it stands everywhere alike
     int drift_low;   // of 1024: the field's value below which there is none of it
     int order;       // where two things want the same room, the higher order stays
     // Side view: 0 stands on a floor, 1 hangs from a ceiling, 2 hangs over
     // the edge of a floor, down the wall beside it.
     int hangs = 0;
+    // Top-down: the materials on which it stands thick (a list like `on`):
+    // three times as many of it, and nearly everywhere, not in its drifts
+    // alone. (Trees on the floor of a forest.)
+    const char* thick = "";
+    // Side view: it grows under the open sky alone: not in a doorway, not
+    // under an overhang. (Trees.)
+    bool sky = false;
 };
 const std::vector<KindRule>& kinds_top();
 const std::vector<KindRule>& kinds_side();

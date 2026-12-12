@@ -111,7 +111,17 @@ TEST_SUITE(sheets_sets) {
         CHECK(stack[0].air == (info.view == View::side), "stack %s: its view and its lowest ground do not agree", info.name);
         for (const Ground& ground : stack) CHECK(has(info.note, name_of(ground)), "stack %s: its note does not name %s", info.name, name_of(ground));
     }
-    CHECK(stacks().size() == 7, "there are %zu stacks", stacks().size());
+    CHECK(stacks().size() == 8 && !stack_of("woods").empty(), "there are %zu stacks", stacks().size());
+    // (a name stands for the stack that the engine makes under it: the same grounds, as high)
+    const std::pair<const char*, std::vector<Ground> (*)()> made[] = {{"top", top_grounds},     {"raised", raised_grounds}, {"village", village_grounds}, {"badlands", badlands_grounds},
+                                                                      {"woods", woods_grounds}, {"side", side_grounds},     {"wall", wall_grounds},       {"platform", platform_grounds}};
+    for (const auto& [name, make] : made) {
+        const std::vector<Ground> named = stack_of(name), direct = make();
+        bool same = named.size() == direct.size();
+        for (std::size_t k = 0; same && k < named.size(); ++k)
+            same = named[k].material == direct[k].material && named[k].raised == direct[k].raised && std::string_view(name_of(named[k])) == name_of(direct[k]);
+        CHECK(same, "the stack named %s is another than the one the engine makes", name);
+    }
     CHECK(stack_of("nowhere").empty(), "a stack that there is not has grounds");
 
     const std::vector<Ground> stack = top_grounds();
@@ -302,7 +312,7 @@ TEST_SUITE(sheets_sets) {
 
 TEST_SUITE(sheets_text) {
     // The samples: written and read back they are the same maps; and they are the maps of scenes.hpp.
-    CHECK(sample_names().size() == 5, "there are %zu samples", sample_names().size());
+    CHECK(sample_names().size() == 8, "there are %zu samples", sample_names().size());
     for (const std::string& name : sample_names()) {
         MapSpec spec;
         CHECK(sample_map(name, 3, spec), "there is no sample %s", name.c_str());
@@ -319,9 +329,9 @@ TEST_SUITE(sheets_text) {
         for (std::size_t l = 0; l < spec.layers.size() && l < back.layers.size(); ++l)
             CHECK(back.layers[l].stack == spec.layers[l].stack && back.layers[l].ground == spec.layers[l].ground, "sample %s, layer %zu reads back as another",
                   name.c_str(), l);
-        CHECK((name == "side") == (spec.view == View::side) && spec.layers.size() == (name == "side" ? 3u : 1u), "sample %s has %zu layers", name.c_str(),
-              spec.layers.size());
-        CHECK(main_layer(spec) == (name == "side" ? 1 : 0), "sample %s: its main layer is %d", name.c_str(), main_layer(spec));
+        const bool side = name == "side" || name == "cave";
+        CHECK(side == (spec.view == View::side) && spec.layers.size() == (side ? 3u : 1u), "sample %s has %zu layers", name.c_str(), spec.layers.size());
+        CHECK(main_layer(spec) == (side ? 1 : 0), "sample %s: its main layer is %d", name.c_str(), main_layer(spec));
     }
     {
         MapSpec spec;
@@ -344,6 +354,21 @@ TEST_SUITE(sheets_text) {
         CHECK(wall.ground == maps.wall.ground && wall.codes.code == maps.wall.codes.code && terrain.ground == maps.terrain.ground &&
                   terrain.codes.code == maps.terrain.codes.code && platform.ground == maps.platform.ground && platform.codes.code == maps.platform.codes.code,
               "the side view as the baker lays it out is not side_maps()");
+        // the scenes of the woods: two maps of one stack; and the cave, in the three layers of the side view
+        sample_map("woods", 3, spec);
+        const TileMap woods = tile_map(spec, 0), woods_scene = woods_map(3, top);
+        CHECK(spec.layers[0].stack == "woods" && woods.ground == woods_scene.ground && woods.codes.code == woods_scene.codes.code, "the woods as the baker lays them out are not woods_map()");
+        sample_map("maze", 3, spec);
+        const TileMap maze = tile_map(spec, 0), maze_scene = maze_map(3, top);
+        CHECK(spec.layers[0].stack == "woods" && maze.ground == maze_scene.ground && maze.codes.code == maze_scene.codes.code && maze.ground != woods.ground,
+              "the maze as the baker lays it out is not maze_map()");
+        sample_map("cave", 3, spec);
+        const SideMaps cave = cave_maps(3, side);
+        const TileMap back = tile_map(spec, 0), ground = tile_map(spec, 1), landing = tile_map(spec, 2);
+        CHECK(spec.layers[0].stack == "wall" && spec.layers[1].stack == "side" && spec.layers[2].stack == "platform" && back.ground == cave.wall.ground &&
+                  back.codes.code == cave.wall.codes.code && ground.ground == cave.terrain.ground && ground.codes.code == cave.terrain.codes.code &&
+                  landing.ground == cave.platform.ground && ground.ground != terrain.ground,
+              "the cave as the baker lays it out is not cave_maps()");
         spec.codes = 3;
         CHECK(staging_of(spec).codes == 3, "a map that says its codes is baked with others");
     }

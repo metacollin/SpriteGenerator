@@ -20,6 +20,10 @@
 //   tilegen palettes [--out DIR]  the palettes (biomes): the same four scenes
 //                                 in every one of them, the two worlds and
 //                                 the palettes painted over them
+//   tilegen woods [--out DIR]     things with height: woods (the floor of a
+//                                 forest with trees thick on it), a hedge
+//                                 maze, and a cave with dripstone in side
+//                                 view, each in every palette; swatches
 //   tilegen set --stack NAME      a static tile set for use in a game or an
 //                                 editor: a sheet with every tile of pairs of
 //                                 grounds, found by a formula; a JSON that
@@ -60,7 +64,7 @@ void usage(FILE* f) {
                  "commands for tiles to use:\n"
                  "  set      a static tile set: every tile of pairs of grounds on one sheet (PNG), a JSON with the\n"
                  "           formula that finds a tile, and for classic sets a Tiled tileset (.tsx)\n"
-                 "             --stack NAME     top, raised, village, badlands; side, wall, platform\n"
+                 "             --stack NAME     top, raised, village, badlands, woods; side, wall, platform\n"
                  "             --pairs LIST     all (the default), or pairs of grounds by name or number: grass/water,3/4\n"
                  "             --codes N        1 (the default): a classic set; 2 or 3: a rich set\n"
                  "             --variants N     interiors per tile: 1 (the default) to 4\n"
@@ -68,7 +72,8 @@ void usage(FILE* f) {
                  "             --weather N      how old the built grounds are: 0 (the default) to 2\n"
                  "  bake     a baked map: per layer a sheet with every tile the map needs, a JSON with the table of\n"
                  "           which lies where and the detail layer, a picture of the map, and a map for Tiled (.tmx)\n"
-                 "             --scene NAME     a sample map: coast, raised, village, badlands, side (also written as text)\n"
+                 "             --scene NAME     a sample map: coast, raised, village, badlands, woods, maze; side, cave\n"
+                 "                              (also written as text)\n"
                  "             --map FILE       a map as text (what --scene writes shows the format)\n"
                  "             --weather N, --codes N, --details X (how much of the detail layer; 0: none),\n"
                  "             --seed N, --biome NAME: these go before what the map says\n"
@@ -83,14 +88,15 @@ void usage(FILE* f) {
                  "           and the built grounds as laid, worn and old\n"
                  "  palettes the same scenes in every palette (biome): the two worlds, and the palettes\n"
                  "           painted over them\n"
+                 "  woods    things with height: woods, a hedge maze and a cave with dripstone, in every palette\n"
                  "  hero     the hero materials in full colour (32 px)\n"
                  "  lab      the automata lab: every candidate rule on labelled sheets\n"
                  "  legacy   the first look prototype (16 px): scenes, swatches, corner sets\n"
                  "options:\n"
                  "  --out DIR      where the files go (the directory must be there; tiles_out if left out)\n"
                  "  --seed N       another seed, other tiles (1 if left out)\n"
-                 "  --codes N      top, side, more, dress, palettes: values a corner code can take (1 to 16; 1 gives classic sets)\n"
-                 "  --biome NAME   the palette (a name in quotes if it has a space); palettes: that one alone\n");
+                 "  --codes N      top, side, more, dress, palettes, woods: values a corner code can take (1 to 16; 1 gives classic sets)\n"
+                 "  --biome NAME   the palette (a name in quotes if it has a space); palettes, woods: that one alone\n");
 }
 
 }  // namespace
@@ -938,17 +944,25 @@ void run_dress(const Options& o) {
             Hold hold;
             uint8_t dress;
             const char* on;
-            const char* only;  // one kind, or null for all
-            const char* skip;  // without this kind, or null
+            const char* only;  // these kinds (with commas between them), or null for all
+            const char* skip;  // without these kinds, or null
         };
         const Strip strips[] = {
-            {"in the turf", Hold::stands, kOnGrass, "soil", nullptr, "stone"},
+            {"trees", Hold::stands, kOnGrass, "soil", "tree", nullptr},
+            {"pines and bare trees", Hold::stands, kOnGrass, "soil", "pine,bare tree", nullptr},
+            {"bushes", Hold::stands, kOnGrass, "soil", "bush", nullptr},
+            {"in the turf", Hold::stands, kOnGrass, "soil", nullptr, "stone,tree,pine,bare tree,bush"},
             {"stones in the turf", Hold::stands, kOnGrass, "soil", "stone", nullptr},
-            {"on bare earth", Hold::stands, kOnBare, "deep", nullptr, nullptr},
+            {"on bare earth", Hold::stands, kOnBare, "deep", nullptr, "stalagmite"},
             {"vines, from a ceiling of earth", Hold::hangs, kOnBare, "soil", "vine", nullptr},
             {"roots, through the roof of a hollow", Hold::hangs, kOnBare, "soil", "roots", nullptr},
             {"hanging moss, under rock", Hold::hangs, kOnBare, "rock", "hanging moss", nullptr},
+            {"stalactites, from the roof of a cave", Hold::hangs, kOnBare, "rock", "stalactite", nullptr},
+            {"stalagmites, on its floor", Hold::stands, kOnBare, "rock", "stalagmite", nullptr},
             {"creepers, over the edges of floors", Hold::trails, kOnBare, "soil", nullptr, nullptr},
+        };
+        const auto among = [](const char* list, const std::string& kind) {
+            return (std::string(",") + list + ",").find("," + kind + ",") != std::string::npos;
         };
         std::vector<SheetItem> items;
         for (const Strip& st : strips) {
@@ -956,7 +970,7 @@ void run_dress(const Options& o) {
             for (std::size_t i = 0; i < set.details().size(); ++i) {
                 const Detail& d = set.details()[i];
                 if (d.hold != st.hold || !(d.suits & st.dress)) continue;
-                if ((st.only && d.kind != st.only) || (st.skip && d.kind == st.skip)) continue;
+                if ((st.only && !among(st.only, d.kind)) || (st.skip && among(st.skip, d.kind))) continue;
                 which.push_back(static_cast<int>(i));
             }
             if (which.empty()) continue;
@@ -1010,11 +1024,13 @@ void run_dress(const Options& o) {
                         tallest = std::max(tallest, d.image.height);
                         ++to;
                     }
-                    const int W = (need + 12 + T - 1) / T, H = hangs ? 4 : 3;
+                    // (as much air as the tallest of them needs)
+                    const int air = std::max(2, (tallest + 12 + T - 1) / T);
+                    const int W = (need + 12 + T - 1) / T, H = air + (hangs ? 2 : 1);
                     TileMap m(W, H, tall, o.seed);
                     for (int j = 0; j <= H; ++j)
                         for (int i = 0; i <= W; ++i)
-                            if (hangs ? j < 2 : j >= 2) m.at(i, j) = static_cast<uint8_t>(ground);
+                            if (hangs ? j < 2 : j >= air) m.at(i, j) = static_cast<uint8_t>(ground);
                     Image row = backdrop(W * T, H * T, 0xFFE4B884u, 0xFFF0DEBCu, 4);
                     over(row, tiler.assemble(m));
                     const Grid gr = tiler.grounds(m);
@@ -1186,6 +1202,107 @@ void run_palettes(const Options& o) {
     }
 }
 
+// Woods and gardens: the floor of a forest with trees thick on it, and
+// hedges; a woods and a hedge maze as scenes, the same maps in every palette.
+void run_woods(const Options& o) {
+    Staging rich;
+    if (o.codes > 0) rich.codes = o.codes;
+    Staging classic = rich;
+    classic.codes = 1;
+    const int T = rich.T;
+    const uint64_t seed = o.seed;
+    const std::vector<Ground> stack = woods_grounds();
+    const std::vector<Biome>& all = biomes();
+    const auto tally = [](const DetailSet& set, const std::vector<Placed>& placed) {
+        std::string out;
+        for (const std::string& kind : set.kinds()) {
+            int n = 0;
+            for (const Placed& p : placed) n += set.details()[static_cast<std::size_t>(p.detail)].kind == kind;
+            if (n > 0) out += (out.empty() ? "" : ", ") + std::to_string(n) + " " + kind;
+        }
+        return out;
+    };
+    struct Sample {
+        const char* name;
+        TileMap (*map)(uint64_t, const Staging&);
+    };
+    const Sample samples[] = {{"woods", woods_map}, {"maze", maze_map}};
+    std::vector<SheetItem> sheets[3];
+    Staging tall = rich;  // the side view
+    tall.codes = o.codes > 0 ? o.codes : 6;
+    std::vector<SheetItem> close;
+    for (std::size_t b = 0; b < all.size(); ++b) {
+        if (!o.biome.empty() && o.biome != all[b].name) continue;
+        const Tint tint{static_cast<int>(b), seed};
+        std::string file = all[b].name;
+        std::replace(file.begin(), file.end(), ' ', '_');
+        const DetailSet things(View::top, tint, seed);
+        for (int n = 0; n < 2; ++n) {
+            Tiler tiler(stack, rich, tint, seed);
+            const TileMap m = samples[n].map(seed, rich);
+            Image scene = tiler.assemble(m);
+            const long differ = differing_pixels(scene, tiler.render(m));
+            const Image ground = scene;
+            const std::vector<Placed> placed = things.scatter(tiler.grounds(m), stack, seed);
+            things.draw(scene, placed);
+            std::printf("%s in %s: %zu tiles, %zu things (%s), %d colours; the ground assembled vs whole: %ld pixels differ\n", samples[n].name, all[b].name,
+                        tiler.tiles_made(), placed.size(), tally(things, placed).c_str(), count_colors(scene), differ);
+            save(o.out + "/" + samples[n].name + "_" + file + ".png", scene);
+            sheets[n].push_back({scene, {all[b].name, all[b].note}, 0});
+            if (b == 0) save(o.out + "/" + samples[n].name + "_ground.png", ground);
+        }
+        // the cave, in side view: three layers of tiles over the sky, the things on the terrain
+        {
+            const SideMaps maps = cave_maps(seed, tall);
+            const std::vector<Ground> stacks[3] = {wall_grounds(), side_grounds(), platform_grounds()};
+            const DetailSet side_things(View::side, tint, seed);
+            Image scene = backdrop(maps.terrain.W * T, maps.terrain.H * T, all[b].sky_high, all[b].sky_low, 7);
+            long differ = 0;
+            std::vector<Placed> placed;
+            for (int k = 0; k < 3; ++k) {
+                const TileMap& m = k == 0 ? maps.wall : (k == 1 ? maps.terrain : maps.platform);
+                Tiler tiler(stacks[k], tall, tint, seed);
+                const Image layer = tiler.assemble(m);
+                differ += differing_pixels(layer, tiler.render(m));
+                over(scene, layer);
+                if (k != 1) continue;
+                placed = side_things.scatter(tiler.grounds(m), stacks[k], seed);
+                side_things.draw(scene, placed);
+            }
+            std::printf("cave in %s: %zu things (%s), %d colours; the layers assembled vs whole: %ld pixels differ\n", all[b].name, placed.size(),
+                        tally(side_things, placed).c_str(), count_colors(scene), differ);
+            save(o.out + "/cave_" + file + ".png", scene);
+            sheets[2].push_back({scene, {all[b].name, all[b].note}, 0});
+        }
+    }
+    if (!o.biome.empty()) return;
+    static const char* const kTitle[3] = {"Woods in every palette: the same map and the same shapes", "A hedge maze in every palette: the maze rule (B3/S1234) lays out the walls",
+                                          "A cave in every palette: trees on the hill, dripstone in the rock"};
+    static const char* const kSheet[3] = {"woods", "maze", "cave"};
+    for (int n = 0; n < 3; ++n) {
+        SheetOptions so;
+        so.columns = 3;
+        so.zoom = 1;
+        save(o.out + "/" + kSheet[n] + "_palettes.png", make_sheet(kTitle[n], sheets[n], so));
+    }
+    // The two grounds over 8 x 8 tiles, classic and rich.
+    std::vector<SheetItem> swatches;
+    for (const char* name : {"forest", "hedge"})
+        for (const Staging* g : {&classic, &rich}) {
+            std::vector<Ground> one(1);
+            one[0].material = find_material(name);
+            Tiler tiler(one, *g, Tint{0, seed}, seed);
+            const TileMap m(8, 8, *g, seed);
+            const Image img = tiler.assemble(m);
+            if (g == &rich) save(o.out + "/swatch_" + name + ".png", img);
+            swatches.push_back({img, {std::string(name) + (g == &rich ? ": rich" : ": classic"), std::to_string(tiler.tiles_made()) + " tiles, " + std::to_string(count_colors(img)) + " colours"}, 0});
+        }
+    SheetOptions so;
+    so.columns = 4;
+    so.zoom = 1;
+    save(o.out + "/woods_swatches.png", make_sheet("Forest floor and hedge over 8 x 8 tiles: classic and rich", swatches, so));
+}
+
 // The first look prototype, kept as the baseline that later rounds are compared with.
 void run_legacy(const Options& o) {
     static const int kShow[] = {kGrass, kDirt, kSand, kWater, kCobble, kPlanks, kSoil, kDeep, kRock, kBrick, kWood, kBgWall};
@@ -1289,6 +1406,7 @@ int main(int argc, char** argv) {
     else if (o.command == "more") run_more(o);
     else if (o.command == "dress") run_dress(o);
     else if (o.command == "palettes") run_palettes(o);
+    else if (o.command == "woods") run_woods(o);
     else if (o.command == "set") run_set(o);
     else if (o.command == "bake") run_bake(o);
     else if (o.command == "gallery") run_gallery(o);

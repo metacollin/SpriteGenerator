@@ -130,6 +130,27 @@ Canvas draw_grass(Layout& L, const Where& where) {
     return c;
 }
 
+// =============================================================== foliage ==
+
+Inks foliage_inks(const Tint& t) {
+    const double j = hue_jitter(t, "grass_hue", 6.0);
+    Inks k;
+    if (world_of(t) == 0) {  // temperate: darker, fuller and bluer than its lawn, so that a crown stands off it
+        k.add(ramp_of(t, Stuff::leaf, 0.510, 0.130, 148 + j));
+        k.add(ramp_of(t, Stuff::leaf, 0.595, 0.165, 134 + j));  // in the sun: lighter and yellower
+        k.add(ramp_of(t, Stuff::leaf, 0.440, 0.105, 160 + j));  // in shade: darker and bluer
+        k.add(ramp_of(t, Stuff::moss, 0.430, 0.085, 164 + j));
+        k.add(ramp_of(t, Stuff::moss, 0.520, 0.100, 152 + j));
+    } else {  // pine coast
+        k.add(ramp_of(t, Stuff::leaf, 0.480, 0.105, 162 + j));
+        k.add(ramp_of(t, Stuff::leaf, 0.550, 0.120, 150 + j));
+        k.add(ramp_of(t, Stuff::leaf, 0.415, 0.088, 174 + j));
+        k.add(ramp_of(t, Stuff::moss, 0.400, 0.078, 178 + j));
+        k.add(ramp_of(t, Stuff::moss, 0.490, 0.090, 166 + j));
+    }
+    return k;
+}
+
 // =============================================================== cobbles ==
 
 namespace cobble {
@@ -804,12 +825,15 @@ const std::vector<Material>& materials() {
         {"lava", lava_inks, draw_lava, nullptr, 32, 32, false, kLavaFrames},
         {"thatch", thatch_inks, draw_thatch, nullptr, 32, 32},
         {"carpet", carpet_inks, draw_carpet, nullptr, 32, 32},
+        {"forest", forest_inks, draw_forest, nullptr, 1, 1},
+        {"hedge", hedge_inks, draw_hedge, nullptr, 1, 1},
         {"air", air_inks, draw_air, nullptr, 1, 1, true},
         {"soil", soil_inks, draw_soil, nullptr, 1, 1},
         {"deep", deep_inks, draw_deep, nullptr, 1, 1},
         {"rock", rock_inks, draw_rock, rock_pieces, 1, 1},
         {"brick", brick_inks, draw_brick, nullptr, 32, 32},  // two bricks, four courses: where a brick may be missing
         {"wall", wall_inks, draw_wall, nullptr, 32, 32},
+        {"cavern", cavern_inks, draw_cavern, rock_pieces, 1, 1},
         {"platform", platform_inks, draw_platform, nullptr, 32, 32, true},
     };
     return all;

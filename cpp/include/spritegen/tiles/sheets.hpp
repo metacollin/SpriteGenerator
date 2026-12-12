@@ -74,7 +74,7 @@ constexpr int kFrameMs = 120;
 // ------------------------------------------------------------ stacks ----
 
 struct StackInfo {
-    const char* name;  // "top", "raised", "village", "badlands"; "side", "wall", "platform"
+    const char* name;  // "top", "raised", "village", "badlands", "woods"; "side", "wall", "platform"
     View view;
     const char* note;  // its grounds, in words
 };
@@ -172,7 +172,8 @@ bool check_map(const MapSpec& spec, std::string& error);
 bool read_map(std::string_view text, MapSpec& spec, std::string& error);
 std::string write_map(const MapSpec& spec);
 // The sample maps as maps to bake: "coast", "raised", "village", "badlands",
-// "side". False if there is none of that name.
+// "woods", "maze" (top-down); "side", "cave" (side view, three layers each).
+// False if there is none of that name.
 const std::vector<std::string>& sample_names();
 bool sample_map(std::string_view name, uint64_t seed, MapSpec& spec);
 

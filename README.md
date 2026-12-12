@@ -378,10 +378,11 @@ cmake -S . -B build && ctest --test-dir build   # now also runs godot_sprites / 
 ## Tile sets
 
 `tilegen` makes pixel-art tiles that connect: grounds for top-down maps
-(water, sand, dirt, grass, cobbles, planks, cracked earth, lava, rugs, thatch)
-and for side views (soil with turf, rock, brick, platforms, a background
-wall), with small things to scatter over them, in nine palettes. Tiles are
-32 x 32 pixels in full colour, with anti-aliased edges where that helps.
+(water, sand, dirt, grass, the floor of a forest, cobbles, planks, cracked
+earth, lava, rugs, thatch, hedges) and for side views (soil with turf, rock,
+brick, platforms, a background wall, the rock at the back of a cave), with
+things to scatter over them, from flowers to trees, in nine palettes. Tiles
+are 32 x 32 pixels in full colour, with anti-aliased edges where that helps.
 
 ![A top-down map: a pond, a path, a cobbled square and a plank floor on grass](docs/tiles/coast.png)
 
@@ -399,6 +400,8 @@ mkdir out
 ./build/tilegen set --stack top --out out
 # a sample map, baked: sheets, tables, a map for Tiled
 ./build/tilegen bake --scene coast --out out
+# another sample map: woods, in the frost
+./build/tilegen bake --scene woods --biome frost --out out
 # a map of your own, in another biome
 ./build/tilegen bake --map docs/tiles/pond.txt --biome autumn --out out
 # rebuild every map from the written files, with code of its own
@@ -411,11 +414,11 @@ Two kinds of output are meant for use in a game:
 * A **static set** (`tilegen set`) is one sheet with every tile of the pairs
   of grounds you name. A tile is found by a formula.
 * A **baked map** (`tilegen bake`) is the tiles that one map needs, each
-  once, with a table of which tile lies where, and the small things of that
-  map.
+  once, with a table of which tile lies where, and the things that stand
+  on that map.
 
-The other commands (`top`, `side`, `more`, `dress`, `palettes`, `hero`, `lab`)
-write sheets to judge the look by.
+The other commands (`top`, `side`, `more`, `dress`, `palettes`, `woods`,
+`hero`, `lab`) write sheets to judge the look by.
 
 ### What connects, and how
 
@@ -430,8 +433,9 @@ the stack covers the lower ones along a border of its own shape.
 | `raised` | top-down | the same, and a plateau: grass that stands above the rest and shows a face to the south |
 | `village` | top-down | water, dirt, grass, cobble, planks, rug, second rug, roof (thatch) |
 | `badlands` | top-down | lava, dirt, cracked earth, cobble, mesa (raised) |
+| `woods` | top-down | water, dirt, forest (the floor of a forest), grass, cobble, hedge (it stands nine pixels high, on a front of its own leaves) |
 | `side` | side | air, soil (with turf on top), deep soil, rock, brick |
-| `wall` | side | air, a background wall |
+| `wall` | side | air, a background wall, cavern (the rock at the back of a cave) |
 | `platform` | side | air, a wooden platform |
 
 A side view is drawn in layers: the wall, then the terrain, then the
@@ -451,13 +455,35 @@ grass does not repeat every 32 pixels.
 **Motion.** Water and lava loop in 8 frames of 120 ms each. A tile moves if
 one of its grounds does.
 
-**Things.** The detail layer has 171 small pictures with alpha, placed by the
+**Things.** The detail layer has 277 pictures with alpha, placed by the
 terrain: boulders, stones, tall and dry grass, flowers, lily pads, reeds,
-puddles, leaves and mushrooms top-down; tufts, flowers, toadstools, stones,
-vines, creepers, roots and hanging moss in side view.
+puddles, leaves, mushrooms, bushes and three kinds of trees top-down; tufts,
+flowers, toadstools, stones, vines, creepers, roots, hanging moss, dripstone,
+bushes and the same trees in side view.
+
+**Trees.** A crown is not shaded as a ball: it is a bunch of leaf clusters,
+each in one flat tone, lit from the upper left, with shade between the
+boughs. There are broadleaved trees, pines and bare trees, each in several
+sizes, and every biome has its own mix of them (the pine coast has mostly
+pines, frost and the ashlands have dead trees). On grass, trees stand in
+groves. On the ground `forest` they stand thick: paint that ground where a
+wood should be. A tree is drawn over what lies behind it, so nothing small
+is put where a crown would hide it. In side view a tree grows only under the
+open sky, and stalactites and stalagmites grow on the rock of caves.
+
+![Woods: trees stand thick on the floor of a forest, and in groves on the grass](docs/tiles/woods.png)
+
+A hedge is a ground like any other, so hedges can be drawn in any shape. The
+sample map `maze` is a hedge maze laid out by an automaton (see the table of
+automata below). The sample map `cave` is a side view with a cave under a
+hill: the back of the cave is a layer of its own, behind the terrain.
+
+![A hedge maze in autumn](docs/tiles/maze_autumn.png)
+
+![A cave in side view, with dripstone](docs/tiles/cave.png)
 
 **Biomes.** A biome is a palette and a set of habits (how much there is of
-each small thing): temperate, pine coast, autumn, frost, savanna, swamp,
+each kind of thing): temperate, pine coast, autumn, frost, savanna, swamp,
 ashlands, twilight, lagoon. The shapes stay the same.
 
 ![One map in the nine biomes](docs/tiles/biomes.png)
@@ -551,8 +577,8 @@ can have several layers of one size, drawn in the order given. Other keys:
 `details` (how much of the detail layer: 0 for none, 1 as tuned) and `codes`.
 On the command line `--biome`, `--seed`, `--weather`, `--codes` and
 `--details` go before what the file says. `tilegen bake --scene NAME` bakes a
-sample map (`coast`, `raised`, `village`, `badlands`, `side`) and writes it
-as text too, as a starting point.
+sample map (`coast`, `raised`, `village`, `badlands`, `woods`, `maze`, `side`,
+`cave`) and writes it as text too, as a starting point.
 
 ![A baked map, the sheet of its tiles and the sheet of its things](docs/tiles/baked.png)
 
@@ -593,9 +619,11 @@ A tile that shows nothing (the open air of a side view) is not on the sheet:
 its places hold -1 in the table and no tile in the Tiled map. The things are
 listed in drawing order: what lies flat first, then what stands, from the
 back of the map to the front. To put a character among them, draw it before
-the first standing thing whose foot is lower on the screen. Each tile also
-lists the `grounds` and `codes` at its corners (NW, NE, SW, SE), for a game
-that wants to know what is walked on.
+the first standing thing whose foot is lower on the screen. Every kind of
+thing has its name (`kind`: `tree`, `bush`, `boulder`, `tuft` and so on), so
+a game can let trees and boulders block the way at their feet. Each tile
+also lists the `grounds` and `codes` at its corners (NW, NE, SW, SE), for a
+game that wants to know what is walked on.
 
 ### Use from C++
 
@@ -673,11 +701,14 @@ Four rules hold for every material:
 | elementary, chaotic | rule 30 | thatch: the frayed lower edge of every bundle |
 | elementary and three-colour totalistic | rules 90, 150, 126; codes 420, 1038, 177, 912 | the borders and fields of rugs |
 | cyclic | a cyclic automaton, one frame per state | the glow of lava |
-| Eden growth | from one seed | moss on boulders |
+| Eden growth | from one seed | moss on boulders; which places of a crown carry a leaf cluster (a growth race then shares the clusters out among boughs) |
+| diffusion-limited aggregation | particles that drift down and stick | the limbs of bare trees |
+| Life-like, growing | Coral B3/S45678 | the patches of moss on the floor of a forest |
+| Life-like, maze | Mazectric B3/S1234 | the hedges of the sample maze; a search then cuts the fewest hedges that join every walk to the gate |
 
 `tilegen lab` writes labelled sheets of these and of the rules not used yet
-(maze rules, Coral, Life without Death, Diamoeba, Day & Night, Replicator,
-sandpiles, rotor-router walks, turmites, diffusion-limited aggregation).
+(Life without Death, Diamoeba, Day & Night, Replicator, sandpiles,
+rotor-router walks, turmites).
 
 Rich matching follows the corner tiles of Lagae and Dutré. The layout near
 a corner of a tile depends on that corner's code alone, the layout along an
@@ -693,6 +724,11 @@ that share it.
 * `sheets_sets`, `sheets_bake` and `sheets_text` do the same for static sets
   and baked maps: a map from the sheet and the formula, or from the baked
   tables, is the map the tiler draws, in several frames of the loop.
+* The detail layer and the sample maps have rules that are checked on many
+  seeds: a thing stands only on its own ground and has room, nothing stands
+  where a taller thing would hide it, trees stand thick on the floor of a
+  forest and never under a roof, every walk of a hedge maze can be reached
+  from its gate, every part of the cave can be reached from the sky.
 * `golden_tiles` holds hashes of the inks of every biome, of the sample maps,
   the things and the written files. gcc and clang give the same hashes. The
   look is still worked on, so a round of look work writes this table anew

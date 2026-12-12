@@ -32,6 +32,7 @@ enum class Stuff {
     dye,     // the wool of the rugs
     glow,    // lava
     gloom,   // the wall in the background
+    leaf,    // the foliage of trees, bushes and hedges: it turns with the seasons, and falls
     count
 };
 

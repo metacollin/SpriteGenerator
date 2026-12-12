@@ -3,6 +3,7 @@
 // the ground and is rooted a pixel or two below it; what hangs from a ceiling
 // has its foot on the lowest pixel of the ground above it.
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <vector>
 
@@ -12,8 +13,6 @@
 namespace spritegen::tiles::detail {
 
 namespace {
-
-enum SideKind { kTuft, kFlowers, kToadstools, kStone, kVine, kRoots, kHangingMoss, kCreeper };
 
 int rounded(double v) { return static_cast<int>(v < 0 ? v - 0.5 : v + 0.5); }
 
@@ -431,11 +430,107 @@ Sprite hanging_moss(FeatureRng r, int width, int depth) {
     return s;
 }
 
+// ----------------------------------------------- stalactites, stalagmites --
+//
+// Stone that water has left behind in a cave. A stalactite hangs from the
+// roof: wide where it leaves the rock, then a long taper to a point. A
+// stalagmite stands under where one drips: a blunt cone. Both are lit along
+// their left and in shade on their right, and ringed where they grew in
+// spurts. Smaller ones keep the chief one company, and from the tip of some
+// stalactites a drop hangs.
+
+// One of them in a sprite. `dir` 1: it hangs down from row `y0`; -1: it
+// stands up from it. It is `w` wide at its root and `len` long. `blunt` (0 to
+// 1) says how late it thins: at 0 a spike, at 1 a cone. It keeps two pixels
+// of width almost to its tip, and has ribs: rows where it is a pixel wider,
+// with a line of shade under each. It is the rock's own stone, in the rock's
+// tones: three planes, lit on its left, in shade on its right.
+void dripstone(Sprite& s, FeatureRng r, int x0, int y0, int dir, int w, int len, double blunt, uint8_t ramp) {
+    const int bend = r.below(3) - 1;  // its tip leans a pixel to one side
+    const int first_rib = 3 + r.below(3);
+    const int rib_step = 5 + r.below(3);
+    for (int k = -3; k <= len; ++k) {  // (three rows of it lie in the rock: that is uneven)
+        const double t = std::max(k, 0) / static_cast<double>(std::max(1, len));
+        const double thin = (1.0 - t) * std::sqrt(1.0 - t), full = 1.0 - t;
+        const bool rib = w >= 7 && k > 2 && k < len - 3 && (k - first_rib) % rib_step == 0;
+        const bool under_rib = w >= 7 && k > 3 && k < len - 2 && (k - 1 - first_rib) % rib_step == 0;
+        int span = k <= 0 ? w : std::max(k >= len - 1 ? 1 : 2, rounded(w * (blunt * full + (1.0 - blunt) * thin)));
+        if (rib && span >= 3) ++span;
+        const int left = x0 - span / 2 + (2 * k > len ? bend : 0);
+        for (int i = 0; i < span; ++i) {
+            int tone;
+            if (span == 1) tone = 4;
+            else if (span == 2) tone = i == 0 ? 6 : 3;
+            else if (i == 0) tone = 6;
+            else if (i == span - 1) tone = 3;
+            else if (5 * i < 2 * span) tone = 5;
+            else tone = 4;
+            if (under_rib && i > 0) --tone;
+            s.put(left + i, y0 + dir * k, Ink{ramp, static_cast<uint8_t>(tone), kBody});
+        }
+    }
+}
+
+// Where the `i`-th small one stands beside the chief one: by turns left and
+// right of it, root against root.
+int beside(FeatureRng& r, int i, bool first_left, int fx, int sw, int& reach_left, int& reach_right) {
+    const bool to_left = (i % 2 == 0) == first_left;
+    const int gap = r.below(2);
+    const int x = to_left ? fx - reach_left - sw / 2 - gap : fx + reach_right + sw / 2 + gap;
+    (to_left ? reach_left : reach_right) += sw + gap;
+    return x;
+}
+
+Sprite stalactite(FeatureRng r, int w, int len, uint8_t ramp, int more, bool drop) {
+    const int W = w + 16 + 8 * more, H = len + 12;
+    Sprite s(W, H);
+    const int fx = W / 2, fy = 4;
+    // the small ones first: the chief one hangs before them
+    int reach_left = w / 2, reach_right = w - w / 2 - 1;
+    for (int i = 0; i < more; ++i) {
+        FeatureRng ri = r.fork(10 + static_cast<uint64_t>(i));
+        const int sw = std::max(4, (3 * w + 2) / 5);
+        const int slen = std::max(4, rounded(len * ri.range(0.30, 0.55)));
+        const int x = beside(ri, i, true, fx, sw, reach_left, reach_right);
+        dripstone(s, ri.fork(1), x, fy, 1, sw, slen, 0.75, ramp);
+    }
+    dripstone(s, r.fork(1), fx, fy, 1, w, len, 0.55, ramp);
+    if (drop) {
+        // (the tip is the lowest pixel of the chief one)
+        for (int x = 0; x < W; ++x)
+            if (s.solid(x, fy + len)) {
+                s.put(x, fy + len + 2, Ink{kGlint, 7, kCrisp});
+                break;
+            }
+    }
+    s.foot_x = fx;
+    s.foot_y = fy;
+    return s;
+}
+
+Sprite stalagmite(FeatureRng r, int w, int len, uint8_t ramp, int more) {
+    const int W = w + 16 + 8 * more, H = len + 10;
+    Sprite s(W, H);
+    const int fx = W / 2, fy = H - 5;
+    int reach_left = w / 2, reach_right = w - w / 2 - 1;
+    for (int i = 0; i < more; ++i) {
+        FeatureRng ri = r.fork(10 + static_cast<uint64_t>(i));
+        const int sw = std::max(4, (3 * w + 2) / 5);
+        const int slen = std::max(3, rounded(len * ri.range(0.30, 0.55)));
+        const int x = beside(ri, i, false, fx, sw, reach_left, reach_right);
+        dripstone(s, ri.fork(1), x, fy, -1, sw, slen, 0.9, ramp);
+    }
+    dripstone(s, r.fork(1), fx, fy, -1, w, len, 0.85, ramp);
+    s.foot_x = fx;
+    s.foot_y = fy;
+    return s;
+}
+
 }  // namespace
 
 const std::vector<KindRule>& kinds_side() {
     static const std::vector<KindRule> rules = {
-        // name, on, (inside_min, inside_max: not used), per_mille, drift, drift_low, order, hangs
+        // name, on, (inside_min, inside_max: not used), per_mille, drift, drift_low, order, hangs, (thick: not used), sky
         {"tuft", "soil", 0, 0, 600, 1, 600, 4, 0},
         {"flowers", "soil", 0, 0, 380, 3, 660, 6, 0},
         {"toadstools", "soil deep rock", 0, 0, 240, 8, 720, 2, 0},
@@ -443,8 +538,16 @@ const std::vector<KindRule>& kinds_side() {
         // ceilings are short: what hangs from them does so everywhere alike
         {"vine", "soil deep", 0, 0, 300, -1, 0, 7, 1},
         {"roots", "soil deep", 0, 0, 300, -1, 0, 3, 1},
-        {"hanging moss", "rock brick", 0, 0, 450, -1, 0, 5, 1},
+        {"hanging moss", "rock brick", 0, 0, 340, -1, 0, 5, 1},
         {"creeper", "soil", 0, 0, 600, -1, 0, 8, 2},
+        // dripstone: in the parts of a cave where the water comes through
+        {"stalactite", "rock", 0, 0, 520, 14, 380, 6, 1},
+        {"stalagmite", "rock", 0, 0, 420, 14, 380, 9, 0},
+        // trees: where there is level ground for the foot and the open sky above (last in the table, as top-down)
+        {"tree", "soil", 0, 0, 340, 9, 520, 13, 0, "", true},
+        {"pine", "soil", 0, 0, 90, 10, 680, 13, 0, "", true},
+        {"bare tree", "soil deep", 0, 0, 30, 11, 780, 13, 0, "", true},
+        {"bush", "soil", 0, 0, 160, 12, 660, 10, 0},
     };
     return rules;
 }
@@ -461,7 +564,7 @@ void make_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint6
     for (int i = 0; i < 12; ++i) {
         FeatureRng r = base.fork(200 + static_cast<uint64_t>(i));
         const int stems = 1 + r.below(4);
-        add(out, flowers(r.fork(1), stems, i % kSpeciesCount), inks, tint, "flowers", kFlowers, grassy, 2 * stems + 1, false);
+        add(out, flowers(r.fork(1), stems, i % kSpeciesCount), inks, tint, "flowers", kSideFlowers, grassy, 2 * stems + 1, false);
     }
     static const uint8_t kCaps[] = {kCapRed, kCattail, kViolet};
     for (int i = 0; i < 9; ++i) {
@@ -479,7 +582,7 @@ void make_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint6
         const int h = std::max(4, w * (50 + r.below(25)) / 100);
         const bool mossy = r.chance(0.5);
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(out, stone(r.fork(1), w, h, kStones[i % 3], in_grass != 0, mossy), inks, tint, "stone", kStone, in_grass ? grassy : bare, w / 2 + 1, false);
+            add(out, stone(r.fork(1), w, h, kStones[i % 3], in_grass != 0, mossy), inks, tint, "stone", kSideStone, in_grass ? grassy : bare, w / 2 + 1, false);
     }
     for (int i = 0; i < 10; ++i) {
         FeatureRng r = base.fork(500 + static_cast<uint64_t>(i));
@@ -506,6 +609,25 @@ void make_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint6
         const int depth = 3 + r.below(8);
         add(out, hanging_moss(r.fork(1), width, depth), inks, tint, "hanging moss", kHangingMoss, bare, width / 2, false);
     }
+    // (the mass of the rock is grey: so is most of what hangs from it)
+    static const uint8_t kDrip[] = {kStoneCool, kStoneSlate, kStoneCool};
+    for (int i = 0; i < 10; ++i) {
+        FeatureRng r = base.fork(900 + static_cast<uint64_t>(i));
+        const bool big = i >= 6;
+        const int w = big ? 10 + r.below(5) : 6 + r.below(3);
+        const int len = big ? 22 + r.below(15) : 10 + r.below(9);
+        const int more = r.below(3);
+        add(out, stalactite(r.fork(1), w, len, kDrip[i % 3], more, i % 3 == 1), inks, tint, "stalactite", kStalactite, bare, w / 2 + 1 + (more ? w / 3 : 0), false);
+    }
+    for (int i = 0; i < 6; ++i) {
+        FeatureRng r = base.fork(1000 + static_cast<uint64_t>(i));
+        const bool big = i >= 4;
+        const int w = big ? 12 + r.below(5) : 7 + r.below(3);
+        const int len = big ? 14 + r.below(9) : 7 + r.below(5);
+        const int more = r.below(3);
+        add(out, stalagmite(r.fork(1), w, len, kDrip[i % 3], more), inks, tint, "stalagmite", kStalagmite, bare, w / 2 + 1 + (more ? w / 3 : 0), false);
+    }
+    make_trees_side(out, inks, tint, base);
 }
 
 }  // namespace spritegen::tiles::detail

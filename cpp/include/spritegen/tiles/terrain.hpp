@@ -69,6 +69,7 @@ enum class Face : uint8_t {
     front,  // the fronts of what the ground is made of: its own last rows, darker (cobbles, blocks)
     board,  // the edge of a deck: a board in shadow
     wall,   // the wall that a roof stands on: any material, in the shadow of the eaves along its top
+    hedge,  // the front of a hedge: the leaves of its material `cut`, in shade, darker toward the ground
 };
 
 // One layer of a stack. Where two grounds meet, the higher one (later in the
@@ -118,9 +119,9 @@ struct Ground {
     // the ground there, and the rest covers the ground's own last rows.
     // Blades of grass hang over the top of a cut and stand in front of its
     // foot. The shadow of raised ground falls down and to the right, in
-    // place of `shadow`. A cut is one through the material `cut`, and a
-    // wall is built of it; a board is drawn in ramp `face_ramp` of the
-    // ground's own inks.
+    // place of `shadow`. A cut is one through the material `cut`, a wall is
+    // built of it, and a hedge shows it from the front; a board is drawn in
+    // ramp `face_ramp` of the ground's own inks.
     int raised = 0;
     Face face = Face::cut;
     const Material* cut = nullptr;
@@ -218,13 +219,18 @@ std::vector<Ground> village_grounds();
 // Badlands: 0 lava, 1 dirt, 2 cracked earth, 3 cobbles, 4 a mesa: lighter
 // dirt that stands higher, on a cut through the earth.
 std::vector<Ground> badlands_grounds();
+// Woods and gardens: 0 water, 1 dirt, 2 forest floor (trees stand thick on
+// it: see details.hpp), 3 grass, 4 cobbles, 5 a hedge: clipped leaves that
+// stand higher, with a front of leaves in shade.
+std::vector<Ground> woods_grounds();
 // What a ground is called: its label, or the name of its material.
 const char* name_of(const Ground& ground);
 
 // Side view. The terrain: 0 air, 1 soil with turf, 2 deep soil, 3 rock,
 // 4 brick. Two more layers are tile sets of their own, to be drawn behind and
-// in front of it: a wall in the background (0 air, 1 wall) and platforms
-// (0 air, 1 platform: a beam along the top of where the platform's corners lie).
+// in front of it: what stands in the background (0 air, 1 a brick wall, 2 the
+// rock at the back of a cave) and platforms (0 air, 1 platform: a beam along
+// the top of where the platform's corners lie).
 std::vector<Ground> side_grounds();
 std::vector<Ground> wall_grounds();
 std::vector<Ground> platform_grounds();

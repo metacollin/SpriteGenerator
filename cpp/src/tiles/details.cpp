@@ -90,6 +90,12 @@ Inks inks(View view, const Tint& t) {
     k.ramps[kCapRed] = ramp_of(t, Stuff::bloom, 0.560, 0.175, 27 + gj);
     k.ramps[kMoss] = cold ? ramp_of(t, Stuff::moss, 0.560, 0.105, 152 + gj) : ramp_of(t, Stuff::moss, 0.580, 0.140, 132 + gj);
     k.ramps[kRoot] = ramp_of(t, Stuff::wood, 0.560, 0.072, 58 + gj);
+    const Inks leaf = foliage_inks(t);
+    for (int i = 0; i < 5; ++i) k.ramps[static_cast<std::size_t>(kLeaf + i)] = leaf.ramps[static_cast<std::size_t>(i)];
+    k.ramps[kBark] = cold ? ramp_of(t, Stuff::wood, 0.450, 0.045, 40 + gj) : ramp_of(t, Stuff::wood, 0.470, 0.055, 55 + gj);
+    k.ramps[kBarkPine] = cold ? ramp_of(t, Stuff::wood, 0.430, 0.065, 35 + gj) : ramp_of(t, Stuff::wood, 0.440, 0.070, 42 + gj);
+    k.ramps[kBarkPale] = ramp_of(t, Stuff::wood, 0.600, 0.030, 70 + gj);
+    k.ramps[kFruit] = ramp_of(t, Stuff::bloom, 0.580, 0.190, 25 + gj);
     return k;
 }
 
@@ -204,6 +210,12 @@ using detail::Made;
 const int kCell = 8;        // one candidate to a cell of this many pixels each way
 const int kDriftCell = 96;  // the fields of drifts change over about this many pixels
 const int kDepthCap = 48;
+const int kThickTimes = 3;    // where a kind stands thick: this many times as many of it,
+const int kThickWider = 480;  // and its drifts reach this much further down their field
+
+// Side view: over a thing that grows under the open sky, the air is free so
+// many pixels up from its foot (or up to the top of the map).
+const int kSkyRows = 192;
 
 uint64_t cell_hash(uint64_t seed, uint64_t what, int cx, int cy) {
     return mix64(seed ^ mix64(what ^ (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32 | static_cast<uint32_t>(cy))));
@@ -394,7 +406,9 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
                     if (!listed(rule.on, on) || deep < rule.inside_min || (rule.inside_max > 0 && deep > rule.inside_max)) continue;
                     const std::vector<int>& choice = of[k * detail::kDressCount + dress];
                     if (choice.empty()) continue;
-                    sum += static_cast<int64_t>(per_mille[k]) * scale * share(rule, low[k], seed, wx, wy);
+                    const bool thick = listed(rule.thick, on);
+                    const int most = thick ? std::min(1000, per_mille[k] * kThickTimes) : per_mille[k];
+                    sum += static_cast<int64_t>(most) * scale * share(rule, thick ? low[k] - kThickWider : low[k], seed, wx, wy);
                     if (lot >= sum) continue;
                     const int which = choice[static_cast<std::size_t>((hash >> 24) % choice.size())];
                     // room for what it stands on (but a kind that keeps to the border of its ground stands where it is put)
@@ -442,6 +456,8 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
                         fits = level;
                         for (int d = slack + 2; d <= reach && fits; d += 2) fits = is_air(x + dx, y + out * d);
                     }
+                    if (rule.sky)
+                        for (int d = reach + 2; d <= kSkyRows && y - d >= 0 && fits; d += 2) fits = is_air(x, y - d);
                 }
                 if (fits) all.push_back({px, y, which, m.radius, (static_cast<uint64_t>(rule.order) << 40) | (pick >> 24), false, m.kind, 0});
                 return;

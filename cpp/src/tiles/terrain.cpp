@@ -21,7 +21,7 @@ int top_of(uint8_t bits) {
 double smoothstep(double t) { return t <= 0 ? 0.0 : (t >= 1 ? 1.0 : t * t * (3 - 2 * t)); }
 
 // A face that shows a material of its own: Ground::cut.
-bool shows_cut(Face face) { return face == Face::cut || face == Face::wall; }
+bool shows_cut(Face face) { return face == Face::cut || face == Face::wall || face == Face::hedge; }
 
 // How far (a, b) lies outside the quarter of the plane where both are
 // negative, when a quarter of an ellipse with half-axes ra and rb rounds the
@@ -768,7 +768,11 @@ struct Tiler::Impl {
         const auto hanging = [&](int ground, int height) { return stack[static_cast<std::size_t>(ground)].face == Face::front ? 0 : std::min(height, below); };
         std::vector<Canvas> cut(static_cast<std::size_t>(n));
         for (int k = 0; k < n; ++k)
-            if (laid.cut[static_cast<std::size_t>(k)]) cut[static_cast<std::size_t>(k)] = stack[static_cast<std::size_t>(k)].cut->draw(*laid.cut[static_cast<std::size_t>(k)], Where{});
+            if (laid.cut[static_cast<std::size_t>(k)]) {
+                Where where;
+                where.front = true;
+                cut[static_cast<std::size_t>(k)] = stack[static_cast<std::size_t>(k)].cut->draw(*laid.cut[static_cast<std::size_t>(k)], where);
+            }
         struct Hang {
             uint8_t ground = 0;  // whose face
             uint8_t depth = 0;   // rows from its top: 1 to height
@@ -866,6 +870,22 @@ struct Tiler::Impl {
                     };
                     if (d > 1 && (notch || ends || gully(x))) tone -= 1;
                     else if (d > 1 && d < height - 1 && gully(x - 1)) tone += 1;
+                    ink.tone = Canvas::moved(ink.tone, tone);
+                } else if (ground.face == Face::hedge) {
+                    // Its top ends in leaves: in steps two pixels wide, the
+                    // face begins one to three rows down, and what is above
+                    // it there is still the top (the same leaves, in light).
+                    const int skip = std::min<int>(chance.open(x & ~1, y + f.border) & 3, 2);
+                    if (f.border >= 0 && d <= skip) continue;
+                    // blades of the ground below stand before its foot
+                    if (f.border < 0 && stack[top.v[i]].teeth && d >= height - 1 && blade(x, y + height - d + 1) && (d == height || (chance.open(x, y) & 1))) continue;
+                    ink = cut[f.ground].px[i];
+                    ink.ramp = static_cast<uint8_t>(ink.ramp + face_ramp[f.ground]);
+                    // in bands: a line of shade under the leaves of the top, darker toward the ground, darkest where it stands on it and where it ends
+                    int tone = 0;
+                    if (d == height) tone = -2;
+                    else if (2 * d > height + 1 || d == skip + 1) tone = -1;
+                    if (ends && d < height) tone -= 1;
                     ink.tone = Canvas::moved(ink.tone, tone);
                 } else if (ground.face == Face::front) {
                     ink = c.px[i];
@@ -1071,6 +1091,36 @@ std::vector<Ground> badlands_grounds() {
     return s;
 }
 
+std::vector<Ground> woods_grounds() {
+    std::vector<Ground> s(6);
+    s[0].material = find_material("water");
+    s[0].water = true;
+    s[0].foam_ramp = 2;
+    s[0].shallow_ramp = 3;
+    s[0].wander = 3.0;
+    s[1].material = find_material("dirt");
+    s[1].wander = 3.2;
+    s[1].rim_dark = -1;
+    s[1].damp = -1;
+    s[2].material = find_material("forest");
+    s[2].wander = 3.8;
+    s[2].damp = -1;
+    s[3].material = find_material("grass");
+    s[3].wander = 3.6;
+    s[3].teeth = true;
+    s[3].rim_lit = -1;
+    s[3].rim_dark = -2;
+    s[3].shadow = 1;
+    s[4].material = find_material("cobble");
+    s[4].straight = true;
+    s[5].material = find_material("hedge");
+    s[5].straight = true;
+    s[5].raised = 9;
+    s[5].face = Face::hedge;
+    s[5].cut = find_material("hedge");
+    return s;
+}
+
 const char* name_of(const Ground& ground) { return ground.label ? ground.label : ground.material->name; }
 
 std::vector<Ground> side_grounds() {
@@ -1093,11 +1143,13 @@ std::vector<Ground> side_grounds() {
 }
 
 std::vector<Ground> wall_grounds() {
-    std::vector<Ground> s(2);
+    std::vector<Ground> s(3);
     s[0].material = find_material("air");
     s[0].air = true;
     s[1].material = find_material("wall");
     s[1].straight = true;
+    s[2].material = find_material("cavern");
+    s[2].wander = 2.0;
     return s;
 }
 

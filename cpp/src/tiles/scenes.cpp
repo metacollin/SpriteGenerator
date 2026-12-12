@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <deque>
 #include <utility>
 #include <vector>
+
+#include "spritegen/tiles/automata.hpp"
 
 namespace spritegen::tiles {
 
@@ -276,6 +279,139 @@ TileMap badlands_map(uint64_t seed, const Staging& g) {
     return m;
 }
 
+TileMap woods_map(uint64_t seed, const Staging& g) {
+    enum : uint8_t { kWater, kDirt, kForest, kGrass, kCobble, kHedge };
+    TileMap m(22, 14, g, seed);
+    FeatureRng r(seed, salt("woods_map"));
+    // the forest: over the upper left, down the right side, and a wood of its own at the lower left
+    const double ax = 6.0 + r.range(-0.8, 0.8), ay = 2.4 + r.range(-0.4, 0.4);
+    const double arx = 8.4 + r.range(-0.5, 0.5), ary = 4.8 + r.range(-0.4, 0.4);
+    const double bx = 20.2 + r.range(-0.5, 0.5), by = 7.5 + r.range(-1.0, 1.0);
+    const double brx = 4.4 + r.range(-0.4, 0.4), bry = 6.6 + r.range(-0.5, 0.5);
+    const double cx = 2.2 + r.range(-0.5, 0.5), cy = 13.2 + r.range(-0.4, 0.4);
+    const double crx = 3.6 + r.range(-0.3, 0.3), cry = 2.7 + r.range(-0.3, 0.3);
+    // the pond, in the glade
+    const double px = 12.4 + r.range(-0.6, 0.6), py = 9.6 + r.range(-0.4, 0.4);
+    const double prx = 2.6 + r.range(-0.2, 0.4), pry = 1.8 + r.range(-0.2, 0.3);
+    // the path: in at the bottom, up through the glade, on under the trees and out at the top
+    const double x0 = 7.6 + r.range(-0.6, 0.6);
+    const double x1 = 8.2 + r.range(-0.5, 0.5), y1 = 9.6 + r.range(-0.5, 0.5);
+    const double x2 = 11.0 + r.range(-0.6, 0.6), y2 = 5.4 + r.range(-0.5, 0.5);
+    const double x3 = 14.6 + r.range(-0.6, 0.6);
+    const std::vector<std::pair<double, double>> path = {{x0, 15.5}, {x1, y1}, {x2, y2}, {x3, 1.6}, {x3 + 1.2, -1.5}};
+    for (int j = 0; j <= m.H; ++j)
+        for (int i = 0; i <= m.W; ++i) {
+            uint8_t t = kGrass;
+            if (in_ellipse(i, j, ax, ay, arx, ary) < 1.0 || in_ellipse(i, j, bx, by, brx, bry) < 1.0 || in_ellipse(i, j, cx, cy, crx, cry) < 1.0) t = kForest;
+            if (path_distance(i, j, path) < 0.72) t = kDirt;
+            if (in_ellipse(i, j, px, py, prx, pry) < 1.0) t = kWater;
+            m.at(i, j) = t;
+        }
+    fit_codes(m, woods_grounds(), g);
+    return m;
+}
+
+TileMap maze_map(uint64_t seed, const Staging& g) {
+    enum : uint8_t { kWater, kDirt, kForest, kGrass, kCobble, kHedge };
+    TileMap m(22, 14, g, seed);
+    FeatureRng r(seed, salt("maze_map"));
+    // The plot: one cell of the automaton to a corner of the map.
+    const int w = 19, h = 11, left = 2, top = 1;
+    Grid wall = life_like(random_grid(w, h, 0.45, r.fork(1)), life_rule("B3/S1234"), 60, false);
+    const auto at = [&](int x, int y) -> uint8_t& { return wall.v[static_cast<std::size_t>(y) * w + x]; };
+    // a hedge all around it; the court in the middle, and a ring of walk around the court
+    const int mx = w / 2, my = h / 2;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            if (x == 0 || y == 0 || x == w - 1 || y == h - 1) at(x, y) = 1;
+            if (std::abs(x - mx) <= 1 && std::abs(y - my) <= 1) at(x, y) = 0;
+        }
+    // the gate: in the south side, where a walk runs behind the hedge; the one of them nearest the middle
+    int gate = -1;
+    for (int x = 1; x < w - 1; ++x)
+        if (!at(x, h - 2) && (gate < 0 || std::abs(x - mx) < std::abs(gate - mx))) gate = x;
+    if (gate < 0) {
+        gate = mx;
+        at(gate, h - 2) = 0;
+    }
+    at(gate, h - 1) = 0;
+    // A way from the gate to the court: the one that cuts through the fewest
+    // hedges (walks cost nothing, a cell of hedge one cut; the hedge around
+    // the plot stays).
+    {
+        const int n = w * h, from = (h - 1) * w + gate, to = my * w + mx;
+        std::vector<int> cost(static_cast<std::size_t>(n), 1 << 20), came(static_cast<std::size_t>(n), -1);
+        std::deque<int> open;
+        cost[static_cast<std::size_t>(from)] = 0;
+        open.push_back(from);
+        while (!open.empty()) {
+            const int c = open.front();
+            open.pop_front();
+            const int x = c % w, y = c / w;
+            static const int kStep[4][2] = {{0, -1}, {-1, 0}, {1, 0}, {0, 1}};
+            for (const auto& s : kStep) {
+                const int nx = x + s[0], ny = y + s[1];
+                if (nx < 1 || ny < 1 || nx >= w - 1 || ny >= h - 1) continue;
+                const int d = ny * w + nx, step = at(nx, ny) ? 1 : 0;
+                if (cost[static_cast<std::size_t>(c)] + step >= cost[static_cast<std::size_t>(d)]) continue;
+                cost[static_cast<std::size_t>(d)] = cost[static_cast<std::size_t>(c)] + step;
+                came[static_cast<std::size_t>(d)] = c;
+                if (step) open.push_back(d);
+                else open.push_front(d);
+            }
+        }
+        for (int c = to; c >= 0 && c != from; c = came[static_cast<std::size_t>(c)]) wall.v[static_cast<std::size_t>(c)] = 0;
+    }
+    // No walk is shut in: one that cannot be reached is joined to those that
+    // lead to the gate, the nearest first, again by the way that cuts through
+    // the fewest hedges.
+    for (;;) {
+        const int n = w * h, from = (h - 1) * w + gate;
+        static const int kStep[4][2] = {{0, -1}, {-1, 0}, {1, 0}, {0, 1}};
+        std::vector<int> cost(static_cast<std::size_t>(n), 1 << 20), came(static_cast<std::size_t>(n), -1);
+        std::deque<int> open;
+        cost[static_cast<std::size_t>(from)] = 0;
+        open.push_back(from);
+        int found = -1;
+        while (!open.empty() && found < 0) {
+            const int c = open.front();
+            open.pop_front();
+            if (cost[static_cast<std::size_t>(c)] > 0 && !wall.v[static_cast<std::size_t>(c)]) {
+                found = c;  // a walk beyond a hedge
+                break;
+            }
+            const int x = c % w, y = c / w;
+            for (const auto& s : kStep) {
+                const int nx = x + s[0], ny = y + s[1];
+                if (nx < 1 || ny < 1 || nx >= w - 1 || ny >= h - 1) continue;
+                const int d = ny * w + nx, step = at(nx, ny) ? 1 : 0;
+                if (cost[static_cast<std::size_t>(c)] + step >= cost[static_cast<std::size_t>(d)]) continue;
+                cost[static_cast<std::size_t>(d)] = cost[static_cast<std::size_t>(c)] + step;
+                came[static_cast<std::size_t>(d)] = c;
+                if (step) open.push_back(d);
+                else open.push_front(d);
+            }
+        }
+        if (found < 0) break;
+        for (int c = found; c >= 0 && c != from; c = came[static_cast<std::size_t>(c)]) wall.v[static_cast<std::size_t>(c)] = 0;
+    }
+    const double lean = r.range(-1.5, 1.5);
+    const std::vector<std::pair<double, double>> path = {{left + gate, top + h - 1.0}, {left + gate + lean * 0.3, top + h + 1.0}, {left + gate + lean, 15.5}};
+    for (int j = 0; j <= m.H; ++j)
+        for (int i = 0; i <= m.W; ++i) {
+            uint8_t t = kGrass;
+            if (path_distance(i, j, path) < 0.6) t = kDirt;
+            const int x = i - left, y = j - top;
+            if (x >= 0 && y >= 0 && x < w && y < h) {
+                t = at(x, y) ? kHedge : kDirt;
+                if (std::abs(x - mx) <= 1 && std::abs(y - my) <= 1) t = x == mx && y == my ? kWater : kCobble;
+            }
+            m.at(i, j) = t;
+        }
+    fit_codes(m, woods_grounds(), g);
+    return m;
+}
+
 std::vector<LayerDef> top_stack() {
     std::vector<LayerDef> st(6);
     st[0].mat = kWater;
@@ -365,6 +501,89 @@ SideMaps side_maps(uint64_t seed, const Staging& g) {
         return m;
     };
     return {map(sc.bg, wall_grounds()), map(sc.main, side_grounds()), map(sc.plat, platform_grounds())};
+}
+
+SideMaps cave_maps(uint64_t seed, const Staging& g) {
+    enum : uint8_t { kAir, kSoil, kDeep, kRock };
+    const int W = 22, H = 14;
+    FeatureRng r(seed, salt("cave_map"));
+    // the hill: level over pairs of corners, a step up or down between them
+    std::vector<int> top(static_cast<std::size_t>(W) + 1);
+    int y = 3 + r.below(2);
+    for (int i = 0; i <= W; ++i) {
+        top[static_cast<std::size_t>(i)] = y;
+        if (i % 2 == 1) {
+            const int step = r.below(3) - 1;
+            y = std::clamp(y + step, 3, 4);
+        }
+    }
+    const int shaft = 4 + r.below(3);  // two corners wide
+    // the cavern: where its roof ends and where its floor begins
+    std::vector<int> roof(static_cast<std::size_t>(W) + 1), floor(static_cast<std::size_t>(W) + 1);
+    int ry = 9, fy = 12;
+    for (int i = 0; i <= W; ++i) {
+        roof[static_cast<std::size_t>(i)] = ry;
+        floor[static_cast<std::size_t>(i)] = fy;
+        if (i % 2 == 0) {
+            const int step = r.below(3) - 1;
+            ry = std::clamp(ry + step, 8, 9);
+        }
+        if (i % 3 == 2) {
+            const int step = r.below(3) - 1;
+            fy = std::clamp(fy + step, 11, 12);
+        }
+    }
+    const int dome = 10 + r.below(3);    // where the roof is highest
+    const int pillar = 14 + r.below(2);  // where the roof hangs down to a corner above the floor
+    const int ledge = 17 + r.below(2);   // a step up in the floor, to the end of the cavern
+    SideMaps maps;
+    for (TileMap* m : {&maps.wall, &maps.terrain, &maps.platform}) *m = TileMap(W, H, g, seed);
+    for (int j = 0; j <= H; ++j)
+        for (int i = 0; i <= W; ++i) {
+            const std::size_t at = static_cast<std::size_t>(i);
+            int v = kAir;
+            if (j >= top[at]) v = kSoil;
+            if (j >= top[at] + 2) v = kDeep;
+            const bool near_shaft = i >= shaft - 2 && i <= shaft + 3;
+            const int rock_top = (near_shaft ? 9 : 7) - ((i * 5 + static_cast<int>(seed % 7)) % 4 == 0 ? 1 : 0);
+            if (j >= rock_top) v = kRock;
+            if (i >= 2 && i <= 20) {
+                const int pinch = i == 2 || i == 20 ? 1 : 0;  // its ends are rounded
+                const auto low_of = [&](int k) { return floor[static_cast<std::size_t>(k)] - (k == 2 || k == 20 ? 1 : 0) - (k >= ledge ? 1 : 0); };
+                const int low = low_of(i);
+                // (under the curtain the way is a corner high, above the higher of the floors on its two sides)
+                const int high = i == pillar ? std::min({low_of(i - 1), low, low_of(i + 1)}) - 1 : roof[at] + pinch - (i >= dome && i <= dome + 1 ? 1 : 0);
+                if (j >= high && j < low) v = kAir;
+            }
+            if ((i == shaft || i == shaft + 1) && j < floor[at]) v = kAir;
+            maps.terrain.at(i, j) = static_cast<uint8_t>(v);
+        }
+    // Behind the cavern and the shaft, the rock at the back of the cave: where
+    // they are open, and a corner further into the ground all around, so that
+    // its border lies behind the terrain. The shaft has it from two corners
+    // below its lower rim, and nothing has it above that: its upper border
+    // runs level there, across the shaft and behind the ground beside it.
+    {
+        const int mouth = std::max(top[static_cast<std::size_t>(shaft) - 1], top[static_cast<std::size_t>(shaft) + 2]) + 2;
+        const auto inside = [&](int i, int j) {
+            if (i < 0 || j < 0 || i > W || j > H || maps.terrain.at(i, j) != kAir) return false;
+            return j >= 7 || ((i == shaft || i == shaft + 1) && j >= mouth);
+        };
+        for (int j = 0; j <= H; ++j)
+            for (int i = 0; i <= W; ++i) {
+                bool behind = inside(i, j);
+                if (!behind && maps.terrain.at(i, j) != kAir)
+                    for (int dj = -1; dj <= 1 && !behind; ++dj)
+                        for (int di = -1; di <= 1 && !behind; ++di) behind = inside(i + di, j + dj);
+                if (behind && j >= mouth) maps.wall.at(i, j) = 2;
+            }
+    }
+    // a platform: a landing where the shaft opens into the cavern
+    for (int i = shaft - 1; i <= shaft; ++i) maps.platform.at(i, 10) = 1;
+    fit_codes(maps.wall, wall_grounds(), g);
+    fit_codes(maps.terrain, side_grounds(), g);
+    fit_codes(maps.platform, platform_grounds(), g);
+    return maps;
 }
 
 std::vector<LayerDef> side_stack() {

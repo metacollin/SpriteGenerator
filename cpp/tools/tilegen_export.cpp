@@ -435,6 +435,13 @@ void run_gallery(const Options& o) {
         const Baked side = bake(sample("side", seed, "twilight"));
         report("side_twilight.png", sky_under(side, side.picture(0)), "the side view at twilight, over its sky");
     }
+    // Things with height: woods, a hedge maze, a cave.
+    report("woods.png", bake(sample("woods", seed, "temperate")).picture(0), "woods: the floor of a forest with trees thick on it, a glade");
+    report("maze_autumn.png", bake(sample("maze", seed, "autumn")).picture(0), "a hedge maze in autumn");
+    {
+        const Baked cave = bake(sample("cave", seed, "temperate"));
+        report("cave.png", sky_under(cave, cave.picture(0)), "a cave in side view, over its sky");
+    }
     // The water in motion: a piece of the coast, all frames of the loop.
     {
         std::vector<Image> frames;

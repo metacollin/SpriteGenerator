@@ -11,8 +11,6 @@ namespace spritegen::tiles::detail {
 
 namespace {
 
-enum TopKind { kBoulder, kStone, kTallGrass, kDryGrass, kFlowers, kLilyPads, kReeds, kPuddle, kLeaves, kMushrooms };
-
 // Blades as the grass itself draws them.
 const Ink kBladeLit{kSunlit, 7, kCrisp}, kBladeTip{kSunlit, 8, kCrisp}, kBladeDark{kCool, 3, kCrisp}, kBladeRoot{kCool, 2, kCrisp};
 
@@ -23,28 +21,6 @@ int lowest(const Sprite& s, int x) {
     for (int y = s.h() - 1; y >= 0; --y)
         if (s.solid(x, y)) return y;
     return -1;
-}
-
-// Blades of grass before the foot of a thing that stands in it: each rises
-// from the ground just below the thing and covers a pixel or two of it.
-void blades_before(Sprite& s, FeatureRng r, int x0, int x1, int count) {
-    std::vector<int> foot(static_cast<std::size_t>(s.w()), -1);
-    for (int x = 0; x < s.w(); ++x) foot[static_cast<std::size_t>(x)] = lowest(s, x);
-    int last = -9;
-    for (int i = 0; i < count; ++i) {
-        FeatureRng ri = r.fork(static_cast<uint64_t>(i));
-        const int x = x0 + ri.below(std::max(1, x1 - x0 + 1));
-        if (std::abs(x - last) < 2 || x < 1 || x >= s.w() - 1) continue;  // never two side by side
-        int base = foot[static_cast<std::size_t>(x)];
-        if (base < 0) base = std::max(foot[static_cast<std::size_t>(x - 1)], foot[static_cast<std::size_t>(x + 1)]);
-        if (base < 0) continue;
-        last = x;
-        const int len = 2 + ri.below(2);
-        const bool lit = ri.chance(0.6);
-        const int lean = ri.below(3) - 1;
-        s.put(x, base + 1, kBladeRoot);
-        for (int k = 1; k <= len; ++k) s.put(x + (k == len ? lean : 0), base + 1 - k, lit ? (k == len ? kBladeTip : kBladeLit) : kBladeDark);
-    }
 }
 
 // The shadow of what stands on `base`: it falls `reach` pixels down and to
@@ -690,19 +666,47 @@ Sprite mushrooms(FeatureRng r, int count, uint8_t ramp) {
 
 }  // namespace
 
+void blades_before(Sprite& s, FeatureRng r, int x0, int x1, int count) {
+    std::vector<int> foot(static_cast<std::size_t>(s.w()), -1);
+    for (int x = 0; x < s.w(); ++x) foot[static_cast<std::size_t>(x)] = lowest(s, x);
+    int last = -9;
+    for (int i = 0; i < count; ++i) {
+        FeatureRng ri = r.fork(static_cast<uint64_t>(i));
+        const int x = x0 + ri.below(std::max(1, x1 - x0 + 1));
+        if (std::abs(x - last) < 2 || x < 1 || x >= s.w() - 1) continue;  // never two side by side
+        int base = foot[static_cast<std::size_t>(x)];
+        if (base < 0) base = std::max(foot[static_cast<std::size_t>(x - 1)], foot[static_cast<std::size_t>(x + 1)]);
+        if (base < 0) continue;
+        last = x;
+        const int len = 2 + ri.below(2);
+        const bool lit = ri.chance(0.6);
+        const int lean = ri.below(3) - 1;
+        s.put(x, base + 1, kBladeRoot);
+        for (int k = 1; k <= len; ++k) s.put(x + (k == len ? lean : 0), base + 1 - k, lit ? (k == len ? kBladeTip : kBladeLit) : kBladeDark);
+    }
+}
+
 const std::vector<KindRule>& kinds_top() {
     static const std::vector<KindRule> rules = {
-        // name, on, inside_min, inside_max, per_mille, drift, drift_low, order
-        {"boulder", "grass dirt sand cracked", 9, 0, 50, 0, 800, 9},
-        {"stone", "grass dirt sand cracked", 4, 0, 50, 0, 740, 5},
+        // name, on, inside_min, inside_max, per_mille, drift, drift_low, order, hangs, thick
+        {"boulder", "grass dirt sand cracked forest", 9, 0, 50, 0, 800, 9},
+        {"stone", "grass dirt sand cracked forest", 4, 0, 50, 0, 740, 5},
         {"tall grass", "grass", 5, 0, 700, 1, 720, 4},
         {"dry grass", "dirt sand cracked", 5, 0, 250, 2, 720, 4},
         {"flowers", "grass", 9, 0, 200, 3, 780, 6},
         {"lily pads", "water", 8, 40, 160, 4, 480, 3},
         {"reeds", "water", 3, 6, 700, 5, 560, 7},
         {"puddle", "dirt", 10, 0, 25, 6, 720, 8},
-        {"leaves", "grass cobble planks", 6, 0, 60, 7, 780, 1},
-        {"mushrooms", "grass", 5, 0, 60, 8, 800, 2},
+        {"leaves", "grass cobble planks forest", 6, 0, 60, 7, 780, 1},
+        {"mushrooms", "grass forest", 5, 0, 60, 8, 800, 2},
+        // Trees stand in groves, and thick on the floor of a forest; where one stands, nothing small stands behind it.
+        // The three kinds of them are of one order: where they mix, each gets room by its numbers. They come last
+        // in this table: a candidate is a small thing first, as it was before there were trees, and how many trees
+        // a biome has does not move its flowers.
+        {"tree", "grass forest", 8, 0, 260, 9, 780, 13, 0, "forest"},
+        {"pine", "grass forest", 8, 0, 60, 10, 820, 13, 0, "forest"},
+        {"bare tree", "grass cracked forest", 8, 0, 25, 11, 840, 13, 0, "forest"},
+        {"bush", "grass forest", 6, 0, 90, 12, 780, 10, 0, "forest"},
     };
     return rules;
 }
@@ -777,8 +781,9 @@ void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(1000 + static_cast<uint64_t>(i));
         const int count = 1 + r.below(3);
-        add(out, mushrooms(r.fork(1), count, i % 2 ? kCattail : kCapRed), inks, tint, "mushrooms", kMushrooms, grassy, 3 + count, false);
+        add(out, mushrooms(r.fork(1), count, i % 2 ? kCattail : kCapRed), inks, tint, "mushrooms", kMushrooms, grassy | bare, 3 + count, false);
     }
+    make_trees_top(out, inks, tint, base);
 }
 
 }  // namespace spritegen::tiles::detail

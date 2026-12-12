@@ -58,6 +58,15 @@ TileMap village_map(uint64_t seed, const Staging& g);
 // is left of a paved road.
 TileMap badlands_map(uint64_t seed, const Staging& g);
 
+// Woods for woods_grounds(): forest on three sides of a glade with a pond in
+// it, and a path that comes up through the glade and goes on under the trees.
+TileMap woods_map(uint64_t seed, const Staging& g);
+// A garden for the same grounds: a hedge maze on a lawn. The maze rule
+// (Mazectric, B3/S1234) grows its walls from noise, one cell to a corner of
+// the map; a hedge is put around it, a way is cut from the gate to a paved
+// court with a pool in the middle, and a path leads to the gate.
+TileMap maze_map(uint64_t seed, const Staging& g);
+
 // Side-view sample map: rolling ground with a chasm, rock below and an
 // outcrop, a floating island, a brick ruin with a doorway in front of a
 // background wall, and thin wooden platforms. Main layers: 0 air, 1 soil,
@@ -74,6 +83,14 @@ struct SideMaps {
     TileMap wall, terrain, platform;
 };
 SideMaps side_maps(uint64_t seed, const Staging& g);
+// A cave, for the same three stacks: a hill with room for trees on it, and
+// under it a cavern in the rock, with a dome, a ledge, and a curtain of rock
+// that hangs down to a corner above the floor: all of the cavern can be
+// walked. A shaft leads down to it; around the shaft the earth reaches down
+// to the roof of the cavern (roots come through there). One platform. Behind
+// the cavern and the shaft stands the rock at the back of the cave (ground 2
+// of the wall's stack), a corner further than they are open, all around.
+SideMaps cave_maps(uint64_t seed, const Staging& g);
 std::vector<LayerDef> side_stack();
 std::vector<LayerDef> plat_stack();
 std::vector<LayerDef> bg_stack();

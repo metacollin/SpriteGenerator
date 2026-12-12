@@ -92,17 +92,24 @@ TEST_SUITE(side_seams) {
                   outline, colour);
         }
     }
-    // the sample scene: three maps of one size, each with the grounds of its stack
+    // The sample scenes: three maps of one size each. The ruin has the brick
+    // wall behind it and every ground of the terrain; the cave has the rock at
+    // its back, and no brick.
     {
         Staging g;
-        const SideMaps maps = side_maps(3, g);
-        const TileMap* all[3] = {&maps.wall, &maps.terrain, &maps.platform};
-        const std::size_t grounds[3] = {wall_grounds().size(), side_grounds().size(), platform_grounds().size()};
-        for (int k = 0; k < 3; ++k) {
-            const TileMap& m = *all[k];
-            CHECK(m.W == maps.terrain.W && m.H == maps.terrain.H && m.ground.size() == static_cast<std::size_t>(m.W + 1) * (m.H + 1), "layer %d has the wrong size", k);
-            const std::set<int> used(m.ground.begin(), m.ground.end());
-            CHECK(used.size() == grounds[k] && *used.rbegin() == static_cast<int>(grounds[k]) - 1, "layer %d uses %zu of %zu grounds", k, used.size(), grounds[k]);
+        const SideMaps scenes[2] = {side_maps(3, g), cave_maps(3, g)};
+        const std::set<int> expect[2][3] = {{{0, 1}, {0, 1, 2, 3, 4}, {0, 1}}, {{0, 2}, {0, 1, 2, 3}, {0, 1}}};
+        CHECK(wall_grounds().size() == 3 && side_grounds().size() == 5 && platform_grounds().size() == 2, "the stacks of the side view have other sizes");
+        for (int n = 0; n < 2; ++n) {
+            const SideMaps& maps = scenes[n];
+            const TileMap* all[3] = {&maps.wall, &maps.terrain, &maps.platform};
+            for (int k = 0; k < 3; ++k) {
+                const TileMap& m = *all[k];
+                CHECK(m.W == maps.terrain.W && m.H == maps.terrain.H && m.ground.size() == static_cast<std::size_t>(m.W + 1) * (m.H + 1), "scene %d, layer %d has the wrong size", n,
+                      k);
+                const std::set<int> used(m.ground.begin(), m.ground.end());
+                CHECK(used == expect[n][k], "scene %d, layer %d uses %zu grounds, the highest %d", n, k, used.size(), *used.rbegin());
+            }
         }
     }
 }

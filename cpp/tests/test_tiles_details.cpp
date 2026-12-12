@@ -1,11 +1,14 @@
 // Tile generator checks for the detail layer and for weather:
 //  * details_things: every thing is a picture cut to what is drawn, with its foot in it; the kinds, how they are held,
-//    their shadows; a thing has the colours of its world; the seed shapes the things and the tint colours them
+//    their shadows; a thing has the colours of its world; trees stand tall, in flat tones; the seed shapes the things
+//    and the tint colours them
 //  * details_scatter: top-down, each kind keeps to its ground and to its distance from the border; things gather in
-//    drifts, keep out of each other's way and come in drawing order; a piece of a map agrees with the whole of it
-//  * details_side: things stand on floors, hang from ceilings and trail over edges, with free air before them
+//    drifts, keep out of each other's way and come in drawing order; trees stand thick on the floor of a forest; a
+//    piece of a map agrees with the whole of it
+//  * details_side: things stand on floors, hang from ceilings and trail over edges, with free air before them; trees
+//    grow under the open sky alone, dripstone in the rock of a cave
 //  * details_biomes: a biome colours the things of its world and has its own habits (leaves all over an autumn, no
-//    mushrooms in a frost); what is put still stands by the rules
+//    mushrooms in a frost, dead trees alone in the ashlands); what is put still stands by the rules
 //  * weather_materials: moss grows out of the joints, more of it with the years; what is laid out stays where it is
 //  * weather_terrain: weathered stacks fit together from tiles; only what is built changes; levels mix in one stack
 #include <algorithm>
@@ -152,13 +155,18 @@ struct TopCase {
     const char* name;
     std::vector<Ground> stack;
     TileMap (*map)(uint64_t, const Staging&);
+    bool wooded = false;  // most of it is forest: trees stand thick there, and it is not calm
 };
 std::vector<TopCase> top_cases() {
     return {{"top", top_grounds(), top_map},
             {"village", village_grounds(), village_map},
             {"badlands", badlands_grounds(), badlands_map},
-            {"raised", raised_grounds(), [](uint64_t seed, const Staging& g) { return raised_map(seed, g); }}};
+            {"raised", raised_grounds(), [](uint64_t seed, const Staging& g) { return raised_map(seed, g); }},
+            {"woods", woods_grounds(), woods_map, true},
+            {"maze", woods_grounds(), maze_map}};
 }
+
+bool is_tree(const Detail& d) { return d.kind == "tree" || d.kind == "pine" || d.kind == "bare tree"; }
 
 // A map with the grounds 0 to n - 1 in blocks of two by two corners, picked by a hash.
 TileMap patchwork(int W, int H, const Staging& g, uint64_t seed, int n) {
@@ -187,12 +195,17 @@ TEST_SUITE(details_things) {
         {"boulder", Hold::stands, false, kOnBare | kOnGrass}, {"stone", Hold::stands, false, kOnBare | kOnGrass}, {"tall grass", Hold::stands, false, kOnGrass},
         {"dry grass", Hold::stands, false, kOnBare},          {"flowers", Hold::stands, false, kOnGrass},         {"lily pads", Hold::stands, true, kOnWater},
         {"reeds", Hold::stands, false, kOnWater},             {"puddle", Hold::stands, true, kOnBare},            {"leaves", Hold::stands, true, kOnBare | kOnGrass | kOnWater},
-        {"mushrooms", Hold::stands, false, kOnGrass},
+        {"mushrooms", Hold::stands, false, kOnBare | kOnGrass},
+        {"tree", Hold::stands, false, kOnBare | kOnGrass},    {"pine", Hold::stands, false, kOnBare | kOnGrass},  {"bare tree", Hold::stands, false, kOnBare | kOnGrass},
+        {"bush", Hold::stands, false, kOnBare | kOnGrass},
     };
     const std::vector<Expect> side = {
         {"tuft", Hold::stands, false, kOnGrass}, {"flowers", Hold::stands, false, kOnGrass}, {"toadstools", Hold::stands, false, kOnBare | kOnGrass},
         {"stone", Hold::stands, false, kOnBare | kOnGrass}, {"vine", Hold::hangs, false, kOnBare}, {"creeper", Hold::trails, false, kOnBare},
         {"roots", Hold::hangs, false, kOnBare},  {"hanging moss", Hold::hangs, false, kOnBare},
+        {"stalactite", Hold::hangs, false, kOnBare}, {"stalagmite", Hold::stands, false, kOnBare},
+        {"tree", Hold::stands, false, kOnGrass}, {"pine", Hold::stands, false, kOnGrass}, {"bare tree", Hold::stands, false, kOnBare | kOnGrass},
+        {"bush", Hold::stands, false, kOnGrass},
     };
     // the shadow of a thing: one dark colour, in two steps of alpha
     const uint32_t shadow = make_ramp(0.30, 0.050, 285)[2] & 0xFFFFFFu;
@@ -256,9 +269,13 @@ TEST_SUITE(details_things) {
                 std::vector<const char*> materials;
                 int percent;
             };
+            // (The leaves of a tree are those of the hedges; its trunk is its own. Dripstone is the rock it grows from.)
             const std::vector<Belongs> belongs = v == 0 ? std::vector<Belongs>{{"boulder", {"cobble", "grass"}, 75}, {"stone", {"cobble", "grass"}, 85},
-                                                                             {"tall grass", {"grass"}, 95},        {"dry grass", {"thatch"}, 95}}
-                                                        : std::vector<Belongs>{{"tuft", {"soil"}, 90}, {"stone", {"rock", "soil"}, 75}, {"vine", {"soil"}, 90}};
+                                                                             {"tall grass", {"grass"}, 95},        {"dry grass", {"thatch"}, 95},
+                                                                             {"tree", {"hedge", "grass"}, 90},     {"bush", {"hedge", "grass"}, 95}}
+                                                        : std::vector<Belongs>{{"tuft", {"soil"}, 90},          {"stone", {"rock", "soil"}, 75}, {"vine", {"soil"}, 90},
+                                                                               {"tree", {"hedge", "soil"}, 85}, {"bush", {"hedge", "soil"}, 95}, {"stalactite", {"rock"}, 95},
+                                                                               {"stalagmite", {"rock"}, 95}};
             for (const Belongs& b : belongs) {
                 const std::set<uint32_t> colours = colours_of(b.materials, tint);
                 long opaque = 0, of_world = 0;
@@ -271,6 +288,24 @@ TEST_SUITE(details_things) {
                 CHECK(opaque > 0 && of_world * 100 >= opaque * b.percent, "view %d world %d, %s: %ld of %ld opaque pixels have the colours of the world", v, world, b.kind,
                       of_world, opaque);
             }
+
+            // What has height: a tree stands taller than a bush. Both are drawn in flat tones, a few to a crown:
+            // shading that runs smoothly would take hundreds of colours.
+            long squat = 0, lanky = 0, blended = 0, tall_things = 0;
+            for (const Detail& d : set.details()) {
+                if (!is_tree(d) && d.kind != "bush") continue;
+                ++tall_things;
+                std::set<uint32_t> colours;
+                for (int y = 0; y < d.image.height; ++y)
+                    for (int x = 0; x < d.image.width; ++x)
+                        if (alpha(d.image.get(x, y)) == 255) colours.insert(d.image.get(x, y));
+                squat += is_tree(d) && d.foot_y < 24;
+                lanky += d.kind == "bush" && d.foot_y > 24;
+                blended += colours.size() > 40;
+            }
+            CHECK(tall_things >= 24 && squat == 0 && lanky == 0, "view %d: of %ld trees and bushes, %ld trees stand lower than 24 pixels and %ld bushes higher", v, tall_things,
+                  squat, lanky);
+            CHECK(blended == 0, "view %d: %ld trees and bushes are drawn in more than 40 colours", v, blended);
 
             // Top-down, what stands casts a shadow in two steps; that of a stone lies down and to the right of it.
             if (v == 0) {
@@ -372,9 +407,11 @@ struct TopRule {
 };
 const std::vector<TopRule>& top_rules() {
     static const std::vector<TopRule> rules = {
-        {"boulder", "grass dirt sand cracked", 9, 0}, {"stone", "grass dirt sand cracked", 4, 0}, {"tall grass", "grass", 5, 0}, {"dry grass", "dirt sand cracked", 5, 0},
-        {"flowers", "grass", 9, 0},                   {"lily pads", "water", 8, 40},              {"reeds", "water", 3, 6},      {"puddle", "dirt", 10, 0},
-        {"leaves", "grass cobble planks", 6, 0},      {"mushrooms", "grass", 5, 0},
+        {"boulder", "grass dirt sand cracked forest", 9, 0}, {"stone", "grass dirt sand cracked forest", 4, 0}, {"tall grass", "grass", 5, 0},
+        {"dry grass", "dirt sand cracked", 5, 0},            {"flowers", "grass", 9, 0},                        {"lily pads", "water", 8, 40},
+        {"reeds", "water", 3, 6},                            {"puddle", "dirt", 10, 0},                         {"leaves", "grass cobble planks forest", 6, 0},
+        {"mushrooms", "grass forest", 5, 0},                 {"tree", "grass forest", 8, 0},                    {"pine", "grass forest", 8, 0},
+        {"bare tree", "grass cracked forest", 8, 0},         {"bush", "grass forest", 6, 0},
     };
     return rules;
 }
@@ -428,21 +465,27 @@ int count_of(const DetailSet& set, const std::vector<Placed>& placed, std::strin
     return n;
 }
 
-// Things of two sets, one for one: how many differ in shape (size, foot, kind, what is opaque), and how many in
-// colour alone.
+// Things of two sets, one for one: how many differ in shape (size, foot, kind, what is opaque), how many of the
+// others in the alpha of their smoothed outline (the smoothing leaves an edge alone where the colours on its two
+// sides come close, and what colours come close is the biome's), and how many in colour.
 struct Likeness {
-    int reshaped = 0, recoloured = 0;
+    int reshaped = 0, resmoothed = 0, recoloured = 0;
 };
 Likeness likeness(const DetailSet& a, const DetailSet& b) {
     Likeness out;
-    if (a.details().size() != b.details().size()) return {static_cast<int>(a.details().size() + b.details().size()), 0};
+    if (a.details().size() != b.details().size()) return {static_cast<int>(a.details().size() + b.details().size()), 0, 0};
     for (std::size_t i = 0; i < a.details().size(); ++i) {
         const Detail& x = a.details()[i];
         const Detail& y = b.details()[i];
         bool same = x.kind == y.kind && x.image.width == y.image.width && x.image.height == y.image.height && x.foot_x == y.foot_x && x.foot_y == y.foot_y &&
                     x.flat == y.flat && x.suits == y.suits && x.hold == y.hold && x.radius == y.radius;
-        for (std::size_t p = 3; same && p < x.image.rgba.size(); p += 4) same = x.image.rgba[p] == y.image.rgba[p];
+        bool outline = true;
+        for (std::size_t p = 3; same && p < x.image.rgba.size(); p += 4) {
+            same = (x.image.rgba[p] == 255) == (y.image.rgba[p] == 255);
+            outline = outline && x.image.rgba[p] == y.image.rgba[p];
+        }
         out.reshaped += !same;
+        out.resmoothed += same && !outline;
         out.recoloured += same && x.image.rgba != y.image.rgba;
     }
     return out;
@@ -474,8 +517,27 @@ TEST_SUITE(details_scatter) {
                 if (p.x >= 0 && p.y >= 0 && p.x < grounds.w && p.y < grounds.h) ++per_tile[static_cast<std::size_t>(p.y / T) * m.W + p.x / T];
             const int empty = static_cast<int>(std::count(per_tile.begin(), per_tile.end(), 0));
             const int most = *std::max_element(per_tile.begin(), per_tile.end());
-            CHECK(!placed.empty() && empty * 2 >= m.W * m.H, "%s seed %d: %zu things; %d of %d tiles are empty", sc.name, static_cast<int>(seed), placed.size(), empty, m.W * m.H);
+            // (not so in a forest: see below)
+            CHECK(!placed.empty() && (sc.wooded || empty * 2 >= m.W * m.H), "%s seed %d: %zu things; %d of %d tiles are empty", sc.name, static_cast<int>(seed), placed.size(),
+                  empty, m.W * m.H);
             CHECK(placed.size() < 100 || most >= 4, "%s seed %d: %zu things, and at most %d on a tile", sc.name, static_cast<int>(seed), placed.size(), most);
+
+            // Trees stand thick on the floor of a forest: one to every two tiles of it at the least, and half again
+            // as many to a tile as on the lawns beside it.
+            if (sc.wooded) {
+                const auto name_at = [&](int x, int y) { return std::string_view(name_of(ground_at(grounds, sc.stack, x, y))); };
+                long forest = 0, lawn = 0, in_forest = 0, on_lawn = 0;
+                for (int y = 0; y < grounds.h; ++y)
+                    for (int x = 0; x < grounds.w; ++x) forest += name_at(x, y) == "forest", lawn += name_at(x, y) == "grass";
+                for (const Placed& p : placed) {
+                    if (!is_tree(set.details()[static_cast<std::size_t>(p.detail)])) continue;
+                    in_forest += name_at(p.x, p.y) == "forest", on_lawn += name_at(p.x, p.y) == "grass";
+                }
+                const long tile = static_cast<long>(T) * T;
+                CHECK(forest >= 100 * tile && lawn >= 50 * tile, "%s seed %d: %ld pixels of forest and %ld of lawn", sc.name, static_cast<int>(seed), forest, lawn);
+                CHECK(in_forest * 2 * tile >= forest && in_forest * lawn * 2 >= on_lawn * forest * 3, "%s seed %d: %ld trees on %ld tiles of forest, %ld on %ld tiles of lawn", sc.name,
+                      static_cast<int>(seed), in_forest, forest / tile, on_lawn, lawn / tile);
+            }
 
             // the same again; more and fewer of everything; another seed
             CHECK(same_list(placed, set.scatter(grounds, sc.stack, seed)), "%s seed %d: the same map is dressed differently the second time", sc.name, static_cast<int>(seed));
@@ -512,7 +574,8 @@ TEST_SUITE(details_scatter) {
         CHECK(whole.size() > 100, "the raised map holds %zu things", whole.size());
         // (the place of the map in the world matters: the drifts lie in the world, not on the map)
         CHECK(!same_list(whole, set.scatter(grounds, stack, seed)), "a map is dressed alike wherever it lies in its world");
-        const int pieces[][4] = {{53, 37, 520, 420}, {160, 64, 512, 400}, {7, 90, 430, 415}};
+        // (as large as the map allows: the margin is wide, for a tree is tall)
+        const int pieces[][4] = {{53, 37, 600, 460}, {160, 64, 544, 448}, {7, 30, 520, 470}};
         for (const auto& p : pieces) {
             ScatterOptions here = world;
             here.origin_x += p[0], here.origin_y += p[1];
@@ -569,15 +632,35 @@ TEST_SUITE(details_side) {
     const std::vector<Ground> stack = side_grounds();
     struct Rule {
         const char* kind;
-        const char* on;  // the materials it grows from
+        const char* on;    // the materials it grows from
+        bool sky = false;  // it grows under the open sky alone
     };
-    const std::vector<Rule> rules = {{"tuft", "soil"},      {"flowers", "soil"},   {"toadstools", "soil deep rock"},  {"stone", "soil deep"},
-                                     {"vine", "soil deep"}, {"roots", "soil deep"}, {"hanging moss", "rock brick"},    {"creeper", "soil"}};
+    const std::vector<Rule> rules = {{"tuft", "soil"},       {"flowers", "soil"},     {"toadstools", "soil deep rock"}, {"stone", "soil deep"},
+                                     {"vine", "soil deep"},  {"roots", "soil deep"},  {"hanging moss", "rock brick"},   {"creeper", "soil"},
+                                     {"stalactite", "rock"}, {"stalagmite", "rock"},  {"tree", "soil", true},           {"pine", "soil", true},
+                                     {"bare tree", "soil deep", true},                {"bush", "soil"}};
+    const int kSky = 192;  // how far up a tree looks for open sky, in pixels
+    // The scenes: the hill with its house, and the cave, under four seeds each; and the cave in the ashlands, where
+    // the trees are dead ones (the two worlds have few of those).
+    struct Scene {
+        bool cave;
+        uint64_t seed;
+        int biome;
+        std::string name;
+    };
+    std::vector<Scene> scenes;
+    for (uint64_t seed = 1; seed <= 4; ++seed) scenes.push_back({false, seed, static_cast<int>(seed % 2), "hill seed " + std::to_string(seed)});
+    for (uint64_t seed = 1; seed <= 4; ++seed) scenes.push_back({true, seed, static_cast<int>(seed % 2), "cave seed " + std::to_string(seed)});
+    for (std::size_t b = 0; b < biomes().size(); ++b)
+        if (std::string_view(biomes()[b].name) == "ashlands") scenes.push_back({true, 1, static_cast<int>(b), "cave in the ashlands"});
+    CHECK(scenes.size() == 9, "%zu scenes", scenes.size());
     std::set<std::string> seen;
-    for (uint64_t seed = 1; seed <= 4; ++seed) {
-        const Tint tint{static_cast<int>(seed % 2), seed};
+    for (const Scene& scene : scenes) {
+        const uint64_t seed = scene.seed;
+        const char* const what = scene.name.c_str();
+        const Tint tint{scene.biome, seed};
         Tiler tiler(stack, g, tint, seed);
-        const SideMaps maps = side_maps(seed, g);
+        const SideMaps maps = scene.cave ? cave_maps(seed, g) : side_maps(seed, g);
         const Grid grounds = tiler.grounds(maps.terrain);
         const DetailSet set(View::side, tint, seed);
         const std::vector<Placed> placed = set.scatter(grounds, stack, seed);
@@ -587,7 +670,7 @@ TEST_SUITE(details_side) {
             const Ground& on = ground_at(grounds, stack, x, y);
             return on.material ? on.material->name : "";
         };
-        long outside = 0, footing = 0, off_ground = 0, undressed = 0, blocked = 0;
+        long outside = 0, footing = 0, off_ground = 0, undressed = 0, blocked = 0, roofed = 0;
         for (const Placed& p : placed) {
             if (p.detail < 0 || p.detail >= static_cast<int>(set.details().size()) || !grounds.inside(p.x, p.y)) {
                 ++outside;
@@ -609,6 +692,10 @@ TEST_SUITE(details_side) {
                 off_ground += !listed(rule->on, material(p.x, p.y));
                 undressed += !(d.suits & (material(p.x, p.y) == "soil" ? kOnGrass : kOnBare));
                 for (int k = 4; k <= d.foot_y - 1; ++k) blocked += !air(p.x, p.y - k);
+                // a tree has the open sky over it: nothing but air, up to the top of the map or as far as it looks
+                bool roof = false;
+                for (int k = 4; rule->sky && k <= kSky && p.y - k >= 0; ++k) roof = roof || !air(p.x, p.y - k);
+                roofed += roof;
             } else if (d.hold == Hold::hangs) {
                 // from the lowest pixel of a ceiling, with free air below it as far as it hangs
                 footing += !(solid(p.x, p.y) && air(p.x, p.y + 1));
@@ -622,27 +709,35 @@ TEST_SUITE(details_side) {
                 for (int k = 0; k <= below; ++k) blocked += !air(p.x, p.y + k);
             }
         }
-        const int s = static_cast<int>(seed);
-        CHECK(placed.size() >= 10, "seed %d: %zu things in the side view", s, placed.size());
-        CHECK(outside == 0, "seed %d: %ld things are put outside the map", s, outside);
-        CHECK(footing == 0, "seed %d: %ld things neither stand on a floor, hang from a ceiling nor trail over an edge", s, footing);
-        CHECK(off_ground == 0, "seed %d: %ld things grow from ground that is not theirs", s, off_ground);
-        CHECK(undressed == 0, "seed %d: %ld things are not drawn for the ground they stand on", s, undressed);
-        CHECK(blocked == 0, "seed %d: the ground is in the way of things at %ld pixels", s, blocked);
-        CHECK(crowded(set, placed) == 0, "seed %d: %ld pairs of things stand in each other's room", s, crowded(set, placed));
-        CHECK(out_of_order(set, placed) == 0, "seed %d: %ld things are out of drawing order", s, out_of_order(set, placed));
+        CHECK(placed.size() >= 10, "%s: %zu things in the side view", what, placed.size());
+        CHECK(outside == 0, "%s: %ld things are put outside the map", what, outside);
+        CHECK(footing == 0, "%s: %ld things neither stand on a floor, hang from a ceiling nor trail over an edge", what, footing);
+        CHECK(off_ground == 0, "%s: %ld things grow from ground that is not theirs", what, off_ground);
+        CHECK(undressed == 0, "%s: %ld things are not drawn for the ground they stand on", what, undressed);
+        CHECK(blocked == 0, "%s: the ground is in the way of things at %ld pixels", what, blocked);
+        CHECK(roofed == 0, "%s: %ld trees stand under a roof", what, roofed);
+        // in a cave there is dripstone, and trees on the hill over it
+        if (scene.cave) {
+            int trees = 0;
+            for (const Placed& p : placed) trees += is_tree(set.details()[static_cast<std::size_t>(p.detail)]);
+            CHECK(count_of(set, placed, "stalactite") >= 3 && trees >= 1, "%s: %d stalactites, %d stalagmites and %d trees", what, count_of(set, placed, "stalactite"),
+                  count_of(set, placed, "stalagmite"), trees);
+        }
+        CHECK(crowded(set, placed) == 0, "%s: %ld pairs of things stand in each other's room", what, crowded(set, placed));
+        CHECK(out_of_order(set, placed) == 0, "%s: %ld things are out of drawing order", what, out_of_order(set, placed));
 
-        CHECK(same_list(placed, set.scatter(grounds, stack, seed)), "seed %d: the same map is dressed differently the second time", s);
+        CHECK(same_list(placed, set.scatter(grounds, stack, seed)), "%s: the same map is dressed differently the second time", what);
         ScatterOptions none, more;
         none.density = 0.0, more.density = 2.0;
         const std::vector<Placed> twice = set.scatter(grounds, stack, seed, more);
-        CHECK(set.scatter(grounds, stack, seed, none).empty(), "seed %d: things at density 0", s);
-        CHECK(twice.size() > placed.size() && crowded(set, twice) == 0, "seed %d: %zu things at density 1, %zu at 2, %ld pairs too close", s, placed.size(), twice.size(),
+        CHECK(set.scatter(grounds, stack, seed, none).empty(), "%s: things at density 0", what);
+        CHECK(twice.size() > placed.size() && crowded(set, twice) == 0, "%s: %zu things at density 1, %zu at 2, %ld pairs too close", what, placed.size(), twice.size(),
               crowded(set, twice));
-        CHECK(!same_list(placed, set.scatter(grounds, stack, seed + 100)), "seed %d: another seed puts the same things at the same places", s);
+        CHECK(!same_list(placed, set.scatter(grounds, stack, seed + 100)), "%s: another seed puts the same things at the same places", what);
 
         // A piece of the map agrees with the whole, further inside than the longest thing hangs and the widest
-        // stands (at twice the density, to have more to compare).
+        // stands (at twice the density, to have more to compare). (A tree looks further up than that; but over
+        // these maps the sky is open, and the piece is cut from below the top of it.)
         int tall = 0, wide = 0;
         for (const Detail& d : set.details()) tall = std::max(tall, d.image.height), wide = std::max(wide, d.radius);
         const int margin = tall + 2 * wide + 16;
@@ -653,9 +748,47 @@ TEST_SUITE(details_side) {
         ScatterOptions here = world;
         here.origin_x += x0, here.origin_y += y0;
         const Agreement a = agreement(whole, set.scatter(window(grounds, x0, y0, w, h), stack, seed, here), x0, y0, w, h, margin);
-        CHECK(a.inside >= 5 && a.apart == 0, "seed %d: of %d things well inside a piece of the map, %d are not those of the whole map", s, a.inside, a.apart);
+        CHECK(a.inside >= 5 && a.apart == 0, "%s: of %d things well inside a piece of the map, %d are not those of the whole map", what, a.inside, a.apart);
     }
     for (const Rule& r : rules) CHECK(seen.count(r.kind) == 1, "no %s on any of the side maps", r.kind);
+
+    // ---- The open sky, on a map made for it: a floor of soil, and over the left of it a roof of soil four tiles
+    // up. A tree would have room under the roof; none grows there, and trees grow beside it. At its right end
+    // the floor is of rock, under the open sky: small things stand on it, and no tree (trees want soil). In the
+    // two worlds, and in the ashlands, where the trees are dead ones, which stand on bare ground too.
+    for (const char* where : {"the two worlds", "the ashlands"}) {
+        const int W = 28, H = 9, edge = 10, stone = 20;
+        const int ashlands = find_biome("ashlands");
+        long under = 0, beside = 0, small_under = 0, trees_on_rock = 0, small_on_rock = 0;
+        for (uint64_t seed = 1; seed <= 8; ++seed) {
+            const Tint tint{where[4] == 't' ? static_cast<int>(seed % 2) : ashlands, seed};
+            TileMap m(W, H, g, seed);
+            for (int j = 0; j <= H; ++j)
+                for (int i = 0; i <= W; ++i) m.at(i, j) = static_cast<uint8_t>(j >= 7 ? (i >= stone ? 3 : 1) : (j <= 2 && i <= edge ? 1 : 0));
+            fit_codes(m, stack, g);
+            Tiler tiler(stack, g, tint, seed);
+            const Grid grounds = tiler.grounds(m);
+            const DetailSet set(View::side, tint, seed);
+            ScatterOptions more;
+            more.density = 2.0;
+            for (const Placed& p : set.scatter(grounds, stack, seed, more)) {
+                const Detail& d = set.details()[static_cast<std::size_t>(p.detail)];
+                if (d.hold != Hold::stands) continue;
+                // (the roof ends at a border that winds: a tile to either side of it is left out)
+                const bool left = p.x < (edge - 1) * g.T, right = p.x >= (edge + 1) * g.T;
+                const Ground& on = ground_at(grounds, stack, p.x, p.y);
+                const bool rocky = on.material && std::string_view(on.material->name) == "rock";
+                under += is_tree(d) && left;
+                beside += is_tree(d) && right && !rocky;
+                small_under += !is_tree(d) && left;
+                trees_on_rock += is_tree(d) && rocky;
+                small_on_rock += !is_tree(d) && rocky;
+            }
+        }
+        CHECK(under == 0 && beside >= 8, "the open sky, %s: %ld trees under a roof, %ld beside it", where, under, beside);
+        CHECK(small_under >= 8, "the open sky, %s: only %ld small things under the roof", where, small_under);
+        CHECK(trees_on_rock == 0 && small_on_rock >= 8, "the open sky, %s: %ld trees and %ld small things stand on rock", where, trees_on_rock, small_on_rock);
+    }
 }
 
 TEST_SUITE(details_biomes) {
@@ -690,6 +823,8 @@ TEST_SUITE(details_biomes) {
         // ---- the things are those of its world in other colours
         const Likeness lt = likeness(top, world_top), ls = likeness(side, world_side);
         CHECK(lt.reshaped == 0 && ls.reshaped == 0, "%s: %d top-down things and %d side-view things have another shape than in its world", name, lt.reshaped, ls.reshaped);
+        CHECK((lt.resmoothed + ls.resmoothed) * 20 <= static_cast<int>(top.details().size() + side.details().size()),
+              "%s: the outlines of %d top-down things and %d side-view things are smoothed otherwise than in its world", name, lt.resmoothed, ls.resmoothed);
         CHECK(lt.recoloured * 2 >= static_cast<int>(top.details().size()) && ls.recoloured * 2 >= static_cast<int>(side.details().size()),
               "%s: only %d of %zu top-down things and %d of %zu side-view things have other colours than in its world", name, lt.recoloured, top.details().size(),
               ls.recoloured, side.details().size());
@@ -724,6 +859,9 @@ TEST_SUITE(details_biomes) {
             {"frost", "flowers", -1},    {"savanna", "mushrooms", 0},  {"savanna", "tall grass", -1}, {"savanna", "stone", 1}, {"swamp", "mushrooms", 2},
             {"swamp", "puddle", 2},      {"ashlands", "leaves", 0},    {"ashlands", "lily pads", 0}, {"ashlands", "tall grass", -1}, {"ashlands", "boulder", 1},
             {"twilight", "mushrooms", 2}, {"lagoon", "flowers", 1},
+            // the trees: dead ones where it is cold, wet or burnt, and pines only where they grow
+            {"autumn", "bare tree", 1},  {"frost", "bare tree", 2},    {"frost", "tree", -1},       {"savanna", "pine", 0},    {"swamp", "bare tree", 2},
+            {"ashlands", "tree", 0},     {"ashlands", "pine", 0},      {"ashlands", "bare tree", 3}, {"twilight", "pine", -1}, {"lagoon", "pine", 0},
         };
         int known = 0;
         for (const Habit& h : habits) {
@@ -752,6 +890,13 @@ TEST_SUITE(details_biomes) {
         CHECK(same_list(first.scatter(coast_grounds, coast.stack, seed), below.scatter(coast_grounds, coast.stack, seed)) &&
                   same_list(last.scatter(coast_grounds, coast.stack, seed), beyond.scatter(coast_grounds, coast.stack, seed)),
               "a biome beyond the list has habits of its own");
+        // ... and of trees: leaves in the one, needles on the pine coast
+        const DetailSet coast_set(View::top, Tint{1, seed}, seed);
+        const Counts lawns = dressed(first, DetailSet(View::side, Tint{0, seed}, seed)), pines = dressed(coast_set, DetailSet(View::side, Tint{1, seed}, seed));
+        CHECK(on_maps(first, lawns, "tree") > 2 * on_maps(first, lawns, "pine") && on_maps(first, lawns, "pine") > 0, "temperate: %d trees and %d pines",
+              on_maps(first, lawns, "tree"), on_maps(first, lawns, "pine"));
+        CHECK(on_maps(coast_set, pines, "pine") > on_maps(coast_set, pines, "tree") && on_maps(coast_set, pines, "tree") > 0, "pine coast: %d pines and %d trees",
+              on_maps(coast_set, pines, "pine"), on_maps(coast_set, pines, "tree"));
     }
 }
 

@@ -78,6 +78,11 @@ struct Where {
     // itself for years: moss over half of it, grass in the joints. (A level
     // beyond these counts as the nearest of them.)
     int weather = 0;
+    // True where the material is drawn as the face of raised ground (see
+    // Ground::cut in terrain.hpp): seen from the front, in its own shade. A
+    // material that looks different then draws that (the hedge: its leaves,
+    // darker and in fewer tones); to the others it is all one.
+    bool front = false;
 };
 
 // top-down
@@ -125,6 +130,19 @@ std::string carpet_design(int design);
 Inks carpet_inks(const Tint& t);  // ramps: 0 red, 1 yellow, 2 undyed wool, 3 blue, 4 green
 Canvas draw_carpet(Layout& layout, const Where& where = {});
 
+// The greens of trees, bushes and hedges. Ramps: 0 foliage in plain light,
+// 1 in the sun, 2 in shade; 3 the boughs of pines, 4 their tips.
+Inks foliage_inks(const Tint& t);
+// The floor of a forest: old leaves on dark earth, moss in patches grown by
+// the Coral rule, twigs, ferns, flecks of sun. Trees stand thick on it (see
+// details.hpp).
+Inks forest_inks(const Tint& t);
+Canvas draw_forest(Layout& layout, const Where& where = {});
+// The leaves of a hedge, in clumps of flat tones; the same leaves, darker,
+// are its front (see Face::hedge in terrain.hpp).
+Inks hedge_inks(const Tint& t);
+Canvas draw_hedge(Layout& layout, const Where& where = {});
+
 // side view
 Inks air_inks(const Tint& t);  // one ramp without colour: transparent
 Canvas draw_air(Layout& layout, const Where& where = {});
@@ -140,6 +158,8 @@ Inks brick_inks(const Tint& t);
 Canvas draw_brick(Layout& layout, const Where& where = {});  // with a cornice where the air is above it
 Inks wall_inks(const Tint& t);
 Canvas draw_wall(Layout& layout, const Where& where = {});   // a brick wall in the background
+Inks cavern_inks(const Tint& t);
+Canvas draw_cavern(Layout& layout, const Where& where = {});  // the rock at the back of a cave, in the dark
 Inks platform_inks(const Tint& t);
 Canvas draw_platform(Layout& layout, const Where& where = {});
 
@@ -162,7 +182,7 @@ struct Material {
 
 // All materials, and one by name; null if there is none of that name.
 // Top-down: "grass", "dirt", "sand", "water", "cobble", "planks", "cracked",
-// "lava", "thatch", "carpet".
+// "lava", "thatch", "carpet", "forest", "hedge".
 // Side view: "air", "soil", "deep", "rock", "brick", "wall", "platform".
 const std::vector<Material>& materials();
 const Material* find_material(std::string_view name);

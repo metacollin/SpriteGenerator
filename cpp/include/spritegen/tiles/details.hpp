@@ -1,19 +1,26 @@
 // Tile generator: the detail layer.
 //
-// Small natural things that stand or lie on the terrain: boulders, tall
-// grass, flowers, lily pads, reeds, puddles, fallen leaves; in side view
-// vines, roots, hanging moss, mushrooms. They are not part of the tiles. Each
-// is a picture of its own with alpha, to be drawn over the map wherever it is
-// put, so that it may stand across the border of two tiles:
+// Natural things that stand or lie on the terrain: boulders, tall grass,
+// flowers, lily pads, reeds, puddles, fallen leaves, and what has height:
+// trees, pines, dead trees, bushes; in side view vines, roots, hanging moss,
+// mushrooms, the same trees on the turf, and dripstone in the rock of a
+// cave. They are not part of the tiles. Each is a picture of its own with
+// alpha, to be drawn over the map wherever it is put, so that it may stand
+// across the border of two tiles:
 //
 //   * its colours come from the ramps of the materials around it (a boulder
 //     is of the stone of the cobbles, tall grass of the three greens of the
-//     lawn), so that it belongs to its world;
+//     lawn, a tree has the leaves of the hedges, dripstone is the rock it
+//     hangs from), so that it belongs to its world;
 //   * its outline is smoothed against whatever lies under it, with partial
 //     alpha, by the same rule that smooths the tiles;
 //   * its shadow falls down and to the right, like every shadow of the
 //     terrain, in two steps of a dark colour with alpha;
-//   * what stands in grass has blades of it before its foot.
+//   * what stands in grass has blades of it before its foot;
+//   * a crown is built of clusters of leaves, each of one flat tone, the lit
+//     ones over the shaded: no shading runs smoothly over it. Eden growth
+//     on a coarse grid lays the clusters out; the boughs of a dead tree are
+//     grown by diffusion-limited aggregation.
 //
 // Where the things go is decided by the ground of every pixel (see
 // Tiler::grounds): each kind has its habitat (reeds stand in the water along
@@ -21,13 +28,24 @@
 // distance from the border of its ground, and gathers in drifts that leave
 // most of the map calm. Things keep out of each other's way, and none stands
 // before one of another kind so as to hide it: a thicket leaves a stone its
-// view. The choice at a place depends on the ground within a few tiles of it
-// and on nothing else: a map that grows keeps what it has.
+// view, and nothing small is put behind the crown of a tree. The choice at a
+// place depends on the ground within a few tiles of it and on nothing else:
+// a map that grows keeps what it has.
+//
+// Trees stand in groves on a lawn, and thick on the floor of a forest (the
+// ground of the material "forest": see woods_grounds in terrain.hpp), which
+// is how a map says where its woods are. In side view a tree grows under the
+// open sky alone: it looks up 192 pixels from its foot, or to the top of the
+// map, and stands only where all of that is air; so there is none in a
+// doorway or in a cave. Dripstone hangs from ceilings of rock and stands on
+// floors of it.
 //
 // How much there is of each kind belongs to the biome (see Tint): an autumn
 // has leaves all over the lawn and the paving, a frost has no mushrooms and
-// few flowers, a swamp has more of what likes the wet. The two worlds that
-// the biomes are painted over have of everything as it was tuned.
+// few flowers, a swamp has more of what likes the wet. So with the trees:
+// pines on the pine coast, dead trees in a frost and a swamp and nothing
+// else in the ashlands, no pines in a savanna. The two worlds that the
+// biomes are painted over have of everything as it was tuned.
 #pragma once
 
 #include <cstdint>
@@ -44,7 +62,7 @@ namespace spritegen::tiles {
 
 // The grounds a thing is drawn for (Detail::suits is a set of these).
 enum : uint8_t {
-    kOnBare = 1,   // earth, sand, stone: nothing before its foot
+    kOnBare = 1,   // earth, sand, stone, the floor of a forest: nothing before its foot
     kOnGrass = 2,  // blades of grass stand before its foot
     kOnWater = 4,  // it floats, or stands in the water
 };
