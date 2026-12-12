@@ -6,6 +6,8 @@
 //  * sizes_phases: water and lava are in step from tile to tile at every size
 //  * sizes_things: the things of the detail layer shrink with the tiles, and
 //    are scattered as thickly to a tile
+//  * sizes_maps: a map says how large its tiles are; it reads back from text,
+//    bakes to tiles of that size, and the baked map is the map drawn whole
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -190,4 +192,41 @@ TEST_SUITE(sizes_things) {
         for (const Placed& p : placed) outside += p.x < 0 || p.y < 0 || p.x >= 10 * T || p.y >= 8 * T;
         CHECK(outside == 0, "%d: %d things stand off the map", T, outside);
     }
+}
+
+TEST_SUITE(sizes_maps) {
+    // a map without the line is of 32-pixel tiles, and is written without it
+    MapSpec coast;
+    CHECK(sample_map("coast", 3, coast) && coast.tile == 32, "the sample maps are of 32-pixel tiles");
+    CHECK(write_map(coast).find("\ntile ") == std::string::npos, "a map of 32-pixel tiles is written as before");
+    std::string why;
+    for (const int T : {16, 24}) {
+        MapSpec spec = coast;
+        spec.tile = T;
+        const std::string text = write_map(spec);
+        CHECK(text.find("\ntile " + std::to_string(T) + "\n") != std::string::npos, "%d: the map says so", T);
+        MapSpec back;
+        CHECK(read_map(text, back, why) && back.tile == T && write_map(back) == text, "%d: the map reads back: %s", T, why.c_str());
+        CHECK(check_map(spec, why), "%d: a good map: %s", T, why.c_str());
+        CHECK(staging_of(spec).T == T && staging_of(spec).band == T / 4, "%d: its staging", T);
+        // baked, and put together again from its sheet and its table, it is the map drawn whole
+        spec.W = 10;
+        spec.H = 7;
+        MapSpec small;
+        CHECK(sample_map("village", 5, small), "the village");
+        small.tile = T;
+        const Baked b = bake(small);
+        CHECK(b.T == T, "%d: the baked map has tiles of %d", T, b.T);
+        for (const int f : {0, 3}) {
+            const Image whole = render_map(small, f), put = b.picture(f);
+            CHECK(whole.width == small.W * T && whole.height == small.H * T, "%d: the picture is %d x %d", T, whole.width, whole.height);
+            CHECK(differing_pixels(whole, put) == 0, "%d, frame %d: the baked map differs from the map in %ld pixels", T, f, differing_pixels(whole, put));
+        }
+    }
+    // other sizes are refused, as a line and as a setting
+    MapSpec bad;
+    CHECK(!read_map("view top\ntile 20\nlayer top\n44\n44\n", bad, why) && why.find("16, 24 or 32") != std::string::npos, "tile 20 is refused: %s", why.c_str());
+    MapSpec odd = coast;
+    odd.tile = 48;
+    CHECK(!check_map(odd, why) && why.find("16, 24 or 32") != std::string::npos, "a setting of 48 is refused: %s", why.c_str());
 }

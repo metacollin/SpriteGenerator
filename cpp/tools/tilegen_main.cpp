@@ -85,6 +85,7 @@ void usage(FILE* f) {
                  "             --variants N     interiors per tile: 1 (the default) to 4\n"
                  "             --span N         units of 16 tiles in a row of the sheet (chosen by the size of the sheet if left out)\n"
                  "             --weather N      how old the built grounds are: 0 (the default) to 2\n"
+                 "             --tile N         pixels to a tile: 16, 24 or 32 (the default); all is drawn for that size\n"
                  "  bake     a baked map: per layer a sheet with every tile the map needs, a JSON with the table of\n"
                  "           which lies where and the detail layer, a picture of the map, and a map for Tiled (.tmx)\n"
                  "             --scene NAME     a sample map: coast, raised, village, badlands, woods, maze, town, winter,\n"
@@ -92,6 +93,7 @@ void usage(FILE* f) {
                  "                              (also written as text)\n"
                  "             --map FILE       a map as text (what --scene writes shows the format)\n"
                  "             --weather N, --codes N, --details X (how much of the detail layer; 0: none),\n"
+                 "             --tile N (16, 24 or 32 pixels to a tile; a map may say so too),\n"
                  "             --seed N, --biome NAME: these go before what the map says\n"
                  "  set and bake name their files after what they make; --name BASE gives another name\n"
                  "  gallery  the pictures of the README\n"
@@ -233,6 +235,10 @@ Options parse(int argc, char** argv) {
         else if (a == "--variants") o.variants = number(1, 4);
         else if (a == "--span") o.span = number(1, 64);
         else if (a == "--weather") o.weather = number(0, 2);
+        else if (a == "--tile") {
+            o.tile = number(16, 32);
+            if (!is_tile_size(o.tile)) die("--tile takes 16, 24 or 32");
+        }
         else if (a == "--scene") o.scene = value();
         else if (a == "--map") o.map = value();
         else if (a == "--details") {

@@ -197,7 +197,7 @@ Image StaticSet::sheet() const {
 // ========================================================== maps as text ==
 
 Staging staging_of(const MapSpec& spec) {
-    Staging g;
+    Staging g = staging_for(is_tile_size(spec.tile) ? spec.tile : 32);
     // In side view level ground keeps to a third of the codes: six leave it two to choose from.
     g.codes = spec.codes > 0 ? spec.codes : (spec.view == View::side ? 6 : 4);
     return g;
@@ -225,6 +225,7 @@ bool check_map(const MapSpec& spec, std::string& error) {
     };
     if (spec.W < 1 || spec.H < 1) return fail("a map has at least one tile each way");
     if (spec.W > 1024 || spec.H > 1024) return fail("a map has at most 1024 tiles each way");
+    if (!is_tile_size(spec.tile)) return fail("tiles are 16, 24 or 32 pixels");
     if (find_biome(spec.biome) < 0) {
         std::string known;
         for (const Biome& b : biomes()) known += (known.empty() ? "" : ", ") + std::string(b.name);
@@ -437,6 +438,9 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
         } else if (key == "seed") {
             if (!read_number(value, number)) return fail("the seed is a whole number");
             spec.seed = number;
+        } else if (key == "tile") {
+            if (!read_number(value, number) || !is_tile_size(static_cast<int>(number))) return fail("tiles are 16, 24 or 32 pixels");
+            spec.tile = static_cast<int>(number);
         } else if (key == "weather") {
             if (!read_number(value, number) || number > 2) return fail("weather goes from 0 to 2");
             spec.weather = static_cast<int>(number);
@@ -464,7 +468,7 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
             spec.layers.push_back({std::string(value), {}});
             seen.push_back({line_no, 0, e->make().size()});
         } else {
-            return fail("'" + std::string(key) + "' is not something a map says (view, biome, seed, weather, codes, details, layer, building)");
+            return fail("'" + std::string(key) + "' is not something a map says (view, tile, biome, seed, weather, codes, details, layer, building)");
         }
     }
     if (spec.layers.empty()) {
@@ -498,6 +502,7 @@ std::string write_map(const MapSpec& spec) {
     std::string out = "# A map for `tilegen bake`: " + std::to_string(spec.W) + " x " + std::to_string(spec.H) +
                       " tiles. Each character is a corner of the tiles: the\n# number of its ground in the layer's stack (a dot is 0).\n";
     out += std::string("view ") + (spec.view == View::top ? "top" : "side") + "\n";
+    if (spec.tile != 32) out += "tile " + std::to_string(spec.tile) + "\n";
     out += "biome " + spec.biome + "\n";
     out += "seed " + std::to_string(spec.seed) + "\n";
     out += "weather " + std::to_string(spec.weather) + "\n";
@@ -609,7 +614,7 @@ Image render_map(const MapSpec& spec, int frame) {
         Tiler tiler(stack, g, tint, spec.seed);
         over(img, tiler.render(m, frame));
         if (static_cast<int>(l) != main) continue;
-        set = std::make_unique<DetailSet>(spec.view, tint, spec.seed);
+        set = std::make_unique<DetailSet>(spec.view, tint, spec.seed, g.T);
         placed = things_of(spec, *set, tiler, m, stack);
         if (spec.buildings.empty()) set->draw(img, placed);
     }
@@ -683,7 +688,7 @@ Baked bake(const MapSpec& spec) {
         if (static_cast<int>(l) != main) continue;
 
         // The detail layer, scattered over the grounds of this layer.
-        const DetailSet set(spec.view, tint, spec.seed);
+        const DetailSet set(spec.view, tint, spec.seed, g.T);
         const std::vector<Placed> placed = things_of(spec, set, tiler, m, stack);
         if (placed.empty()) continue;
         b.things_after = static_cast<int>(l);

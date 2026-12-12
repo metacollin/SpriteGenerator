@@ -192,7 +192,7 @@ void run_set(const Options& o) {
     if (plain_stack.empty()) die("no stack called " + o.stack + " (there are: " + stack_names() + ")");
     const int weather = std::max(0, o.weather);
     const std::vector<Ground> stack = weathered(plain_stack, weather);
-    Staging g;
+    Staging g = staging_for(o.tile > 0 ? o.tile : 32);
     g.codes = o.codes > 0 ? o.codes : 1;
     const std::string biome = o.biome.empty() ? "temperate" : o.biome;
     const int T = g.T;
@@ -219,6 +219,7 @@ void run_set(const Options& o) {
     std::string base = "set_" + o.stack;
     if (!o.biome.empty()) base += "_" + file_name(o.biome);
     if (g.codes > 1) base += "_c" + std::to_string(g.codes);
+    if (g.T != 32) base += "_t" + std::to_string(g.T);
     if (!o.name.empty()) base = o.name;
     const std::string dir = o.out + "/";
 
@@ -334,6 +335,8 @@ void run_bake(const Options& o) {
     if (o.weather >= 0) spec.weather = o.weather;
     if (o.codes > 0) spec.codes = o.codes;
     if (o.details >= 0) spec.details = o.details;
+    if (o.tile > 0) spec.tile = o.tile;
+    if (spec.tile != 32) base += "_t" + std::to_string(spec.tile);
     if (!o.name.empty()) base = o.name;
     std::string error;
     if (!check_map(spec, error)) fail(error);
@@ -446,6 +449,24 @@ void run_gallery(const Options& o) {
     report("town.png", render_map(sample("town", seed, "temperate")), "a town at the scale of its houses: houses designed whole from their footprints, cobbled streets, a square, a canal");
     report("town_dusk.png", render_map(sample("town", seed, "twilight")), "the town at dusk: lit windows");
     report("walled.png", render_map(sample("walled", seed, "temperate")), "a walled town: a rampart with towers and a gatehouse, a moat, houses in the court");
+    // The same piece of the walled town at the three sizes of tile, each at its own size.
+    {
+        std::vector<Image> shots;
+        for (const int T : tile_sizes()) {
+            MapSpec spec = sample("walled", seed, "temperate");
+            spec.tile = T;
+            shots.push_back(crop(render_map(spec), 4 * T, 7 * T, 16 * T, 12 * T));
+        }
+        const int gap = 12;
+        Image all;
+        all.resize(shots[0].width + shots[1].width + shots[2].width + 2 * gap, shots[2].height);
+        int x = 0;
+        for (const Image& shot : shots) {
+            blit(all, shot, x, all.height - shot.height);
+            x += shot.width + gap;
+        }
+        report("sizes.png", all, "a piece of the walled town at 16, 24 and 32 pixels to a tile, each at its own size");
+    }
     report("winter.png", bake(sample("winter", seed, "pine coast")).picture(0), "winter on the pine coast: a frozen pond, snow, pines under snow");
     // The machine age: works, and a station in motion.
     report("works.png", render_map(sample("works", seed, "temperate")), "works: halls of brick and iron with stacks, a yard of concrete, a canal with a quay");

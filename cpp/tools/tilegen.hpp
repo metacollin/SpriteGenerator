@@ -26,6 +26,7 @@ struct Options {
     std::string scene;        // bake: a sample map
     std::string map;          // bake: a map as a text file
     double details = -1;      // -1: not given
+    int tile = 0;             // set and bake: pixels to a tile (16, 24, 32); 0: not given
 };
 
 // A mistake in the command line: says so, prints the usage, and ends with status 2.

@@ -41,6 +41,7 @@
 // one block of rows per layer, one character per corner of the tiles:
 //
 //     view top                 top or side
+//     tile 16                  pixels to a tile: 16, 24 or 32 (if left out)
 //     biome autumn             one of biomes(); temperate if left out
 //     seed 7
 //     weather 1                how old the built grounds are: 0 to 2
@@ -162,6 +163,7 @@ struct MapLayer {
 
 struct MapSpec {
     View view = View::top;
+    int tile = 32;         // pixels to a tile: 16, 24 or 32 (see staging_for)
     std::string biome = "temperate";
     uint64_t seed = 1;
     int weather = 0;       // 0 to 2
@@ -185,7 +187,7 @@ const std::vector<std::string>& sample_names();
 bool sample_map(std::string_view name, uint64_t seed, MapSpec& spec);
 
 // How a map is baked, for those who want to do the same by hand: tiles of
-// this staging; a layer's corners get their codes from hashes of the seed,
+// this staging (staging_for(spec.tile), with the codes of the map); a layer's corners get their codes from hashes of the seed,
 // fitted to the borders of its grounds (fit_codes); its tiler is
 // Tiler(weathered(stack_of(layer.stack), spec.weather), staging_of(spec),
 // Tint{biome, spec.seed}, spec.seed). The detail layer is scattered over the
