@@ -388,8 +388,8 @@ to scatter over them, from flowers to trees, in nine palettes. Buildings
 stand on the ground at the scale of the tiles (houses, town walls, the halls
 of works, the modules of a station), each designed whole from the rectangle
 a map gives it. Tiles are 32 x 32 pixels in full colour, with anti-aliased
-edges where that helps; the top-down grounds and their things can also be
-drawn on tiles of 24 or 16 pixels (see [Tile sizes](#tile-sizes)).
+edges where that helps; or 24 or 16 pixels, everything drawn again for that
+size (see [Tile sizes](#tile-sizes)).
 
 ![A top-down map: a pond, a path, a cobbled square and a plank floor on grass](docs/tiles/coast.png)
 
@@ -411,8 +411,8 @@ mkdir out
 ./build/tilegen bake --scene woods --biome frost --out out
 # a town: its houses are cut into tiles of a layer of their own
 ./build/tilegen bake --scene town --out out
-# the village on tiles of 16 pixels
-./build/tilegen bake --scene village --tile 16 --out out
+# the same town on tiles of 16 pixels
+./build/tilegen bake --scene town --tile 16 --out out
 # a map of your own, in another biome
 ./build/tilegen bake --map docs/tiles/pond.txt --biome autumn --out out
 # rebuild every map from the written files, with code of its own
@@ -440,13 +440,17 @@ about a metre whatever its size, so a house is as many tiles wide at 16
 pixels as at 32. What changes is how many pixels everything has, and
 everything is drawn again for that, not shrunk: at 16 pixels a cobble is a
 stone of six or seven pixels with a joint of one, a tuft is two or three
-blades, a row of planks four pixels high, a flower a pixel or two.
+blades, a row of planks four pixels high, a flower a pixel or two, the door
+of a house a tile wide and a tile and a half high.
+
+![A piece of the walled town at 16, 24 and 32 pixels to a tile](docs/tiles/sizes.png)
 
 * The staging scales with the tile: the band a tile knows of its neighbours
   is a quarter of the tile (8, 6 or 4 pixels), and the drawing rules keep
   their reach within it, so the tiles of every size fit together. Tiles of
-  16 pixels are not anti-aliased, as tiles that small are drawn by hand;
-  those of 24 lightly (runs of three pixels only).
+  16 pixels are not anti-aliased, and nor are the things and buildings drawn
+  for them, as pictures that small are drawn by hand; tiles of 24 are
+  lightly (runs of three pixels only).
 * The lengths of the drawing rules are tuned for 32 pixels and scaled (rims,
   shadows, the shallows and the foam, the bands of wet earth, the faces of
   raised ground), or chosen for each size where a scaled one would not do:
@@ -460,10 +464,13 @@ blades, a row of planks four pixels high, a flower a pixel or two.
 * Water's wave repeats every tile sideways and every half tile down at every
   size, lava's every tile; the lights of a deck still come round in eight
   frames.
-* The things of the detail layer are drawn for the size of the tiles of
-  their map, and scattered as thickly to a tile.
-* Not yet: buildings and the side view are drawn for 32-pixel tiles only so
-  far; they follow.
+* Buildings and the things of the detail layer are drawn for the size of
+  the tiles of their map, and things are scattered as thickly to a tile. A
+  building takes as many tiles at every size, so a map that is right at one
+  size is right at all.
+* The side view too: the turf and its overhang, the courses of brick, the
+  planks of platforms, the back of a cave, and the things that grow or hang
+  there.
 
 32-pixel tiles are drawn as they were before the setting came, pixel for
 pixel. The checks run at all three sizes.
@@ -605,6 +612,16 @@ and in front, its roof and below that its front, and hides the ground under
 it. Its shadow, the step before its door and the smoke of its chimney reach
 a little beyond it.
 
+Every building is seen as the ground is: from above, with what stands up
+seen from the front, and a pixel of height lifts a point a pixel up the
+screen. A wall that faces the front shows its face straight on, and the
+roof above it its slopes as seen from above. A ridge that runs along the
+front is a line across the screen; a gable that faces the front stands
+straight on, with the ridge and the eaves running from it straight up the
+screen and the far gable showing as an upturned V at the top. The roofs of
+towers are pyramids seen from above, and the top of a stack is a ring round
+its mouth.
+
 ![A town at the scale of its houses](docs/tiles/town.png)
 
 A map lists its buildings after its keys:
@@ -620,10 +637,19 @@ chooses. Buildings may not stand on the same tiles.
 
 | kind | tiles | choices |
 | --- | --- | --- |
-| `house` | 3 to 12 wide, 4 to 10 high | `wall` (`timber`, `stone`, `brick`, `boards`), `roof` (`shakes`, `slate`, `pantiles`, `thatch`), `shape` (`gable`: the ridge along the front; `hip`; `facing`: the gable facing the front), `storeys` (`1`, `2`; two need five tiles of height), `paint` (of shutters and doors: `green`, `blue`, `red`, `ochre`), `smoke` (`no`, `yes`) |
+| `house` | 3 to 12 wide, 4 to 10 high | `wall` (`timber`, `stone`, `brick`, `boards`), `roof` (`shakes`, `slate`, `pantiles`, `thatch`), `shape` (`gable`: the ridge along the front; `hip`; `facing`: the gable facing the front, which needs room behind it, see below), `storeys` (`1`, `2`; two need five tiles of height), `paint` (of shutters and doors: `green`, `blue`, `red`, `ochre`), `smoke` (`no`, `yes`) |
 | `rampart` | 12 to 64 wide, 14 to 64 high | a town wall round a court, with a tower at each corner and a gatehouse in the south wall: `wall` (`stone`, `brick`), `roof` (of the towers: `battlements`, `slate`), `storeys` (`1`: three tiles high, `2`: four), `paint` (of the banners) |
 | `hall` | 5 to 16 wide, 5 to 12 high | a hall of the machine age with tall arched windows and a stack of brick: `wall` (`brick`, `iron`), `roof` (`tin`, `copper`, `slate`), `shape` (`gable`, `lantern`: a row of louvres along the ridge), `storeys`, `paint` (of the door), `smoke` (from the stack) |
 | `module` | 3 to 12 wide, 3 to 10 high | a module of a station: `wall` (`plating`, `housing`), `shape` (of its roof: `vents`, `solar`), `storeys`, `paint` (its lights: `cyan`, `amber`, `green`, `red`) |
+
+A gable that faces the front needs depth behind it for its roof to run
+back: a house of one storey needs 5 tiles of height when it is 3 tiles
+wide, 6 when 4 or 5 wide, 7 when 6 to 8 wide, and more when wider; one of
+two storeys a tile or two more. A house without that room has its ridge along the front where the map
+leaves the shape to the seed, and one storey where the map asks for the
+gable to face the front but leaves the storeys to the seed; a house that
+asks for what does not fit is refused, and the message names the height it
+needs.
 
 A rampart stands on the ring of its walls: the court inside is the map's,
 and houses may stand in it. Its north wall shows its walk and the face it
