@@ -166,6 +166,7 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_tiles_buildings.cpp
     cpp/tests/test_tiles_palettes.cpp
     cpp/tests/test_tiles_sheets.cpp
+    cpp/tests/test_tiles_sizes.cpp
     cpp/tests/test_tiles_golden.cpp
   )
   target_link_libraries(spritegen_tests PRIVATE spritegen spritetiles Threads::Threads)
@@ -191,7 +192,8 @@ if(SPRITEGEN_BUILD_TESTS)
                 machine_floors machine_sheets machine_scifi machine_terrain
                 buildings_choices buildings_draw buildings_motion buildings_weather buildings_kinds buildings_walled buildings_bake
                 palettes_list palettes_inks palettes_terrain
-                sheets_sets sheets_text sheets_bake golden_tiles)
+                sheets_sets sheets_text sheets_bake
+                sizes_staging sizes_seams sizes_phases sizes_things golden_tiles)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
 

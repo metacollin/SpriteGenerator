@@ -61,8 +61,8 @@ Grid eroded(Grid g, int times) {
 // right, in shade. Both sides darken toward the ground. In the snow, snow
 // lies on its top, all but some of the front edge, where it has slid off;
 // against the foot of a rock of some height it is banked.
-Sprite boulder(FeatureRng r, int w, int d, int height, int taper, uint8_t ramp, bool in_grass, bool mossy, bool snowy = false) {
-    const int reach = 2 + height / 2, mx = 3, my = 3;
+Sprite boulder(const Scale& S, FeatureRng r, int w, int d, int height, int taper, uint8_t ramp, bool in_grass, bool mossy, bool snowy = false) {
+    const int reach = S.px(2) + height / 2, mx = 3, my = 3;
     Sprite s(w + 2 * mx + reach + 2, d + height + 2 * my + reach / 2 + 3);
     const Grid foot = lump(w, d, r.fork(1), w >= 9 ? 3 : (w >= 6 ? 2 : 1));
     FeatureRng rr = r.fork(2);
@@ -218,7 +218,7 @@ Sprite boulder(FeatureRng r, int w, int d, int height, int taper, uint8_t ramp, 
             }
     }
     cast(s, base, reach);
-    if (in_grass) blades_before(s, r.fork(5), mx - 1, mx + w, 2 + w / 3);
+    if (in_grass) blades_before(S, s, r.fork(5), mx - 1, mx + w, 2 + w / 3);
     s.foot_x = mx + w / 2;
     s.foot_y = my + height + d / 2;
     return s;
@@ -230,8 +230,9 @@ Sprite boulder(FeatureRng r, int w, int d, int height, int taper, uint8_t ramp, 
 // then the body of the clump, and short ones in the light in front. The
 // blades lean outward and are two pixels thick toward the ground; some of
 // the tall ones carry seed.
-Sprite tall_grass(FeatureRng r, int a, int height, bool dry, bool seeds) {
+Sprite tall_grass(const Scale& S, FeatureRng r, int a, int height, bool dry, bool seeds) {
     const int W = 2 * (a + 6) + 1, H = height + 9;
+    const bool small = S.small();  // (a dark row at the foot, not two; blades a pixel thick)
     Sprite s(W, H);
     const int fx = W / 2, fy = H - 6;
     // The clump stands on a round patch, so its foot lies lower in the middle
@@ -240,7 +241,7 @@ Sprite tall_grass(FeatureRng r, int a, int height, bool dry, bool seeds) {
     // the dark between the blades, close to the ground
     Grid dark(W, H);
     for (int x = -a; x <= a; ++x)
-        for (int y = -1; y <= 0; ++y) {
+        for (int y = small ? 0 : -1; y <= 0; ++y) {
             if (y == -1 && (x == -a || x == a)) continue;
             s.put(fx + x, fy + sag(x) + y, Ink{static_cast<uint8_t>(dry ? kStraw : kCool), static_cast<uint8_t>(dry ? 3 : 2), kCrisp});
             dark.at(fx + x, fy + sag(x) + y) = 1;
@@ -254,8 +255,8 @@ Sprite tall_grass(FeatureRng r, int a, int height, bool dry, bool seeds) {
         int thick;       // of 8: how far up a blade is two pixels thick
     };
     const Row rows[] = {
-        {-1, 1.0, a + a / 2 + 1, static_cast<uint8_t>(dry ? kStraw : kCool), dry ? 4 : 3, 5},
-        {0, 0.74, a + 1, static_cast<uint8_t>(dry ? kStraw : kGrass), dry ? 5 : 4, 3},
+        {-1, 1.0, a + a / 2 + 1, static_cast<uint8_t>(dry ? kStraw : kCool), dry ? 4 : 3, small ? 0 : 5},
+        {0, 0.74, a + 1, static_cast<uint8_t>(dry ? kStraw : kGrass), dry ? 5 : 4, small ? 0 : 3},
         {1, 0.46, (a + 1) * 2 / 3, static_cast<uint8_t>(dry ? kStraw : kSunlit), dry ? 6 : 5, 0},
     };
     for (int row = 0; row < 3; ++row) {
@@ -265,9 +266,9 @@ Sprite tall_grass(FeatureRng r, int a, int height, bool dry, bool seeds) {
             // spread evenly across the clump, each moved a little
             const double u = std::clamp((2.0 * i + 1.0) / rw.count - 1.0 + ri.range(-0.18, 0.18), -1.0, 1.0);
             const double tall = ri.range(0.78, 1.0);
-            const int len = std::max(3, rounded(height * rw.share * (1.0 - 0.42 * u * u) * tall));
-            const double fan = ri.range(1.5, 4.2);
-            const double lean = u * fan + ri.range(-0.7, 0.7);
+            const int len = std::max(small ? 2 : 3, rounded(height * rw.share * (1.0 - 0.42 * u * u) * tall));
+            const double fan = S.d(ri.range(1.5, 4.2));
+            const double lean = u * fan + S.d(ri.range(-0.7, 0.7));
             const bool lit = lean < -0.2;
             const bool head = seeds && row == 0 && i % 3 == 1 && ri.chance(0.75) && 3 * len >= 2 * height;  // (never two side by side)
             const int x0 = rounded(u * a);
@@ -278,12 +279,12 @@ Sprite tall_grass(FeatureRng r, int a, int height, bool dry, bool seeds) {
                 const Ink ink{rw.ramp, static_cast<uint8_t>(std::clamp(tone, 2, 8)), kCrisp};
                 s.put(x, y, ink);
                 if (8 * k < rw.thick * len) s.put(x + (u < 0 ? 1 : -1), y, Ink{rw.ramp, static_cast<uint8_t>(std::clamp(tone - 1, 2, 8)), kCrisp});
-                if (head && k >= len - 2) s.put(x, y, Ink{kStraw, static_cast<uint8_t>(k == len ? 7 : (k == len - 1 ? 6 : 5)), kCrisp});
+                if (head && k >= len - (small ? 1 : 2)) s.put(x, y, Ink{kStraw, static_cast<uint8_t>(k == len ? 7 : (k == len - 1 ? 6 : 5)), kCrisp});
             }
         }
     }
     // its shadow lies before its foot and to the right
-    cast(s, [&](int x, int y) { return dark.open(x, y) != 0; }, 2);
+    cast(s, [&](int x, int y) { return dark.open(x, y) != 0; }, small ? 1 : 2);
     s.foot_x = fx;
     s.foot_y = fy;
     return s;
@@ -307,6 +308,8 @@ struct Species {
     uint8_t ramp;
 };
 const Species kSpecies[] = {{kDaisy, kWhite}, {kCup, kYellow}, {kTulip, kPink}, {kPoppy, kRed}, {kSpike, kViolet}, {kDaisy, kPink}, {kTulip, kRed}, {kCup, kWhite}, {kSpike, kPink}, {kDaisy, kYellow}};
+// On tiles of 16 pixels every species flowers in these: two heads, one, a bud.
+const Bloom kTiny[] = {{2, 3, {"ab", "bc", "s."}}, {2, 2, {"ab", "s."}}, {1, 2, {"a", "s"}}, {1, 1, {"b"}}};
 const int kSpeciesCount = static_cast<int>(sizeof kSpecies / sizeof kSpecies[0]);
 
 void bloom(Sprite& s, const Bloom& b, uint8_t ramp, int x, int y, bool flip) {
@@ -332,8 +335,8 @@ void bloom(Sprite& s, const Bloom& b, uint8_t ramp, int x, int y, bool flip) {
 
 // A bed of flowers: a low cushion of leaves, dark where it turns from the
 // light, and on it one species in flower with a few of a second among them.
-Sprite flowers(FeatureRng r, int a, int b, int first, int second) {
-    const int mx = 4, my = 9;
+Sprite flowers(const Scale& S, FeatureRng r, int a, int b, int first, int second) {
+    const int mx = 4, my = S.small() ? 5 : 9;
     Sprite s(2 * a + 2 * mx, 2 * b + my + 5);
     const int fx = mx + a, fy = my + b;
     const Grid bed = lump(2 * a, 2 * b, r.fork(1), 3);
@@ -363,7 +366,7 @@ Sprite flowers(FeatureRng r, int a, int b, int first, int second) {
         const int y = my + ri.below(2 * b);
         if (!leafy(x, y) || !leafy(x - 1, y) || !leafy(x + 1, y)) continue;
         bool free = true;
-        for (const At& q : at) free = free && (std::abs(x - q.x) >= 4 || std::abs(y - q.y) >= 3);
+        for (const At& q : at) free = free && (std::abs(x - q.x) >= S.px(4, 2) || std::abs(y - q.y) >= S.px(3, 2));
         if (!free) continue;
         at.push_back({x, y});
         ++i;
@@ -373,7 +376,10 @@ Sprite flowers(FeatureRng r, int a, int b, int first, int second) {
         FeatureRng ri = r.fork(3000 + i);
         const Species& sp = kSpecies[ri.chance(0.78) ? first : second];
         const int size = ri.below(10);
-        bloom(s, sp.blooms[size < 3 ? 0 : (size < 6 ? 1 : (size < 9 ? 2 : 3))], sp.ramp, at[i].x, at[i].y, ri.chance(0.5));
+        const int which = size < 3 ? 0 : (size < 6 ? 1 : (size < 9 ? 2 : 3));
+        // (smaller tiles: the smaller blooms of the species, or the tiny ones)
+        const Bloom& b = S.small() ? kTiny[which] : sp.blooms[S.T < 32 ? std::min(3, which + 1) : which];
+        bloom(s, b, sp.ramp, at[i].x, at[i].y, ri.chance(0.5));
     }
     s.foot_x = fx;
     s.foot_y = fy;
@@ -385,9 +391,12 @@ Sprite flowers(FeatureRng r, int a, int b, int first, int second) {
 // Round leaves that float on the water, each with a notch. The rim that faces
 // the light is bright and the one that faces away dark; the large ones show
 // their veins, and some carry a flower.
-Sprite lily_pads(FeatureRng r, int count) {
-    static const int kSize[][2] = {{4, 3}, {5, 4}, {6, 5}, {7, 6}, {9, 7}, {11, 8}};
-    const int a = 5 + 3 * count, b = 3 + 2 * count;
+Sprite lily_pads(const Scale& S, FeatureRng r, int count) {
+    static const int kSizes[][6][2] = {{{2, 2}, {3, 2}, {3, 3}, {4, 3}, {5, 4}, {6, 4}},
+                                       {{3, 3}, {4, 3}, {5, 4}, {5, 5}, {7, 5}, {8, 6}},
+                                       {{4, 3}, {5, 4}, {6, 5}, {7, 6}, {9, 7}, {11, 8}}};
+    const auto& kSize = kSizes[S.pick(0, 1, 2)];
+    const int a = S.px(5 + 3 * count), b = S.px(3 + 2 * count);
     const int W = 2 * a + 16, H = 2 * b + 14;
     Sprite s(W, H);
     const int fx = W / 2, fy = H / 2;
@@ -469,7 +478,7 @@ Sprite lily_pads(FeatureRng r, int count) {
 // Stems that stand in the shallows, the tall ones with a brown head, and long
 // leaves that bend outward and hang at the tip. In the water short ripples
 // lie around the feet of the stems.
-Sprite reeds(FeatureRng r, int stems, int height, bool in_water) {
+Sprite reeds(const Scale& S, FeatureRng r, int stems, int height, bool in_water) {
     const int a = 1 + stems;
     const int W = 2 * a + 17, H = height + 10;
     Sprite s(W, H);
@@ -481,8 +490,8 @@ Sprite reeds(FeatureRng r, int stems, int height, bool in_water) {
     for (int i = 0; i < stems + 2; ++i) {
         FeatureRng ri = r.fork(1000 + static_cast<uint64_t>(i));
         const int bx = column[static_cast<std::size_t>(i) % column.size()];
-        const int len = 6 + ri.below(std::max(1, height / 2));
-        const double bend = ri.range(3.0, 7.0);
+        const int len = S.px(6) + ri.below(std::max(1, height / 2));
+        const double bend = S.d(ri.range(3.0, 7.0));
         const double lean = (bx < 0 || (bx == 0 && i % 2 == 0) ? -1.0 : 1.0) * bend;
         const bool lit = lean < 0;
         for (int k = 0; k <= len; ++k) {
@@ -497,14 +506,14 @@ Sprite reeds(FeatureRng r, int stems, int height, bool in_water) {
         const int bx = column[static_cast<std::size_t>(i) % column.size()];
         const int by = ri.below(3) - 1;
         const double share = ri.range(0.62, 1.0);
-        const int len = std::max(7, rounded(height * share));
-        const double lean = ri.range(-1.6, 1.6);
-        const bool head = len >= 9 && ri.chance(0.7), stout = head && len >= 15;
+        const int len = std::max(S.px(7), rounded(height * share));
+        const double lean = S.d(ri.range(-1.6, 1.6));
+        const bool head = len >= S.px(9) && ri.chance(0.7), stout = head && len >= S.px(15);
         feet.push_back(bx);
         for (int k = 0; k <= len; ++k) {
             const int x = fx + bx + rounded(lean * k / len), y = fy + by - k;
             const Ink stem{kSunlit, static_cast<uint8_t>(3 * k < len ? 3 : (3 * k < 2 * len ? 4 : 6)), kCrisp};
-            const int top = len - 2, bottom = len - (stout ? 7 : 5);  // the head, between these
+            const int top = len - S.px(2), bottom = len - S.px(stout ? 7 : 5);  // the head, between these
             if (head && k >= bottom && k <= top) {
                 const int tone = k == bottom ? 3 : (k == top ? 6 : 4);
                 s.put(x, y, Ink{kCattail, static_cast<uint8_t>(tone + (stout ? 1 : 0)), kCrisp});
@@ -521,11 +530,12 @@ Sprite reeds(FeatureRng r, int stems, int height, bool in_water) {
         for (std::size_t i = 0; i < feet.size(); ++i) {
             FeatureRng ri = r.fork(3000 + i);
             if (i > 0 && feet[i] - feet[i - 1] < 3 && ri.chance(0.6)) continue;
-            const int x = fx + feet[i], y = fy + 2 + ri.below(2);
-            for (int k = -2; k <= 2; ++k) {
-                const int yy = y - (k == -2 || k == 2 ? 1 : 0);
+            const int x = fx + feet[i], y = fy + S.px(2) + ri.below(2);
+            const int half = S.small() ? 1 : 2;
+            for (int k = -half; k <= half; ++k) {
+                const int yy = y - (k == -half || k == half ? 1 : 0);
                 if (!s.solid(x + k, yy)) s.put(x + k, yy, Ink{kGlint, static_cast<uint8_t>(k == 0 ? 7 : 6), kCrisp});
-                if (k > -2 && k < 2) s.shadow(x + k, y + 1, 1);
+                if (k > -half && k < half) s.shadow(x + k, y + 1, 1);
             }
         }
     }
@@ -538,7 +548,7 @@ Sprite reeds(FeatureRng r, int stems, int height, bool in_water) {
 //
 // Water in a hollow of the earth: dark along the far bank, a light line where
 // it meets the near one, a glint or two, and a rim of wet earth around it.
-Sprite puddle(FeatureRng r, int w, int h) {
+Sprite puddle(const Scale& S, FeatureRng r, int w, int h) {
     const int mx = 3, my = 3;
     Sprite s(w + 2 * mx, h + 2 * my);
     // two lumps that overlap: a hollow is seldom round
@@ -570,7 +580,7 @@ Sprite puddle(FeatureRng r, int w, int h) {
     const int glints = 1 + rg.below(2);
     for (int i = 0; i < glints; ++i) {
         FeatureRng ri = rg.fork(static_cast<uint64_t>(i));
-        const int len = i == 0 ? 3 + ri.below(3) : 2;
+        const int len = i == 0 ? S.px(3, 2) + ri.below(S.px(3)) : S.px(2);
         for (int tries = 0; tries < 20; ++tries) {
             FeatureRng rt = ri.fork(static_cast<uint64_t>(tries));
             const int x = mx + rt.below(std::max(1, w - len)), y = my + 2 + rt.below(std::max(1, h - 4));
@@ -599,9 +609,13 @@ const LeafShape kLeafShapes[] = {
     {3, 3, {"ab.", "bbc", ".cs"}},           {5, 2, {".abb.", "s.ccc"}},       {2, 2, {"ab", "bc"}},
 };
 const int kLeafShapeCount = static_cast<int>(sizeof kLeafShapes / sizeof kLeafShapes[0]);
+// ... on tiles of 16 pixels
+const LeafShape kLeafShapes16[] = {
+    {2, 2, {".a", "bc"}}, {2, 2, {"ab", "c."}}, {2, 1, {"ab"}}, {2, 2, {"ab", ".s"}}, {3, 1, {"abc"}}, {1, 1, {"a"}},
+};
 
-Sprite leaves(FeatureRng r, int count, uint8_t first, uint8_t second) {
-    const int a = 6 + count, b = 3 + count / 2;
+Sprite leaves(const Scale& S, FeatureRng r, int count, uint8_t first, uint8_t second) {
+    const int a = S.px(6 + count), b = S.px(3 + count / 2);
     Sprite s(2 * a + 10, 2 * b + 10);
     const int fx = s.w() / 2, fy = s.h() / 2;
     struct At {
@@ -615,11 +629,11 @@ Sprite leaves(FeatureRng r, int count, uint8_t first, uint8_t second) {
         if (u * u + v * v > 1.0) continue;
         const At p{fx + rounded(u * a) - 2, fy + rounded(v * b) - 2};
         bool free = true;
-        for (const At& q : at) free = free && (std::abs(p.x - q.x) >= 6 || std::abs(p.y - q.y) >= 5);
+        for (const At& q : at) free = free && (std::abs(p.x - q.x) >= S.px(6) || std::abs(p.y - q.y) >= S.px(5));
         if (!free) continue;
         at.push_back(p);
         ++i;
-        const LeafShape& shape = kLeafShapes[ri.below(kLeafShapeCount)];
+        const LeafShape& shape = (S.small() ? kLeafShapes16 : kLeafShapes)[ri.below(kLeafShapeCount)];
         const uint8_t ramp = ri.chance(0.65) ? first : second;
         const bool flip = ri.chance(0.5);
         for (int j = 0; j < shape.h; ++j)
@@ -672,13 +686,13 @@ void cap(Sprite& s, FeatureRng r, int x, int y, int w, uint8_t ramp) {
     s.shadow(x + 1, y, 2);
 }
 
-Sprite mushrooms(FeatureRng r, int count, uint8_t ramp) {
+Sprite mushrooms(const Scale& S, FeatureRng r, int count, uint8_t ramp) {
     Sprite s(22, 14);
     const int fx = 11, fy = 9;
     int x = fx - (count - 1) * 3;
     for (int i = 0; i < count; ++i) {
         FeatureRng ri = r.fork(static_cast<uint64_t>(i));
-        const int w = i == count / 2 ? 5 + ri.below(2) : 3 + ri.below(2);
+        const int w = i == count / 2 ? S.px(5) + ri.below(S.px(2)) : S.px(3, 2) + ri.below(S.px(2));
         const int y = fy + ri.below(3) - 1;
         cap(s, ri.fork(1), x + w / 2, y, w, ramp);
         x += w + 1 + ri.below(2);
@@ -690,7 +704,7 @@ Sprite mushrooms(FeatureRng r, int count, uint8_t ramp) {
 
 }  // namespace
 
-void blades_before(Sprite& s, FeatureRng r, int x0, int x1, int count) {
+void blades_before(const Scale& S, Sprite& s, FeatureRng r, int x0, int x1, int count) {
     std::vector<int> foot(static_cast<std::size_t>(s.w()), -1);
     for (int x = 0; x < s.w(); ++x) foot[static_cast<std::size_t>(x)] = lowest(s, x);
     int last = -9;
@@ -702,7 +716,7 @@ void blades_before(Sprite& s, FeatureRng r, int x0, int x1, int count) {
         if (base < 0) base = std::max(foot[static_cast<std::size_t>(x - 1)], foot[static_cast<std::size_t>(x + 1)]);
         if (base < 0) continue;
         last = x;
-        const int len = 2 + ri.below(2);
+        const int len = (S.small() ? 1 : 2) + ri.below(2);
         const bool lit = ri.chance(0.6);
         const int lean = ri.below(3) - 1;
         s.put(x, base + 1, kBladeRoot);
@@ -735,98 +749,101 @@ const std::vector<KindRule>& kinds_top() {
     return rules;
 }
 
-void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed) {
+void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed, const Scale& S) {
     const FeatureRng base(seed, salt("details_top"));  // (the tint gives the colours only)
     static const uint8_t kStones[] = {kStoneCool, kStoneWarm, kStoneSlate, kStoneCool, kStoneSand, kStoneWarm};
     const uint8_t bare = dress_bit(kBare), grassy = dress_bit(kInGrass), wet = dress_bit(kInWater), snowy = dress_bit(kInSnow);
+    // (Sizes are those of 32-pixel tiles, scaled to the tiles in hand.)
+    const auto px = [&](int v) { return S.px(v); };
     // boulders: each shape for bare ground and with grass before its foot
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(100 + static_cast<uint64_t>(i));
         const bool big = i >= 5;
-        const int w = big ? 20 + r.below(7) : 12 + r.below(6);
-        const int d = big ? 11 + r.below(4) : 7 + r.below(3);
-        const int height = big ? 4 + r.below(3) : 3 + r.below(2);
-        const int taper = big ? 2 : 1;
+        const int w = big ? px(20) + r.below(px(7)) : px(12) + r.below(px(6));
+        const int d = big ? px(11) + r.below(px(4)) : px(7) + r.below(px(3));
+        const int height = big ? px(4) + r.below(px(3)) : px(3) + r.below(px(2));
+        const int taper = big ? px(2) : 1;
         const bool mossy = r.chance(0.5);
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(out, boulder(r.fork(1), w, d, height, taper, kStones[i % 6], in_grass != 0, mossy && in_grass), inks, tint, "boulder", kBoulder, in_grass ? grassy : bare,
-                w / 2 + 1, false);
+            add(out, boulder(S, r.fork(1), w, d, height, taper, kStones[i % 6], in_grass != 0, mossy && in_grass), inks, tint, "boulder", kBoulder,
+                in_grass ? grassy : bare, w / 2 + 1, false);
     }
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(200 + static_cast<uint64_t>(i));
-        const int w = 6 + r.below(5);
-        const int d = 4 + r.below(2);
-        const int height = 1 + r.below(2);
+        const int w = px(6) + r.below(px(5));
+        const int d = px(4) + r.below(px(2));
+        const int height = 1 + r.below(px(2));
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(out, boulder(r.fork(1), w, d, height, 1, kStones[(i + 2) % 6], in_grass != 0, false), inks, tint, "stone", kStone, in_grass ? grassy : bare, w / 2 + 1, false);
+            add(out, boulder(S, r.fork(1), w, d, height, 1, kStones[(i + 2) % 6], in_grass != 0, false), inks, tint, "stone", kStone, in_grass ? grassy : bare,
+                w / 2 + 1, false);
     }
     for (int i = 0; i < 9; ++i) {
         FeatureRng r = base.fork(300 + static_cast<uint64_t>(i));
-        const int a = 5 + r.below(4);
-        const int height = 10 + r.below(6);
-        add(out, tall_grass(r.fork(1), a, height, false, i % 3 == 2), inks, tint, "tall grass", kTallGrass, grassy, a / 2 + 1, false);  // (close enough to stand as a thicket)
+        const int a = px(5) + r.below(px(4));
+        const int height = px(10) + r.below(px(6));
+        add(out, tall_grass(S, r.fork(1), a, height, false, i % 3 == 2), inks, tint, "tall grass", kTallGrass, grassy, a / 2 + 1, false);  // (close enough to stand as a thicket)
     }
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(400 + static_cast<uint64_t>(i));
-        const int a = 4 + r.below(3);
-        const int height = 8 + r.below(5);
-        add(out, tall_grass(r.fork(1), a, height, true, i % 2 == 1), inks, tint, "dry grass", kDryGrass, bare | snowy, a, false);  // (it stands through the snow)
+        const int a = px(4) + r.below(px(3));
+        const int height = px(8) + r.below(px(5));
+        add(out, tall_grass(S, r.fork(1), a, height, true, i % 2 == 1), inks, tint, "dry grass", kDryGrass, bare | snowy, a, false);  // (it stands through the snow)
     }
     for (int i = 0; i < 10; ++i) {
         FeatureRng r = base.fork(500 + static_cast<uint64_t>(i));
-        const int a = 7 + r.below(6);
-        const int b = 3 + r.below(3);
+        const int a = px(7) + r.below(px(6));
+        const int b = px(3) + r.below(px(3));
         const int second = r.below(kSpeciesCount);
-        add(out, flowers(r.fork(1), a, b, i % kSpeciesCount, second), inks, tint, "flowers", kFlowers, grassy, a, false);
+        add(out, flowers(S, r.fork(1), a, b, i % kSpeciesCount, second), inks, tint, "flowers", kFlowers, grassy, a, false);
     }
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(600 + static_cast<uint64_t>(i));
         const int count = 1 + r.below(4);
-        add(out, lily_pads(r.fork(1), count), inks, tint, "lily pads", kLilyPads, wet, 6 + 3 * count, true);
+        add(out, lily_pads(S, r.fork(1), count), inks, tint, "lily pads", kLilyPads, wet, px(6 + 3 * count), true);
     }
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(700 + static_cast<uint64_t>(i));
-        const int stems = 3 + r.below(5);
-        const int height = 13 + r.below(10);
-        add(out, reeds(r.fork(1), stems, height, true), inks, tint, "reeds", kReeds, wet, 1 + stems, false);
+        const int stems = px(3) + r.below(px(5));
+        const int height = px(13) + r.below(px(10));
+        add(out, reeds(S, r.fork(1), stems, height, true), inks, tint, "reeds", kReeds, wet, 1 + stems, false);
     }
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(800 + static_cast<uint64_t>(i));
-        const int w = 13 + r.below(13);
-        const int h = 6 + r.below(5);
-        add(out, puddle(r.fork(1), w, h), inks, tint, "puddle", kPuddle, bare, w / 2 + 2, true);
+        const int w = px(13) + r.below(px(13));
+        const int h = px(6) + r.below(px(5));
+        add(out, puddle(S, r.fork(1), w, h), inks, tint, "puddle", kPuddle, bare, w / 2 + 2, true);
     }
     static const uint8_t kLeafRamps[] = {kLeafGold, kLeafRust, kLeafBrown};
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(900 + static_cast<uint64_t>(i));
         const int count = 3 + r.below(5);
-        add(out, leaves(r.fork(1), count, kLeafRamps[i % 3], kLeafRamps[(i + 1 + i / 3) % 3]), inks, tint, "leaves", kLeaves, kAnyDress, 6 + count, true);
+        add(out, leaves(S, r.fork(1), count, kLeafRamps[i % 3], kLeafRamps[(i + 1 + i / 3) % 3]), inks, tint, "leaves", kLeaves, kAnyDress, px(6 + count), true);
     }
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(1000 + static_cast<uint64_t>(i));
         const int count = 1 + r.below(3);
-        add(out, mushrooms(r.fork(1), count, i % 2 ? kCattail : kCapRed), inks, tint, "mushrooms", kMushrooms, grassy | bare, 3 + count, false);
+        add(out, mushrooms(S, r.fork(1), count, i % 2 ? kCattail : kCapRed), inks, tint, "mushrooms", kMushrooms, grassy | bare, px(3 + count), false);
     }
-    make_trees_top(out, inks, tint, base);
+    make_trees_top(out, inks, tint, base, S);
     // In the snow: the same rocks with snow on them. (They come last: the
     // things above keep their places in the set.)
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(100 + static_cast<uint64_t>(i));
         const bool big = i >= 5;
-        const int w = big ? 20 + r.below(7) : 12 + r.below(6);
-        const int d = big ? 11 + r.below(4) : 7 + r.below(3);
-        const int height = big ? 4 + r.below(3) : 3 + r.below(2);
+        const int w = big ? px(20) + r.below(px(7)) : px(12) + r.below(px(6));
+        const int d = big ? px(11) + r.below(px(4)) : px(7) + r.below(px(3));
+        const int height = big ? px(4) + r.below(px(3)) : px(3) + r.below(px(2));
         r.chance(0.5);  // (its moss, as above: the snow lies on it)
-        add(out, boulder(r.fork(1), w, d, height, big ? 2 : 1, kStones[i % 6], false, false, true), inks, tint, "boulder", kBoulder, snowy, w / 2 + 1, false);
+        add(out, boulder(S, r.fork(1), w, d, height, big ? px(2) : 1, kStones[i % 6], false, false, true), inks, tint, "boulder", kBoulder, snowy, w / 2 + 1, false);
     }
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(200 + static_cast<uint64_t>(i));
-        const int w = 6 + r.below(5);
-        const int d = 4 + r.below(2);
-        const int height = 1 + r.below(2);
-        add(out, boulder(r.fork(1), w, d, height, 1, kStones[(i + 2) % 6], false, false, true), inks, tint, "stone", kStone, snowy, w / 2 + 1, false);
+        const int w = px(6) + r.below(px(5));
+        const int d = px(4) + r.below(px(2));
+        const int height = 1 + r.below(px(2));
+        add(out, boulder(S, r.fork(1), w, d, height, 1, kStones[(i + 2) % 6], false, false, true), inks, tint, "stone", kStone, snowy, w / 2 + 1, false);
     }
-    make_trees_snow(out, inks, tint, base);
+    make_trees_snow(out, inks, tint, base, S);
 }
 
 }  // namespace spritegen::tiles::detail

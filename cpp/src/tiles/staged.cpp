@@ -269,6 +269,23 @@ std::vector<int32_t> costs_from(int sx, int sy, const Rect& d, const std::vector
 
 }  // namespace
 
+// ============================================================= stagings ==
+
+const std::vector<int>& tile_sizes() {
+    static const std::vector<int> sizes = {16, 24, 32};
+    return sizes;
+}
+
+bool is_tile_size(int T) { return T == 16 || T == 24 || T == 32; }
+
+Staging staging_for(int T) {
+    Staging g;
+    g.T = T;
+    g.band = T / 4;
+    g.smooth = T <= 16 ? 0 : (T <= 24 ? 2 : 3);
+    return g;
+}
+
 // ============================================================== source ==
 
 struct StagedSource::Impl {
@@ -542,6 +559,7 @@ CodeMap tile_codes(const CodeMap& m, int i, int j) {
 
 StagedLayout::StagedLayout(StagedSource& source, uint64_t material, const CodeMap& map) : source_(source), material_(material), map_(map) {
     const Staging& g = source.staging();
+    tile_ = g.T;
     wrap_ = map.wrap;
     w_ = map.W * g.T + (wrap_ ? 0 : 2 * g.band);
     h_ = map.H * g.T + (wrap_ ? 0 : 2 * g.band);

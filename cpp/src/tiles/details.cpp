@@ -168,14 +168,15 @@ struct DetailSet::Impl {
     View view;
     Tint tint;
     uint64_t seed;
+    Scale S;
     std::vector<detail::Made> made;
     std::vector<Detail> details;
 };
 
-DetailSet::DetailSet(View view, const Tint& tint, uint64_t seed) : impl_(new Impl{view, tint, seed, {}, {}}) {
+DetailSet::DetailSet(View view, const Tint& tint, uint64_t seed, int tile) : impl_(new Impl{view, tint, seed, Scale{tile}, {}, {}}) {
     const Inks inks = detail::inks(view, tint);
-    if (view == View::top) detail::make_top(impl_->made, inks, tint, seed);
-    else detail::make_side(impl_->made, inks, tint, seed);
+    if (view == View::top) detail::make_top(impl_->made, inks, tint, seed, impl_->S);
+    else detail::make_side(impl_->made, inks, tint, seed, impl_->S);
     const std::vector<detail::KindRule>& rules = view == View::top ? detail::kinds_top() : detail::kinds_side();
     for (detail::Made& m : impl_->made) {
         m.detail.hold = static_cast<Hold>(rules[static_cast<std::size_t>(m.kind)].hangs);
@@ -186,6 +187,8 @@ DetailSet::DetailSet(View view, const Tint& tint, uint64_t seed) : impl_(new Imp
 DetailSet::~DetailSet() = default;
 
 View DetailSet::view() const { return impl_->view; }
+
+int DetailSet::tile() const { return impl_->S.T; }
 
 const std::vector<Detail>& DetailSet::details() const { return impl_->details; }
 
@@ -210,6 +213,7 @@ namespace {
 using detail::KindRule;
 using detail::Made;
 
+// (for 32-pixel tiles; in proportion for others)
 const int kCell = 8;        // one candidate to a cell of this many pixels each way
 const int kDriftCell = 96;  // the fields of drifts change over about this many pixels
 const int kDepthCap = 48;
@@ -225,9 +229,8 @@ uint64_t cell_hash(uint64_t seed, uint64_t what, int cx, int cy) {
 }
 
 // A field of drifts: a smooth random value from 0 to 1024 at every pixel of
-// the world.
-int drift(uint64_t seed, int field, int wx, int wy) {
-    const int P = kDriftCell;
+// the world, which changes over about P pixels.
+int drift(uint64_t seed, int field, int wx, int wy, int P) {
     const int cx = floor_div(wx, P), cy = floor_div(wy, P), fx = wx - cx * P, fy = wy - cy * P;
     const auto corner = [&](int i, int j) {
         return static_cast<int64_t>(cell_hash(seed, salt("detail_drift") + static_cast<uint64_t>(field), cx + i, cy + j) % 1025);
@@ -238,9 +241,9 @@ int drift(uint64_t seed, int field, int wx, int wy) {
 
 // How much of a kind there is at a place, of 1024: all of it where its field
 // of drifts lies above `low`, none where the field lies below.
-int share(const KindRule& rule, int low, uint64_t seed, int wx, int wy) {
+int share(const KindRule& rule, int low, uint64_t seed, int wx, int wy, int P) {
     if (rule.drift < 0) return 1024;
-    const int v = drift(seed, rule.drift, wx, wy);
+    const int v = drift(seed, rule.drift, wx, wy, P);
     return v <= low ? 0 : std::min(1024, (v - low) * 32);
 }
 
@@ -283,11 +286,11 @@ bool in_the_way(const Candidate& a, const Candidate& b) {
 // Of candidates that want the same room the one of the highest rank stays.
 // Each is judged against the candidates around it alone, whether or not they
 // stay themselves: what stands at a place depends on nothing far away.
-std::vector<Candidate> thin(const std::vector<Candidate>& all) {
+std::vector<Candidate> thin(const std::vector<Candidate>& all, int cell) {
     if (all.empty()) return {};
     int reach = 0, tall = 0, x1 = 0, y1 = 0;
     for (const Candidate& c : all) reach = std::max(reach, c.radius), tall = std::max(tall, c.tall), x1 = std::max(x1, c.x), y1 = std::max(y1, c.y);
-    const int box = std::max({kCell, 2 * reach, tall});  // two candidates in boxes that do not touch are out of each other's way
+    const int box = std::max({cell, 2 * reach, tall});  // two candidates in boxes that do not touch are out of each other's way
     const int nx = x1 / box + 1, ny = y1 / box + 1;
     std::vector<std::vector<int>> boxes(static_cast<std::size_t>(nx) * ny);
     for (std::size_t i = 0; i < all.size(); ++i) boxes[static_cast<std::size_t>(all[i].y / box) * nx + all[i].x / box].push_back(static_cast<int>(i));
@@ -345,6 +348,9 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
         return g < stack.size() && stack[g].air;
     };
     const int scale = static_cast<int>(o.density * 1024.0 + 0.5);
+    // lengths for the size of the tiles
+    const Scale& S = impl_->S;
+    const int cell = S.px(kCell), drift_cell = S.px(kDriftCell), depth_cap = S.px(kDepthCap);
     // how much of each kind the biome has, and how far its drifts reach
     std::vector<int> per_mille(rules.size()), low(rules.size());
     for (std::size_t k = 0; k < rules.size(); ++k) {
@@ -371,7 +377,7 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
             const uint8_t g = grounds.v[static_cast<std::size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)];
             return g < stack.size() ? cls[g] : -1;
         };
-        Grid depth(w, h, static_cast<uint8_t>(kDepthCap));
+        Grid depth(w, h, static_cast<uint8_t>(depth_cap));
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x) {
                 const int me = cls_at(x, y);
@@ -391,12 +397,12 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
         for (int y = h - 1; y >= 0; --y)
             for (int x = w - 1; x >= 0; --x) relax(x, y, 1, 0), relax(x, y, 1, 1), relax(x, y, 0, 1), relax(x, y, -1, 1);
 
-        const int cx0 = floor_div(o.origin_x, kCell), cy0 = floor_div(o.origin_y, kCell);
-        const int cx1 = floor_div(o.origin_x + w - 1, kCell), cy1 = floor_div(o.origin_y + h - 1, kCell);
+        const int cx0 = floor_div(o.origin_x, cell), cy0 = floor_div(o.origin_y, cell);
+        const int cx1 = floor_div(o.origin_x + w - 1, cell), cy1 = floor_div(o.origin_y + h - 1, cell);
         for (int cy = cy0; cy <= cy1; ++cy)
             for (int cx = cx0; cx <= cx1; ++cx) {
                 const uint64_t hash = cell_hash(seed, salt("detail_top"), cx, cy);
-                const int wx = cx * kCell + static_cast<int>(hash & 7), wy = cy * kCell + static_cast<int>((hash >> 3) & 7);
+                const int wx = cx * cell + static_cast<int>(hash % static_cast<uint64_t>(cell)), wy = cy * cell + static_cast<int>((hash >> 3) % static_cast<uint64_t>(cell));
                 const int x = wx - o.origin_x, y = wy - o.origin_y;
                 if (x < 0 || y < 0 || x >= w || y >= h) continue;
                 const std::string_view on = material(x, y);
@@ -406,16 +412,16 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
                 int64_t sum = 0;
                 for (std::size_t k = 0; k < rules.size(); ++k) {
                     const KindRule& rule = rules[k];
-                    if (!listed(rule.on, on) || deep < rule.inside_min || (rule.inside_max > 0 && deep > rule.inside_max)) continue;
+                    if (!listed(rule.on, on) || deep < S.px(rule.inside_min) || (rule.inside_max > 0 && deep > S.px(rule.inside_max))) continue;
                     const std::vector<int>& choice = of[k * detail::kDressCount + dress];
                     if (choice.empty()) continue;
                     const bool thick = listed(rule.thick, on);
                     const int most = thick ? std::min(1000, per_mille[k] * kThickTimes) : per_mille[k];
-                    sum += static_cast<int64_t>(most) * scale * share(rule, thick ? low[k] - kThickWider : low[k], seed, wx, wy);
+                    sum += static_cast<int64_t>(most) * scale * share(rule, thick ? low[k] - kThickWider : low[k], seed, wx, wy, drift_cell);
                     if (lot >= sum) continue;
                     const int which = choice[static_cast<std::size_t>((hash >> 24) % choice.size())];
                     // room for what it stands on (but a kind that keeps to the border of its ground stands where it is put)
-                    if (rule.inside_min >= 4 && deep < std::min(made[static_cast<std::size_t>(which)].radius + 2, kDepthCap)) break;
+                    if (rule.inside_min >= 4 && deep < std::min(made[static_cast<std::size_t>(which)].radius + S.px(2), depth_cap)) break;
                     const Made& m = made[static_cast<std::size_t>(which)];
                     all.push_back({x, y, which, m.radius, (static_cast<uint64_t>(rule.order) << 40) | (hash >> 24), m.detail.flat, m.kind, m.detail.flat ? 0 : m.detail.foot_y});
                     break;
@@ -436,7 +442,7 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
                 // (what stands on soil stands in its turf)
                 const std::vector<int>& choice = of[k * detail::kDressCount + (hangs == 0 && on == "soil" ? detail::kInGrass : detail::kBare)];
                 if (choice.empty()) continue;
-                sum += static_cast<int64_t>(per_mille[k]) * scale * share(rule, low[k], seed, wx, wy);
+                sum += static_cast<int64_t>(per_mille[k]) * scale * share(rule, low[k], seed, wx, wy, drift_cell);
                 if (lot >= sum) continue;
                 const int which = choice[static_cast<std::size_t>((pick >> 24) % choice.size())];
                 const Made& m = made[static_cast<std::size_t>(which)];
@@ -452,7 +458,7 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
                     // air before it is free as far as the thing reaches.
                     const int out = hangs ? 1 : -1;  // the way from the surface into the air
                     const int reach = hangs ? m.detail.image.height - m.detail.foot_y : m.detail.foot_y;
-                    const int slack = hangs ? 3 : 2;  // (what hangs is rooted deeper)
+                    const int slack = S.px(hangs ? 3 : 2);  // (what hangs is rooted deeper)
                     for (int dx = -m.radius; dx <= m.radius && fits; ++dx) {
                         bool level = false;
                         for (int dy = -slack; dy <= slack && !level; ++dy) level = solid(x + dx, y + dy) && is_air(x + dx, y + dy + out);
@@ -460,41 +466,41 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
                         for (int d = slack + 2; d <= reach && fits; d += 2) fits = is_air(x + dx, y + out * d);
                     }
                     if (rule.sky)
-                        for (int d = reach + 2; d <= kSkyRows && y - d >= 0 && fits; d += 2) fits = is_air(x, y - d);
+                        for (int d = reach + 2; d <= S.px(kSkyRows) && y - d >= 0 && fits; d += 2) fits = is_air(x, y - d);
                 }
                 if (fits) all.push_back({px, y, which, m.radius, (static_cast<uint64_t>(rule.order) << 40) | (pick >> 24), false, m.kind, 0});
                 return;
             }
         };
-        const int cx0 = floor_div(o.origin_x, kCell), cy0 = floor_div(o.origin_y, kCell);
-        const int cx1 = floor_div(o.origin_x + w - 1, kCell), cy1 = floor_div(o.origin_y + h - 1, kCell);
+        const int cx0 = floor_div(o.origin_x, cell), cy0 = floor_div(o.origin_y, cell);
+        const int cx1 = floor_div(o.origin_x + w - 1, cell), cy1 = floor_div(o.origin_y + h - 1, cell);
         for (int cy = cy0; cy <= cy1; ++cy)
             for (int cx = cx0; cx <= cx1; ++cx) {
                 const uint64_t hash = cell_hash(seed, salt("detail_side"), cx, cy);
-                const int wx = cx * kCell + static_cast<int>(hash & 7);
+                const int wx = cx * cell + static_cast<int>(hash % static_cast<uint64_t>(cell));
                 const int x = wx - o.origin_x;
                 bool edge = false;
-                for (int row = 0; row < kCell; ++row) {
-                    const int wy = cy * kCell + row, y = wy - o.origin_y;
+                for (int row = 0; row < cell; ++row) {
+                    const int wy = cy * cell + row, y = wy - o.origin_y;
                     if (y < 0 || y >= h) continue;
                     if (x >= 0 && x < w && solid(x, y)) {
                         if (is_air(x, y - 1)) lottery(x, y, wx, wy, 0, mix64(hash ^ 0x7374616EULL), 0);
                         if (is_air(x, y + 1)) lottery(x, y, wx, wy, 1, mix64(hash ^ 0x68616E67ULL), 0);
                     }
                     // an edge: the floor ends and the air goes on down beside it
-                    for (int col = 0; col < kCell && !edge; ++col) {
-                        const int ex = cx * kCell + col - o.origin_x;
+                    for (int col = 0; col < cell && !edge; ++col) {
+                        const int ex = cx * cell + col - o.origin_x;
                         if (!solid(ex, y) || !is_air(ex, y - 1)) continue;
                         for (int side = -1; side <= 1 && !edge; side += 2) {
-                            if (!is_air(ex + side, y) || !is_air(ex + side, y + 6) || !is_air(ex + side, y - 1)) continue;
+                            if (!is_air(ex + side, y) || !is_air(ex + side, y + S.px(6)) || !is_air(ex + side, y - 1)) continue;
                             edge = true;
-                            lottery(ex, y, cx * kCell + col, wy, 2, mix64(hash ^ 0x65646765ULL), side);
+                            lottery(ex, y, cx * cell + col, wy, 2, mix64(hash ^ 0x65646765ULL), side);
                         }
                     }
                 }
             }
     }
-    return in_order(thin(all));
+    return in_order(thin(all, cell));
 }
 
 }  // namespace spritegen::tiles

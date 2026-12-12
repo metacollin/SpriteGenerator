@@ -552,7 +552,7 @@ const std::vector<KindRule>& kinds_side() {
     return rules;
 }
 
-void make_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed) {
+void make_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed, const Scale& S) {
     const FeatureRng base(seed, salt("details_side"));  // (the tint gives the colours only)
     const uint8_t bare = dress_bit(kBare), grassy = dress_bit(kInGrass);
     for (int i = 0; i < 9; ++i) {
@@ -627,7 +627,7 @@ void make_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint6
         const int more = r.below(3);
         add(out, stalagmite(r.fork(1), w, len, kDrip[i % 3], more), inks, tint, "stalagmite", kStalagmite, bare, w / 2 + 1 + (more ? w / 3 : 0), false);
     }
-    make_trees_side(out, inks, tint, base);
+    make_trees_side(out, inks, tint, base, S);
 }
 
 }  // namespace spritegen::tiles::detail

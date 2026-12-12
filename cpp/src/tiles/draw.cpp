@@ -3,7 +3,7 @@
 
 namespace spritegen::tiles {
 
-void teeth_up(Grid& level, const Grid& noise, bool wrap) {
+void teeth_up(Grid& level, const Grid& noise, bool wrap, int reach) {
     const Grid before = level;
     const auto at = [&](const Grid& g, int x, int y) { return wrap ? g.get(x, y) : g.open(x, y, 0); };
     for (int y = 0; y < level.h; ++y)
@@ -15,7 +15,7 @@ void teeth_up(Grid& level, const Grid& noise, bool wrap) {
             const uint8_t r = at(noise, x, y);
             if (r <= at(noise, x - 1, y) || r <= at(noise, x + 1, y)) continue;
             level.at(x, y - 1) = lower;
-            if ((at(noise, x, y - 1) & 1) && at(before, x, y - 2) == upper) level.at(x, y - 2) = lower;
+            if (reach >= 2 && (at(noise, x, y - 1) & 1) && at(before, x, y - 2) == upper) level.at(x, y - 2) = lower;
         }
 }
 

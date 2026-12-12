@@ -97,11 +97,11 @@ Inks sand_inks(const Tint& t);
 Canvas draw_sand(Layout& layout, const Where& where = {});
 // Water moves in a loop of kWaterFrames frames: its ripples ride on a wave
 // that travels down and to the right. water_phase gives the step of the loop
-// (0 to kWaterFrames - 1) that the water at a pixel of the world is in; it
-// repeats every 32 pixels sideways and every 16 down, so that a tile of water
-// is in step with every other.
+// (0 to kWaterFrames - 1) that the water at a pixel of the world is in, for
+// tiles of T pixels; it repeats every T pixels sideways and every T / 2 down,
+// so that a tile of water is in step with every other.
 constexpr int kWaterFrames = 8;
-int water_phase(int wx, int wy, int frame);
+int water_phase(int wx, int wy, int frame, int T = 32);
 Inks water_inks(const Tint& t);  // ramps: 0 the water, 1 the light on its ripples, 2 foam, 3 the shallows
 Canvas draw_water(Layout& layout, const Where& where = {});
 Inks cobble_inks(const Tint& t);
@@ -116,9 +116,9 @@ Canvas draw_cracked(Layout& layout, const Where& where = {});
 // Lava glows in a loop of kLavaFrames frames: bright fronts travel through
 // it in rings and spirals. lava_phase gives the step of the loop (0 to
 // kLavaFrames - 1; the front passes at the last) that the lava at a pixel of
-// the world is in; it repeats every 32 pixels each way.
+// the world is in, for tiles of T pixels; it repeats every T pixels each way.
 constexpr int kLavaFrames = 8;
-int lava_phase(int wx, int wy, int frame);
+int lava_phase(int wx, int wy, int frame, int T = 32);
 Inks lava_inks(const Tint& t);  // ramps: 0 the crust, 1 the glow, 2 crust in the light of the glow
 Canvas draw_lava(Layout& layout, const Where& where = {});
 // A roof of straw in courses; rule 30 frays the lower edge of each.

@@ -5,10 +5,11 @@
 
 namespace spritegen::tiles {
 
-TorusLayout::TorusLayout(int w, int h, uint64_t seed) : seed_(seed) {
+TorusLayout::TorusLayout(int w, int h, uint64_t seed, int tile) : seed_(seed) {
     w_ = w;
     h_ = h;
     wrap_ = true;
+    tile_ = tile;
 }
 
 FeatureRng TorusLayout::rng(uint64_t key) const { return FeatureRng(seed_, salt("tile_layout")).fork(key); }

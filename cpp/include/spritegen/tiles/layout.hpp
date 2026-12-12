@@ -11,6 +11,7 @@
 // agree there too, because the drawing rules cannot tell the difference.
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -18,6 +19,31 @@
 #include "spritegen/tiles/automata.hpp"
 
 namespace spritegen::tiles {
+
+// How big things are drawn. Tiles are 16, 24 or 32 pixels wide; a tile is
+// about a metre either way, so what is drawn shrinks with the tile. The
+// drawing rules are tuned for 32-pixel tiles: a length of theirs is scaled to
+// the size of the tile (and is the same number at 32), or a value is chosen
+// for each size where a scaled one would not do (a motif, a lattice).
+struct Scale {
+    int T = 32;  // pixels per tile
+    // a length of whole pixels, scaled and rounded, never below `least`
+    int px(int at32, int least = 1) const {
+        const int v = (at32 * T + 16) / 32;
+        return v < least ? least : v;
+    }
+    // a distance
+    double d(double at32) const { return at32 * T / 32.0; }
+    // The spacing of small things (tufts, flowers, grit), which shrink less
+    // than the tile does: fewer of them to a tile, more to a pixel.
+    double sparse(double at32) const { return T == 32 ? at32 : at32 * std::sqrt(T / 32.0); }
+    // a value chosen for each size
+    template <class V>
+    V pick(V at16, V at24, V at32) const {
+        return T <= 16 ? at16 : (T <= 24 ? at24 : at32);
+    }
+    bool small() const { return T <= 16; }
+};
 
 // Anchor of a stamped element: the top-left corner of its footprint.
 struct Spot {
@@ -54,6 +80,9 @@ public:
     // depend on which piece of the world a layout shows.
     int ox() const { return ox_; }
     int oy() const { return oy_; }
+    // The size of the tiles that the layout is drawn for, in pixels.
+    int tile() const { return tile_; }
+    Scale scale() const { return Scale{tile_}; }
 
     // A two-state 2D rule run from noise of the given density.
     virtual Grid blobs(uint64_t key, const LifeRule& rule, double density, int steps) = 0;
@@ -78,12 +107,14 @@ protected:
     int w_ = 0, h_ = 0;
     int ox_ = 0, oy_ = 0;
     bool wrap_ = true;
+    int tile_ = 32;
 };
 
 // A layout on a torus: one piece of material that repeats in both directions.
 class TorusLayout final : public Layout {
 public:
-    TorusLayout(int w, int h, uint64_t seed);
+    // `tile`: the size of the tiles it is drawn for (see Scale).
+    TorusLayout(int w, int h, uint64_t seed, int tile = 32);
     Grid blobs(uint64_t key, const LifeRule& rule, double density, int steps) override;
     using Layout::pattern;
     Grid pattern(uint64_t key, const TuringParams& p, double density, int steps) override;

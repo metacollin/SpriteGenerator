@@ -103,17 +103,18 @@ enum TopKind { kBoulder, kStone, kTallGrass, kDryGrass, kFlowers, kLilyPads, kRe
 enum SideKind { kTuft, kSideFlowers, kToadstools, kSideStone, kVine, kRoots, kHangingMoss, kCreeper, kStalactite, kStalagmite, kSideTree, kSidePine, kSideBareTree, kSideBush };
 
 // The things of each view. `kind` numbers index kinds_top() / kinds_side().
-void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed);
-void make_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed);
+// They are drawn for tiles of S.T pixels: sizes are tuned for 32 and scaled.
+void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed, const Scale& S);
+void make_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed, const Scale& S);
 // ... and the tall ones among them: trees and bushes (details_trees.cpp).
-void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base);
-void make_trees_snow(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base);  // those that stand in the snow
-void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base);
+void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S);
+void make_trees_snow(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S);  // those that stand in the snow
+void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S);
 
 // Blades of grass before the foot of a thing that stands in it: each rises
-// from the ground just below the thing and covers a pixel or two of it.
-// `count` tries, in the columns x0 to x1.
-void blades_before(Sprite& s, FeatureRng r, int x0, int x1, int count);
+// from the ground just below the thing and covers a pixel or two of it (one
+// or two, on small tiles). `count` tries, in the columns x0 to x1.
+void blades_before(const Scale& S, Sprite& s, FeatureRng r, int x0, int x1, int count);
 
 // How a kind is scattered.
 struct KindRule {

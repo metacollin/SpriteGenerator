@@ -43,6 +43,13 @@ const Motif kFlecks[] = {
 const Motif kGrit[] = {
     {1, 1, {"d"}}, {2, 1, {"dd"}}, {2, 2, {"d.", ".d"}}, {1, 1, {"a"}}, {2, 2, {".a", "d."}},
 };
+// Twigs and ferns of tiles of 16 pixels.
+const Motif kTwigs16[] = {
+    {3, 2, {"tt.", ".et"}}, {2, 2, {"t.", "et"}}, {3, 1, {"ttt"}}, {3, 2, {"ttt", ".ee"}}, {3, 2, {".tt", "te."}},
+};
+const Motif kFerns16[] = {
+    {3, 2, {"f.g", ".r."}}, {3, 2, {"fg.", ".r."}}, {3, 2, {".fg", ".r."}}, {3, 2, {"f.g", ".r."}}, {3, 2, {"fg.", ".r."}},
+};
 
 Ink mark(char ch, Ink under) {
     switch (ch) {
@@ -118,20 +125,23 @@ Canvas draw_forest(Layout& L, const Where& where) {
         stamp(c, kFlecks[(s.id >> 8) % (sizeof kFlecks / sizeof kFlecks[0])], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
     }
     // Medium scale: last autumn's leaves, in drifts; twigs; ferns in the moss.
+    // (Smaller tiles: smaller twigs and ferns, as many to a tile.)
+    const Scale S = L.scale();
     const Grid drift = L.blobs(7, vote, 0.41, 8);
-    for (const Spot& s : L.spots(8, 4.4, 3, 2)) {
+    for (const Spot& s : L.spots(8, S.sparse(4.4), 3, 2)) {
         if (!covered(s.x + 1, s.y + 1) || at(green, s.x + 1, s.y + 1)) continue;  // (none on the moss)
         const bool thick = at(drift, s.x + 1, s.y + 1) != 0;
         if ((s.id & 15) >= (thick ? 11u : 1u)) continue;
         stamp(c, kLeaves[(s.id >> 8) % (sizeof kLeaves / sizeof kLeaves[0])], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
     }
-    for (const Spot& s : L.spots(9, 10.0, 5, 3)) {
-        if (s.rank == 0 || !covered(s.x + 2, s.y + 1) || (s.id & 3) == 0) continue;
-        stamp(c, kTwigs[(s.id >> 8) % (sizeof kTwigs / sizeof kTwigs[0])], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
+    const int mid = S.small() ? 1 : 2;  // the middle column of a twig or a fern
+    for (const Spot& s : L.spots(9, S.d(10.0), S.small() ? 3 : 5, S.small() ? 2 : 3)) {
+        if (s.rank == 0 || !covered(s.x + mid, s.y + 1) || (s.id & 3) == 0) continue;
+        stamp(c, (S.small() ? kTwigs16 : kTwigs)[(s.id >> 8) % (sizeof kTwigs / sizeof kTwigs[0])], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
     }
-    for (const Spot& s : L.spots(10, 7.0, 5, 4)) {
-        const Motif& m = kFerns[(s.id >> 8) % (sizeof kFerns / sizeof kFerns[0])];
-        const int fx = s.x + 2, fy = s.y + m.h - 1;  // where it roots
+    for (const Spot& s : L.spots(10, S.d(7.0), S.small() ? 3 : 5, S.small() ? 2 : 4)) {
+        const Motif& m = (S.small() ? kFerns16 : kFerns)[(s.id >> 8) % (sizeof kFerns / sizeof kFerns[0])];
+        const int fx = s.x + mid, fy = s.y + m.h - 1;  // where it roots
         if (s.rank == 0 || !covered(fx, fy)) continue;
         if ((s.id & 15) >= (at(green, fx, fy) ? 9u : 1u)) continue;
         stamp(c, m, s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
@@ -209,14 +219,17 @@ Canvas draw_hedge(Layout& L, const Where& where) {
         }
         return static_cast<long>(y) * w + x;
     };
-    for (const Spot& s : L.spots(3, 4.4, kFootW, kFootH)) {
-        const int mx = s.x + kFootW / 2, my = s.y + kFootH / 2;
+    // (Smaller tiles: smaller clumps, but not as much smaller as the tiles.)
+    const Scale S = L.scale();
+    const int foot_w = S.pick(11, kFootW, kFootW), foot_h = S.pick(9, kFootH, kFootH);
+    for (const Spot& s : L.spots(3, S.sparse(4.4), foot_w, foot_h)) {
+        const int mx = s.x + foot_w / 2, my = s.y + foot_h / 2;
         if (!covered(mx, my)) continue;
         Clump k;
         k.x = mx + 0.5 + (static_cast<int>(s.id & 3) - 1.5) * 0.3;
         k.y = my + 0.5;
         const int size = static_cast<int>((s.id >> 2) % 8);
-        k.r = size < 2 ? 5.0 : (size < 6 ? 4.4 : 3.8);
+        k.r = S.sparse(size < 2 ? 5.0 : (size < 6 ? 4.4 : 3.8));
         k.lobes = 5 + static_cast<int>((s.id >> 5) % 3);
         k.turn = static_cast<double>((s.id >> 8) & 255) / 256.0;
         k.z = static_cast<uint32_t>(s.id >> 40);
@@ -225,8 +238,8 @@ Canvas draw_hedge(Layout& L, const Where& where) {
         k.level = std::clamp(1 + mass + (mood == 0 ? 1 : (mood <= 2 ? -1 : 0)), 0, 5);
         const int n = static_cast<int>(clumps.size());
         clumps.push_back(k);
-        for (int y = s.y; y < s.y + kFootH; ++y)
-            for (int x = s.x; x < s.x + kFootW; ++x) {
+        for (int y = s.y; y < s.y + foot_h; ++y)
+            for (int x = s.x; x < s.x + foot_w; ++x) {
                 if (!covers(k, x, y)) continue;
                 const long i = index(x, y);
                 if (i < 0) continue;

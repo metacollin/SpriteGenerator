@@ -55,10 +55,11 @@ Canvas draw_cracked(Layout& L, const Where& where) {
     const bool wrap = L.wrap();
     const Read at{wrap};
     const Cover covered{where.cover, wrap};
+    const Scale S = L.scale();
     SeedParams sp;
-    sp.min_dist = 8.0;
-    sp.max_dist = 13.0;
-    sp.clear = 4.0;
+    sp.min_dist = S.d(8.0);
+    sp.max_dist = S.d(13.0);
+    sp.clear = S.d(4.0);
     RaceParams rp;
     rp.jitter = 2200;
     rp.joints = false;
@@ -74,7 +75,8 @@ Canvas draw_cracked(Layout& L, const Where& where) {
         const uint16_t me = plate(x, y);
         return plate(x + 1, y) != me || plate(x, y + 1) != me;
     };
-    const auto first = [&](int x, int y) { return fine(x, y) && at(gaping, x, y) != 0; };
+    // (plates of small tiles are too small for a crack two pixels wide)
+    const auto first = [&](int x, int y) { return !S.small() && fine(x, y) && at(gaping, x, y) != 0; };
     const auto wide_crack = [&](int x, int y) { return first(x, y) || first(x - 1, y) || first(x, y - 1); };
     const auto crack = [&](int x, int y) { return fine(x, y) || wide_crack(x, y); };
     // Large scale: patches where the clay still holds some damp, a tone darker.
@@ -111,8 +113,8 @@ Canvas draw_cracked(Layout& L, const Where& where) {
     };
     // Medium scale: hairline cracks, here and there. Every pixel of one is
     // tested by itself.
-    for (const Spot& s : L.spots(3, 7.0, 4, 4)) {
-        if ((s.id & 3) != 0) continue;
+    for (const Spot& s : L.spots(3, S.d(7.0), 4, 4)) {
+        if ((s.id & 3) != 0 || S.small()) continue;  // (and no room for them on the plates of small tiles)
         const Motif& m = kHairs[(s.id >> 8) % (sizeof kHairs / sizeof kHairs[0])];
         const bool flip = ((s.id >> 16) & 1) != 0;
         for (int j = 0; j < m.h; ++j)
@@ -136,11 +138,18 @@ Canvas draw_cracked(Layout& L, const Where& where) {
             }
     }
     // ... and now and then a dry tuft that has taken root in a crack.
-    for (const Spot& s : L.spots(5, 11.0, 5, 5)) {
+    const int tw = S.small() ? 3 : 5;  // (small tiles: a tuft of three blades)
+    for (const Spot& s : L.spots(5, S.d(11.0), tw, tw)) {
         if (s.rank == 0 || (s.id & 7) >= 2u) continue;
-        const int rx = s.x + 2, ry = s.y + 4;
+        const int rx = s.x + tw / 2, ry = s.y + tw - 1;
         if (!crack(rx, ry) || !covered(rx, ry)) continue;
         const bool lean = ((s.id >> 8) & 1) != 0;
+        if (S.small()) {
+            c.set(rx, ry - 1, Ink{kStraw, 6, kCrisp});
+            c.set(rx + (lean ? 1 : -1), ry - 2, Ink{kStraw, 7, kCrisp});
+            c.set(rx + (lean ? -1 : 1), ry - 1, Ink{kStraw, 4, kCrisp});
+            continue;
+        }
         c.set(rx, ry - 1, Ink{kStraw, 5, kCrisp});
         c.set(rx, ry - 2, Ink{kStraw, 6, kCrisp});
         c.set(rx + (lean ? 1 : -1), ry - 3, Ink{kStraw, 7, kCrisp});
@@ -161,8 +170,7 @@ Canvas draw_cracked(Layout& L, const Where& where) {
 namespace lava {
 enum Ramps { kCrust, kGlow, kEmber };
 enum Kinds : uint8_t { kMelt = 0, kPlate = 1, kSpark = kCrisp };
-const int kCell = 2;   // pixels to a cell of the automaton
-const int kRing = 16;  // its cells each way: the waves repeat every 32 pixels
+const int kRing = 16;  // cells of the automaton each way: the waves repeat with the tile (a cell is T / 16 pixels)
 
 // The automaton after it has settled: every cell moves on at every step, so
 // that the picture is the same again after kLavaFrames steps.
@@ -187,8 +195,8 @@ const Grid& waves() {
 }
 }  // namespace lava
 
-int lava_phase(int wx, int wy, int frame) {
-    const int state = lava::waves().get(floor_div(wx, lava::kCell), floor_div(wy, lava::kCell));
+int lava_phase(int wx, int wy, int frame, int T) {
+    const int state = lava::waves().get(floor_div(wx * lava::kRing, T), floor_div(wy * lava::kRing, T));
     return (((state + frame) % kLavaFrames) + kLavaFrames) % kLavaFrames;
 }
 
@@ -214,10 +222,11 @@ Canvas draw_lava(Layout& L, const Where& where) {
     const Read at{wrap};
     const Cover covered{where.cover, wrap};
     const LifeRule vote = life_rule("B5678/S45678");
+    const Scale S = L.scale();
     SeedParams sp;
-    sp.min_dist = 9.0;
-    sp.max_dist = 14.0;
-    sp.clear = 4.0;
+    sp.min_dist = S.d(9.0);
+    sp.max_dist = S.d(14.0);
+    sp.clear = S.d(4.0);
     RaceParams rp;
     rp.jitter = 900;
     rp.joints = false;
@@ -245,8 +254,9 @@ Canvas draw_lava(Layout& L, const Where& where) {
                 const uint64_t id = st.id[plate(x, y)];
                 const bool rim = molten(x - 1, y) || molten(x + 1, y) || molten(x, y - 1) || molten(x, y + 1);
                 bool shore = false;
-                for (int dy = -2; dy <= 2 && !shore; ++dy)
-                    for (int dx = -2; dx <= 2 && !shore; ++dx) shore = dx * dx + dy * dy <= 4 && pool(x + dx, y + dy);
+                const int near = S.small() ? 1 : 2;  // (a pixel of shore on small tiles)
+                for (int dy = -near; dy <= near && !shore; ++dy)
+                    for (int dx = -near; dx <= near && !shore; ++dx) shore = dx * dx + dy * dy <= near * near && pool(x + dx, y + dy);
                 if (rim) {
                     c.set(x, y, Ink{kEmber, static_cast<uint8_t>(shore ? 5 : 4), kPlate});
                 } else if (shore) {
@@ -265,7 +275,7 @@ Canvas draw_lava(Layout& L, const Where& where) {
             // pass through all of it: a tone brighter where a front has just
             // come by (the last steps of the loop), a tone dimmer before the
             // next one.
-            const int age = lava_phase(x + L.ox(), y + L.oy(), where.frame);
+            const int age = lava_phase(x + L.ox(), y + L.oy(), where.frame, L.tile());
             int tone = 6;
             if (pool(x, y)) {
                 tone = 5 + at(hot_a, x, y) + at(hot_b, x, y);
@@ -276,16 +286,17 @@ Canvas draw_lava(Layout& L, const Where& where) {
         }
     // Small scale: sparks where a front passes through a pool. None at the
     // edge of where the lava shows: there it has cooled.
-    for (const Spot& s : L.spots(5, 8.0, 2, 2)) {
-        if ((s.id & 3) == 0 || !pool(s.x, s.y) || !pool(s.x + 1, s.y)) continue;
+    const int sw = S.small() ? 1 : 2;  // (a spark of a pixel on small tiles)
+    for (const Spot& s : L.spots(5, S.d(8.0), sw, 2)) {
+        if ((s.id & 3) == 0 || !pool(s.x, s.y) || !pool(s.x + sw - 1, s.y)) continue;
         bool open = true;
-        for (int dy = -3; dy <= 2; ++dy)
-            for (int dx = -2; dx <= 3; ++dx) open = open && covered(s.x + dx, s.y + dy);
+        for (int dy = -S.px(3); dy <= S.px(2); ++dy)
+            for (int dx = -S.px(2); dx <= S.px(3); ++dx) open = open && covered(s.x + dx, s.y + dy);
         if (!open) continue;
-        const int age = lava_phase(s.x + L.ox(), s.y + L.oy(), where.frame);
+        const int age = lava_phase(s.x + L.ox(), s.y + L.oy(), where.frame, L.tile());
         if (age == kLavaFrames - 1) {
             c.set(s.x, s.y, Ink{kGlow, 8, kSpark});
-            c.set(s.x + 1, s.y, Ink{kGlow, 8, kSpark});
+            if (sw == 2) c.set(s.x + 1, s.y, Ink{kGlow, 8, kSpark});
         } else if (age == 0) {
             c.set(s.x + ((s.id >> 8) & 1 ? 1 : 0), s.y - 1, Ink{kGlow, 8, kSpark});
         }
@@ -316,13 +327,22 @@ const int kDeep = 6;  // a notch is at most this many rows deep
 // the lower edge of a course.
 const int kEaves = 5;
 
+// The same for smaller tiles: courses half a tile high, bundles a tile long,
+// and the eaves where the wall of those tiles takes the roof's last rows.
+struct Dims {
+    int row, len, deep, eaves;
+    int offset[2];
+};
+Dims dims_of(const Scale& S) { return {S.T / 2, S.T, S.px(kDeep), S.pick(2, 3, kEaves), {S.px(kOffset[0]), S.px(kOffset[1])}}; }
+
 struct Bundle {
     uint8_t ramp = kStraw;
     Grid notch;         // kLen x kRowH: where the lower edge is frayed away
     Grid dark, light;   // kLen x kRowH: single straws that stand out
 };
 
-Bundle make_bundle(uint64_t id) {
+Bundle make_bundle(uint64_t id, const Dims& D) {
+    const int kLen = D.len, kRowH = D.row, kDeep = D.deep;
     const FeatureRng r(id, salt("thatch_bundle"));
     Bundle b;
     const int pick = static_cast<int>(r.fork(1).below(100));
@@ -384,6 +404,9 @@ Inks thatch_inks(const Tint& t) {
 Canvas draw_thatch(Layout& L, const Where& where) {
     using namespace thatch;
     const int w = L.w(), h = L.h();
+    const Scale S = L.scale();
+    const Dims D = dims_of(S);
+    const int kRowH = D.row, kLen = D.len, kEaves = D.eaves;
     const Read at{L.wrap()};
     const Cover covered{where.cover, L.wrap()};
     // Large scale: weathered patches, a tone darker.
@@ -393,11 +416,11 @@ Canvas draw_thatch(Layout& L, const Where& where) {
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const int wx = x + L.ox(), wy = y + L.oy();
-            const int row = floor_div(wy + kEaves, kRowH), offset = kOffset[row & 1];
+            const int row = floor_div(wy + kEaves, kRowH), offset = D.offset[row & 1];
             const int col = floor_div(wx - offset, kLen);
             const int lx = wx - offset - col * kLen, ly = wy + kEaves - row * kRowH;  // position in the bundle
             auto it = bundles.find({row, col});
-            if (it == bundles.end()) it = bundles.emplace(std::make_pair(row, col), make_bundle(L.box_id(1, x - lx, y - ly, kLen, kRowH))).first;
+            if (it == bundles.end()) it = bundles.emplace(std::make_pair(row, col), make_bundle(L.box_id(1, x - lx, y - ly, kLen, kRowH), D)).first;
             const Bundle& b = it->second;
             if (b.notch.get(lx, ly) != 0) {
                 // through a notch one sees the straw of the course below, in
@@ -407,11 +430,14 @@ Canvas draw_thatch(Layout& L, const Where& where) {
             }
             // In the shadow of the course above at its top; its own thick
             // lower edge catches the light.
-            static const int8_t kBand[kRowH] = {2, 3, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 7};
-            int tone = kBand[ly];
-            if (ly >= 2 && b.dark.get(lx, ly) != 0) tone -= 1;
-            else if (ly >= 3 && ly < kRowH - 3 && b.light.get(lx, ly) != 0) tone += 1;
-            else if (ly >= 3 && ly < kRowH - 3 && at(weathered, x, y) != 0) tone -= 1;
+            static const int8_t kBand[16] = {2, 3, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 7};
+            static const int8_t kBand24[12] = {2, 3, 4, 5, 5, 5, 5, 5, 5, 6, 6, 7};
+            static const int8_t kBand16[8] = {3, 4, 5, 5, 5, 5, 6, 7};
+            int tone = S.pick(kBand16, kBand24, kBand)[ly];
+            const int top = S.small() ? 1 : 2, inner = S.small() ? 2 : 3;  // (rows of shade and of the edge)
+            if (ly >= top && b.dark.get(lx, ly) != 0) tone -= 1;
+            else if (ly >= inner && ly < kRowH - inner && b.light.get(lx, ly) != 0) tone += 1;
+            else if (ly >= inner && ly < kRowH - inner && at(weathered, x, y) != 0) tone -= 1;
             c.set(x, y, Ink{b.ramp, static_cast<uint8_t>(tone), kCourse});
         }
     if (!where.cover) return c;
@@ -421,15 +447,16 @@ Canvas draw_thatch(Layout& L, const Where& where) {
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             if (!covered(x, y)) continue;
-            const int wx = x + L.ox();
-            const bool tie = ((wx % 8) + 8) % 8 == 3;
+            const int wx = x + L.ox(), q = S.T / 4;
+            const bool tie = ((wx % q) + q) % q == S.px(3);
+            const bool wide = !S.small();  // (small tiles: bargeboards and a ridge a pixel narrower)
             if (!covered(x - 1, y)) c.set(x, y, Ink{kDark, 4, kGap});
             else if (!covered(x + 1, y)) c.set(x, y, Ink{kDark, 2, kGap});
-            else if (!covered(x - 2, y)) c.set(x, y, Ink{kDark, 6, kGap});
-            else if (!covered(x + 2, y)) c.set(x, y, Ink{kDark, 4, kGap});
+            else if (wide && !covered(x - 2, y)) c.set(x, y, Ink{kDark, 6, kGap});
+            else if (wide && !covered(x + 2, y)) c.set(x, y, Ink{kDark, 4, kGap});
             else if (!covered(x, y - 1)) c.set(x, y, tie ? Ink{kDark, 4, kGap} : Ink{kPale, 7, kCourse});
-            else if (!covered(x, y - 2)) c.set(x, y, tie ? Ink{kDark, 3, kGap} : Ink{kPale, 6, kCourse});
-            else if (!covered(x, y - 3)) c.set(x, y, Ink{kStraw, 3, kCourse});
+            else if (wide && !covered(x, y - 2)) c.set(x, y, tie ? Ink{kDark, 3, kGap} : Ink{kPale, 6, kCourse});
+            else if (!covered(x, y - (wide ? 3 : 2))) c.set(x, y, Ink{kStraw, 3, kCourse});
         }
     return c;
 }
@@ -457,6 +484,7 @@ Canvas draw_thatch(Layout& L, const Where& where) {
 namespace carpet {
 enum Ramps { kMadder, kGold, kCream, kIndigo, kMoss };
 enum Kinds : uint8_t { kPile = 1 };
+// (for 32-pixel tiles; for others half a tile, a quarter, and the band's rows less three)
 const int kPeriod = 16;  // of the ornament, each way
 const int kBand = 8;     // rows of the border: a line, a line, five rows of figures, a line
 const int kFigures = 5;
@@ -509,34 +537,39 @@ const Design kDesigns[] = {
 const int kDesignCount = static_cast<int>(sizeof kDesigns / sizeof kDesigns[0]);
 
 struct Pattern {
-    Grid band;   // kPeriod x kFigures: states; row 0 is the starting row
-    Grid field;  // kPeriod x kPeriod: states; the diamonds are whole from (0, 0) on
+    Grid band;   // period x figures: states; row 0 is the starting row
+    Grid field;  // period x period: states; the diamonds are whole from (0, 0) on
 };
 
-Grid run(const Weave& weave, int rows) {
-    std::vector<uint8_t> first(static_cast<std::size_t>(kPeriod));
-    for (int a = 0; a < kPeriod; ++a) {
-        const int d = a >= kPeriod / 2 ? a - kPeriod / 2 : kPeriod / 2 - 1 - a;
+Grid run(const Weave& weave, int rows, int period) {
+    std::vector<uint8_t> first(static_cast<std::size_t>(period));
+    for (int a = 0; a < period; ++a) {
+        const int d = a >= period / 2 ? a - period / 2 : period / 2 - 1 - a;
         first[static_cast<std::size_t>(a)] = d < 4 ? weave.seed[d] : uint8_t{0};
     }
     return weave.totalistic ? totalistic1d(3, weave.rule, first, rows) : elementary(weave.rule, first, rows);
 }
 
-const Pattern& pattern(int design) {
-    static const std::vector<Pattern> all = [] {
-        std::vector<Pattern> out;
-        for (const Design& d : kDesigns) {
-            Pattern p;
-            p.band = run(d.band, kFigures);
-            const Grid rows = run(d.field, kPeriod / 2);
-            p.field = Grid(kPeriod, kPeriod);
-            for (int y = 0; y < kPeriod; ++y)
-                for (int x = 0; x < kPeriod; ++x) p.field.at(x, y) = rows.get(x, y < kPeriod / 2 ? y : kPeriod - 1 - y);
-            out.push_back(std::move(p));
+// The patterns of every design, for a period of 16 (32-pixel tiles), 12 or 8.
+const Pattern& pattern(int design, int period) {
+    static const std::vector<std::vector<Pattern>> all = [] {
+        std::vector<std::vector<Pattern>> out;
+        for (const int P : {8, 12, 16}) {
+            std::vector<Pattern> of;
+            for (const Design& d : kDesigns) {
+                Pattern p;
+                p.band = run(d.band, std::max(1, P / 2 - 3), P);
+                const Grid rows = run(d.field, P / 2, P);
+                p.field = Grid(P, P);
+                for (int y = 0; y < P; ++y)
+                    for (int x = 0; x < P; ++x) p.field.at(x, y) = rows.get(x, y < P / 2 ? y : P - 1 - y);
+                of.push_back(std::move(p));
+            }
+            out.push_back(std::move(of));
         }
         return out;
     }();
-    return all[static_cast<std::size_t>(design)];
+    return all[static_cast<std::size_t>(period <= 8 ? 0 : (period <= 12 ? 1 : 2))][static_cast<std::size_t>(design)];
 }
 
 Ink yarn(const Yarn& y, uint8_t kind = kPile) { return Ink{y.ramp, y.tone, kind}; }
@@ -580,14 +613,16 @@ Canvas draw_carpet(Layout& L, const Where& where) {
     const Cover covered{where.cover, wrap};
     const int which = static_cast<int>(where.design % static_cast<uint64_t>(kDesignCount));
     const Design& d = kDesigns[which];
-    const Pattern& p = pattern(which);
+    const Scale S = L.scale();
+    const int kPeriod = S.T / 2, kBand = S.T / 4, reach = S.pick(4, 4, kBaseReach);  // (the lattice of this size of tile)
+    const Pattern& p = pattern(which, kPeriod);
     Canvas c(w, h, yarn(d.ground), wrap);
     // Abrash: the wool of the ground was dyed in batches, and the rows woven
     // from one batch are a shade off those from the next. Level bands from an
     // activator-inhibitor automaton.
     TuringParams bands;
-    bands.r1 = 2.0;
-    bands.r2 = 4.6;
+    bands.r1 = S.d(2.0);
+    bands.r2 = S.d(4.6);
     bands.ratio = 1.1;
     bands.stretch_x = 4.0;
     const Grid batch = L.pattern(1, bands);
@@ -632,7 +667,7 @@ Canvas draw_carpet(Layout& L, const Where& where) {
                 const int state = p.band.get(along, kBand - 2 - depth);
                 if (state) ink = d.stand[std::min(state, 2) - 1];
             }
-            c.set(x, y, yarn(ink, depth < kBaseReach ? uint8_t{kPile} : kCrisp));
+            c.set(x, y, yarn(ink, depth < reach ? uint8_t{kPile} : kCrisp));
         }
     return c;
 }

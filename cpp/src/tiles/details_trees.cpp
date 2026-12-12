@@ -332,7 +332,7 @@ void draw_crown(Sprite& s, const Crown& k, FeatureRng r) {
 
 // The shadow of a crown on the ground: its clumps laid flat around (fx, fy),
 // so that the outline of the shadow is that of the crown.
-void crown_shadow(Sprite& s, const Crown& k, double cx, double cy, int fx, int fy, double shift, double squash) {
+void crown_shadow(const Scale& S, Sprite& s, const Crown& k, double cx, double cy, int fx, int fy, double shift, double squash) {
     for (int y = 0; y < s.h(); ++y)
         for (int x = 0; x < s.w(); ++x) {
             if (s.solid(x, y)) continue;
@@ -341,7 +341,7 @@ void crown_shadow(Sprite& s, const Crown& k, double cx, double cy, int fx, int f
                 const double dx = x + 0.5 - (fx + (c.x - cx) + shift), dy = (y + 0.5 - (fy + (c.y - cy) * squash)) / squash;
                 const double d2 = dx * dx + dy * dy;
                 if (d2 <= (c.r - 0.5) * (c.r - 0.5)) step = 2;
-                else if (d2 <= (c.r + 1.2) * (c.r + 1.2)) step = std::max(step, 1);
+                else if (d2 <= (c.r + S.d(1.2)) * (c.r + S.d(1.2))) step = std::max(step, 1);
                 if (step == 2) break;
             }
             if (step) s.shadow(x, y, step);
@@ -355,7 +355,7 @@ void crown_shadow(Sprite& s, const Crown& k, double cx, double cy, int fx, int f
 // right; furrows in the bark run up it (streaks: a line carries on, steps
 // aside now and then, ends, begins). It widens into roots at its foot, with
 // the ground showing between them.
-void draw_trunk(Sprite& s, FeatureRng r, int fx, int fy, int height, int width, uint8_t ramp, int lean) {
+void draw_trunk(const Scale& S, Sprite& s, FeatureRng r, int fx, int fy, int height, int width, uint8_t ramp, int lean) {
     StreakParams sp;
     sp.start = 0.30;
     sp.keep = 0.86;
@@ -368,7 +368,7 @@ void draw_trunk(Sprite& s, FeatureRng r, int fx, int fy, int height, int width, 
     const int toe_right = 1 + rr.below(2);
     for (int k = -1; k <= height; ++k) {
         // the foot is round: its middle stands a row lower than its sides
-        const int flare = k <= 0 ? 2 : (k == 1 ? 1 : 0);
+        const int flare = k <= 0 ? (S.small() ? 1 : 2) : (k == 1 && !S.small() ? 1 : 0);
         const int x0 = fx - width / 2 - flare - (k == 0 ? toe_left - 1 : 0) + rounded(lean * static_cast<double>(std::max(k, 0)) / std::max(1, height));
         const int x1 = x0 + width - 1 + 2 * flare + (k == 0 ? toe_left - 1 + toe_right - 1 : 0);
         for (int x = x0; x <= x1; ++x) {
@@ -386,16 +386,16 @@ void draw_trunk(Sprite& s, FeatureRng r, int fx, int fy, int height, int width, 
 
 // The trunk under a crown stands in its shadow: two tones darker in the rows
 // right below the leaves, one tone in the rows below those.
-void shade_trunk(Sprite& s, const Crown& k, uint8_t ramp) {
+void shade_trunk(const Scale& S, Sprite& s, const Crown& k, uint8_t ramp) {
     for (int x = 0; x < s.w(); ++x) {
         int edge = -1;  // the lowest row of leaves in this column
         for (int y = k.h - 1; y >= 0 && edge < 0; --y)
             if (k.leaf(x, y)) edge = y;
         if (edge < 0) continue;
-        for (int d = 1; d <= 5; ++d) {
+        for (int d = 1; d <= S.px(5); ++d) {
             const Ink here = s.get(x, edge + d);
             if (here.ramp != ramp || k.leaf(x, edge + d)) continue;
-            s.put(x, edge + d, Ink{ramp, static_cast<uint8_t>(std::max(1, here.tone - (d <= 2 ? 2 : 1))), here.kind});
+            s.put(x, edge + d, Ink{ramp, static_cast<uint8_t>(std::max(1, here.tone - (d <= S.px(2) ? 2 : 1))), here.kind});
         }
     }
 }
@@ -404,24 +404,25 @@ void shade_trunk(Sprite& s, const Crown& k, uint8_t ramp) {
 
 // A broadleaved tree as it shows from above and from the front: its crown
 // over the upper part of its trunk.
-Sprite tree(FeatureRng r, int rx, int ry, int stem, int width, bool in_grass, int fruit, bool dark) {
+Sprite tree(const Scale& S, FeatureRng r, int rx, int ry, int stem, int width, bool in_grass, int fruit, bool dark) {
     const int mx = 5, my = 4;
     const int W = 2 * rx + 2 * mx + rx / 3 + 2, H = 2 * ry + stem + my + 8;
     Sprite s(W, H);
     const int fx = mx + rx, fy = my + 2 * ry + stem - 2;
     FeatureRng rr = r.fork(1);
     const int lean = rr.below(3) - 1;
-    draw_trunk(s, r.fork(2), fx, fy, stem + ry / 2, width, kBark, lean);
+    draw_trunk(S, s, r.fork(2), fx, fy, stem + ry / 2, width, kBark, lean);
     CrownPlan p;
     p.cx = fx + lean;
     p.cy = my + ry;
     p.rx = rx;
     p.ry = ry;
-    p.cell = rx >= 20 ? 5.2 : (rx >= 15 ? 4.7 : 4.2);
+    // (clumps shrink less than the tiles do: a small crown is of fewer, larger ones)
+    p.cell = S.sparse(rx >= S.px(20) ? 5.2 : (rx >= S.px(15) ? 4.7 : 4.2));
     p.bias = dark ? -1 : 0;
     const Crown crown = lay_crown(W, H, grow_crown(r.fork(3), p));
     draw_crown(s, crown, r.fork(4));
-    shade_trunk(s, crown, kBark);
+    shade_trunk(S, s, crown, kBark);
     // fruit: a few, each a pixel or two with a light one up and to the left
     if (fruit) {
         FeatureRng rf = r.fork(5);
@@ -434,17 +435,21 @@ Sprite tree(FeatureRng r, int rx, int ry, int stem, int width, bool in_grass, in
             const int x = mx + 2 + rt.below(2 * rx - 4);
             const int y = my + ry / 2 + rt.below(ry + ry / 2 - 2);
             bool free = crown.leaf(x - 1, y - 1) && crown.leaf(x + 2, y + 2) && crown.leaf(x - 1, y + 2) && crown.leaf(x + 2, y - 1);
-            for (const At& q : at) free = free && (std::abs(x - q.x) >= 6 || std::abs(y - q.y) >= 5);
+            for (const At& q : at) free = free && (std::abs(x - q.x) >= S.px(6) || std::abs(y - q.y) >= S.px(5));
             if (!free) continue;
             at.push_back({x, y});
             s.put(x, y, Ink{kFruit, 6, kCrisp});
+            if (S.small()) {
+                s.put(x, y + 1, Ink{kFruit, 3, kCrisp});  // a pixel, and its dark side
+                continue;
+            }
             s.put(x + 1, y, Ink{kFruit, 5, kCrisp});
             s.put(x, y + 1, Ink{kFruit, 4, kCrisp});
             s.put(x + 1, y + 1, Ink{kFruit, 3, kCrisp});
         }
     }
-    crown_shadow(s, crown, p.cx, p.cy, fx, fy + 1, rx * 0.30, 0.42);
-    if (in_grass) blades_before(s, r.fork(6), fx - width / 2 - 3, fx + width / 2 + 3, 3 + width / 2);
+    crown_shadow(S, s, crown, p.cx, p.cy, fx, fy + 1, rx * 0.30, 0.42);
+    if (in_grass) blades_before(S, s, r.fork(6), fx - width / 2 - S.px(3), fx + width / 2 + S.px(3), 3 + width / 2);
     s.foot_x = fx;
     s.foot_y = fy;
     return s;
@@ -455,7 +460,7 @@ Sprite tree(FeatureRng r, int rx, int ry, int stem, int width, bool in_grass, in
 // A bush: a low crown that stands on the ground. The light falls on it from
 // above more than from the side, so that it is light on top and dark along
 // its foot.
-Sprite bush(FeatureRng r, int rx, int ry, bool in_grass, int berries) {
+Sprite bush(const Scale& S, FeatureRng r, int rx, int ry, bool in_grass, int berries) {
     const int mx = 4, my = 4;
     const int W = 2 * rx + 2 * mx + 4, H = 2 * ry + my + 7;
     Sprite s(W, H);
@@ -464,7 +469,7 @@ Sprite bush(FeatureRng r, int rx, int ry, bool in_grass, int berries) {
     p.cy = my + ry;
     p.rx = rx;
     p.ry = ry;
-    p.cell = 3.6;
+    p.cell = S.sparse(3.6);
     p.fill = 0.90;
     p.flat_from = 0.50;
     p.boughs = 2.6;
@@ -502,12 +507,13 @@ Sprite bush(FeatureRng r, int rx, int ry, bool in_grass, int berries) {
     for (int y = 0; y < H; ++y)
         for (int x = 0; x < W; ++x) {
             if (s.solid(x, y)) continue;
-            const bool core = s.solid(x - 1, y - 1) || s.solid(x - 2, y - 1);
-            const bool fringe = s.solid(x - 2, y - 2) || s.solid(x - 3, y - 2) || s.solid(x - 3, y - 1);
-            if (y >= foot - 2 && core) s.shadow(x, y, 2);
-            else if (y >= foot - 3 && fringe) s.shadow(x, y, 1);
+            // (on small tiles: a pixel of core, a pixel of fringe)
+            const bool core = S.small() ? s.solid(x - 1, y - 1) : s.solid(x - 1, y - 1) || s.solid(x - 2, y - 1);
+            const bool fringe = S.small() ? s.solid(x - 2, y - 1) || s.solid(x - 2, y - 2) : s.solid(x - 2, y - 2) || s.solid(x - 3, y - 2) || s.solid(x - 3, y - 1);
+            if (y >= foot - S.px(2) && core) s.shadow(x, y, 2);
+            else if (y >= foot - S.px(3) && fringe) s.shadow(x, y, 1);
         }
-    if (in_grass) blades_before(s, r.fork(4), mx + 1, mx + 2 * rx - 1, 3 + rx / 2);
+    if (in_grass) blades_before(S, s, r.fork(4), mx + 1, mx + 2 * rx - 1, 3 + rx / 2);
     s.foot_x = mx + rx;
     s.foot_y = foot - 1;
     return s;
@@ -524,12 +530,12 @@ Sprite bush(FeatureRng r, int rx, int ry, bool in_grass, int berries) {
 // tier: white on the boughs in the light, blue on those in shade; the ends
 // of the boughs hang out from under it, and so does what lies in the shadow
 // of the tier above.
-Sprite pine(FeatureRng r, int half, int height, int tiers, int stem, bool in_grass, bool snowy = false) {
+Sprite pine(const Scale& S, FeatureRng r, int half, int height, int tiers, int stem, bool in_grass, bool snowy = false) {
     const int mx = 5, my = 3;
     const int W = 2 * half + 2 * mx + half / 3 + 2, H = height + stem + my + 8;
     Sprite s(W, H);
     const int fx = mx + half, fy = my + height + stem - 2;
-    draw_trunk(s, r.fork(1), fx, fy, stem + 4, std::max(3, half / 4), kBarkPine, 0);
+    draw_trunk(S, s, r.fork(1), fx, fy, stem + S.px(4), std::max(S.px(3), half / 4), kBarkPine, 0);
     Grid body(W, H);   // 1 + the tier that shows at a pixel
     Grid part(W, H);   // of a bough: 1 its end, 2 the gap beside it, 0 the rest
     Grid shade(W, H);  // how a bough faces the light: 0 (in the sun) to 4
@@ -540,13 +546,13 @@ Sprite pine(FeatureRng r, int half, int height, int tiers, int stem, bool in_gra
         const double share = (t + 1.0) / tiers;
         const int y0 = top + rounded((bottom - top) * (t == 0 ? 0.0 : (t - 0.30) / tiers));
         const int y1 = top + rounded((bottom - top) * share);
-        const double wide = std::max(2.5, half * (0.20 + 0.80 * share));
+        const double wide = std::max(S.d(2.5), half * (0.20 + 0.80 * share));
         const int slip = rt.below(3) - 1;
-        const int tooth = t == 0 ? 3 : 3 + rt.below(2);
+        const int tooth = t == 0 ? S.pick(2, 3, 3) : S.pick(2, 3, 3) + rt.below(2);
         const int phase = rt.below(tooth);
         const uint64_t moods = rt.next();
         const double ax = fx + slip * 0.5;       // the tip of the tier, from which its boughs fan out
-        const double ay = y0 - 2.0;
+        const double ay = y0 - S.d(2.0);
         const double drop = (y1 - y0) * 0.30;    // how far the lower edge sags in the middle
         for (int x = fx - half - 1; x <= fx + half + 1; ++x) {
             const double u = (x + 0.5 - ax) / wide;
@@ -573,7 +579,7 @@ Sprite pine(FeatureRng r, int half, int height, int tiers, int stem, bool in_gra
                 int dark = ub < -0.52 ? 0 : (ub < -0.12 ? 1 : (ub < 0.30 ? 2 : (ub < 0.66 ? 3 : 4)));
                 if ((moods >> (bough & 31) & 7) == 0 && dark < 4) ++dark;  // one here and there hangs in the shade of its neighbour
                 body.at(x, y) = static_cast<uint8_t>(1 + t);
-                part.at(x, y) = static_cast<uint8_t>(y == low && place == tooth / 2 ? 1 : (at == 0 && y > low - 5 ? 2 : 0));
+                part.at(x, y) = static_cast<uint8_t>(y == low && place == tooth / 2 ? 1 : (at == 0 && y > low - S.px(5) ? 2 : 0));
                 shade.at(x, y) = static_cast<uint8_t>(dark);
             }
         }
@@ -587,7 +593,7 @@ Sprite pine(FeatureRng r, int half, int height, int tiers, int stem, bool in_gra
             const Level level = kBough[shade.at(x, y)];
             int tone = level.tone;
             if (over(0, -1) || over(-1, -1)) tone -= 2;       // in the shadow of the tier above
-            else if (over(0, -2) || over(-1, -2) || over(-2, -2)) tone -= 1;
+            else if (!S.small() && (over(0, -2) || over(-1, -2) || over(-2, -2))) tone -= 1;
             else if (part.at(x, y) == 2) tone -= 1;            // the gap between two boughs
             else if (part.at(x, y) == 1 && shade.at(x, y) <= 2) tone += 1;  // the end of a bough in the light
             else if ((body.open(x, y - 1) == 0 || body.open(x - 1, y) == 0) && shade.at(x, y) <= 3) tone += 1;  // the rim that faces the light
@@ -605,21 +611,21 @@ Sprite pine(FeatureRng r, int half, int height, int tiers, int stem, bool in_gra
         int edge = -1;
         for (int y = H - 1; y >= 0 && edge < 0; --y)
             if (body.at(x, y)) edge = y;
-        for (int d = 1; edge >= 0 && d <= 3; ++d) {
+        for (int d = 1; edge >= 0 && d <= S.px(3); ++d) {
             const Ink here = s.get(x, edge + d);
-            if (here.ramp == kBarkPine && !body.open(x, edge + d)) s.put(x, edge + d, Ink{kBarkPine, static_cast<uint8_t>(std::max(1, here.tone - (d <= 2 ? 2 : 1))), here.kind});
+            if (here.ramp == kBarkPine && !body.open(x, edge + d)) s.put(x, edge + d, Ink{kBarkPine, static_cast<uint8_t>(std::max(1, here.tone - (d <= S.px(2) ? 2 : 1))), here.kind});
         }
     }
     // its shadow on the ground: a long oval to the right of its foot
     for (int y = 0; y < H; ++y)
         for (int x = 0; x < W; ++x) {
             if (s.solid(x, y)) continue;
-            const double dx = (x + 0.5 - (fx + half * 0.35)) / (half * 0.95), dy = (y + 0.5 - (fy + 1.0)) / (half * 0.34 + 1.5);
+            const double dx = (x + 0.5 - (fx + half * 0.35)) / (half * 0.95), dy = (y + 0.5 - (fy + 1.0)) / (half * 0.34 + S.d(1.5));
             const double d = dx * dx + dy * dy;
             if (d <= 0.72) s.shadow(x, y, 2);
             else if (d <= 1.0) s.shadow(x, y, 1);
         }
-    if (in_grass) blades_before(s, r.fork(3), fx - 4, fx + 4, 4);
+    if (in_grass) blades_before(S, s, r.fork(3), fx - S.px(4), fx + S.px(4), 4);
     s.foot_x = fx;
     s.foot_y = fy;
     return s;
@@ -631,7 +637,7 @@ Sprite pine(FeatureRng r, int half, int height, int tiers, int stem, bool in_gra
 // aggregation on a coarse grid: particles that drift down from the sky stick
 // where they touch the tree, so that it grows toward them and forks. A limb
 // is as thick as the weight of what it carries, and lit along its left.
-Sprite bare_tree(FeatureRng r, int half, int height, int stem, int width, bool in_grass) {
+Sprite bare_tree(const Scale& S, FeatureRng r, int half, int height, int stem, int width, bool in_grass) {
     const int cell = 2;
     const int gw = 2 * (half / cell) + 1, gh = height / cell;
     const int mx = 5, my = 3;
@@ -674,7 +680,7 @@ Sprite bare_tree(FeatureRng r, int half, int height, int stem, int width, bool i
     // Short twigs are shed. Of the cells that hang on one, the one with the
     // longest way to a tip stays; another only if its way is long enough.
     {
-        const int twig = half >= 16 ? 4 : 3;
+        const int twig = half >= S.px(16) ? S.pick(3, 4, 4) : S.pick(2, 3, 3);
         std::vector<int> reach(parent.size(), 0), longest(parent.size(), -1), kept{root};
         std::vector<uint8_t> keep(parent.size(), 0);
         for (std::size_t q = order.size(); q-- > 1;) {
@@ -697,7 +703,7 @@ Sprite bare_tree(FeatureRng r, int half, int height, int stem, int width, bool i
         ++load[static_cast<std::size_t>(at)];
         if (at != root) load[static_cast<std::size_t>(parent[static_cast<std::size_t>(at)])] += load[static_cast<std::size_t>(at)];
     }
-    draw_trunk(s, r.fork(2), fx, fy, stem + 1, width, kBarkPale, 0);
+    draw_trunk(S, s, r.fork(2), fx, fy, stem + 1, width, kBarkPale, 0);
     // Limbs. A limb runs from every second cell to the one two before it, in
     // a straight line: so it may run slanted, and a stair of cells is a
     // slope. It is as thick as its load asks; the thinnest are crisp lines.
@@ -740,12 +746,12 @@ Sprite bare_tree(FeatureRng r, int half, int height, int stem, int width, bool i
     for (int y = 0; y < H; ++y)
         for (int x = 0; x < W; ++x) {
             if (s.solid(x, y)) continue;
-            const double dx = (x + 0.5 - (fx + width * 0.9 + 2)) / (width * 1.4 + 3.0), dy = (y + 0.5 - (fy + 0.5)) / 2.4;
+            const double dx = (x + 0.5 - (fx + width * 0.9 + S.d(2))) / (width * 1.4 + S.d(3.0)), dy = (y + 0.5 - (fy + 0.5)) / S.d(2.4);
             const double d = dx * dx + dy * dy;
             if (d <= 0.6) s.shadow(x, y, 2);
             else if (d <= 1.0) s.shadow(x, y, 1);
         }
-    if (in_grass) blades_before(s, r.fork(3), fx - width / 2 - 3, fx + width / 2 + 3, 3 + width / 2);
+    if (in_grass) blades_before(S, s, r.fork(3), fx - width / 2 - S.px(3), fx + width / 2 + S.px(3), 3 + width / 2);
     s.foot_x = fx;
     s.foot_y = fy;
     return s;
@@ -753,62 +759,65 @@ Sprite bare_tree(FeatureRng r, int half, int height, int stem, int width, bool i
 
 }  // namespace
 
-void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base) {
+void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S) {
     const uint8_t bare = dress_bit(kBare), grassy = dress_bit(kInGrass);
+    const auto px = [&](int v) { return S.px(v); };
     // trees: two small ones, four of middle size, two large; two of them of a darker kind, and one that bears fruit
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(2100 + static_cast<uint64_t>(i));
         const int size = i < 2 ? 0 : (i < 6 ? 1 : 2);
-        const int rx = (size == 0 ? 12 : (size == 1 ? 17 : 22)) + r.below(4);
+        const int rx = px(size == 0 ? 12 : (size == 1 ? 17 : 22)) + r.below(px(4));
         const int ry = rx * (76 + r.below(12)) / 100;
-        const int stem = (size == 0 ? 7 : (size == 1 ? 9 : 11)) + r.below(4);
-        const int width = size == 0 ? 4 : (size == 1 ? 5 : 7);
-        const int fruit = i == 3 ? 6 : 0;
+        const int stem = px(size == 0 ? 7 : (size == 1 ? 9 : 11)) + r.below(px(4));
+        const int width = px(size == 0 ? 4 : (size == 1 ? 5 : 7));
+        const int fruit = i == 3 ? px(6) : 0;
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(out, tree(r.fork(1), rx, ry, stem, width, in_grass != 0, fruit, i % 4 == 2), inks, tint, "tree", kTree, in_grass ? grassy : bare, std::min(24, rx * 11 / 20), false);
+            add(out, tree(S, r.fork(1), rx, ry, stem, width, in_grass != 0, fruit, i % 4 == 2), inks, tint, "tree", kTree, in_grass ? grassy : bare,
+                std::min(px(24), rx * 11 / 20), false);
     }
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(2200 + static_cast<uint64_t>(i));
         const int size = i < 2 ? 0 : (i < 6 ? 1 : 2);
-        const int half = (size == 0 ? 9 : (size == 1 ? 12 : 15)) + r.below(3);
+        const int half = px(size == 0 ? 9 : (size == 1 ? 12 : 15)) + r.below(px(3));
         const int height = half * (300 + r.below(60)) / 100;
         const int tiers = size == 0 ? 3 : (size == 1 ? 4 : 5);
-        const int stem = 4 + r.below(3);
+        const int stem = px(4) + r.below(px(3));
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(out, pine(r.fork(1), half, height, tiers, stem, in_grass != 0), inks, tint, "pine", kPine, in_grass ? grassy : bare, std::min(24, half * 3 / 4), false);
+            add(out, pine(S, r.fork(1), half, height, tiers, stem, in_grass != 0), inks, tint, "pine", kPine, in_grass ? grassy : bare, std::min(px(24), half * 3 / 4), false);
     }
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(2300 + static_cast<uint64_t>(i));
         const bool big = i >= 3;
-        const int half = (big ? 18 : 12) + r.below(4);
-        const int height = (big ? 34 : 24) + r.below(6);
-        const int stem = (big ? 10 : 7) + r.below(3);
-        const int width = big ? 6 : 4;
+        const int half = px(big ? 18 : 12) + r.below(px(4));
+        const int height = px(big ? 34 : 24) + r.below(px(6));
+        const int stem = px(big ? 10 : 7) + r.below(px(3));
+        const int width = px(big ? 6 : 4);
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(out, bare_tree(r.fork(1), half, height, stem, width, in_grass != 0), inks, tint, "bare tree", kBareTree, in_grass ? grassy : (bare | dress_bit(kInSnow)), width + 4,
-                false);
+            add(out, bare_tree(S, r.fork(1), half, height, stem, width, in_grass != 0), inks, tint, "bare tree", kBareTree, in_grass ? grassy : (bare | dress_bit(kInSnow)),
+                width + px(4), false);
     }
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(2400 + static_cast<uint64_t>(i));
-        const int rx = 7 + r.below(6);
+        const int rx = px(7) + r.below(px(6));
         const int ry = rx * 3 / 4 + r.below(2);
-        const int berries = i % 4 == 1 ? 3 + rx / 4 : 0;
+        const int berries = i % 4 == 1 ? S.px(3) + rx / 4 : 0;
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(out, bush(r.fork(1), rx, ry, in_grass != 0, berries), inks, tint, "bush", kBush, in_grass ? grassy : bare, rx * 3 / 4, false);
+            add(out, bush(S, r.fork(1), rx, ry, in_grass != 0, berries), inks, tint, "bush", kBush, in_grass ? grassy : bare, rx * 3 / 4, false);
     }
 }
 
 // In the snow: the pines again, with snow on their boughs. A tree without
 // leaves stands in the snow as it stands on bare ground.
-void make_trees_snow(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base) {
+void make_trees_snow(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S) {
+    const auto px = [&](int v) { return S.px(v); };
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(2200 + static_cast<uint64_t>(i));
         const int size = i < 2 ? 0 : (i < 6 ? 1 : 2);
-        const int half = (size == 0 ? 9 : (size == 1 ? 12 : 15)) + r.below(3);
+        const int half = px(size == 0 ? 9 : (size == 1 ? 12 : 15)) + r.below(px(3));
         const int height = half * (300 + r.below(60)) / 100;
         const int tiers = size == 0 ? 3 : (size == 1 ? 4 : 5);
-        const int stem = 4 + r.below(3);
-        add(out, pine(r.fork(1), half, height, tiers, stem, false, true), inks, tint, "pine", kPine, dress_bit(kInSnow), std::min(24, half * 3 / 4), false);
+        const int stem = px(4) + r.below(px(3));
+        add(out, pine(S, r.fork(1), half, height, tiers, stem, false, true), inks, tint, "pine", kPine, dress_bit(kInSnow), std::min(px(24), half * 3 / 4), false);
     }
 }
 
@@ -816,8 +825,9 @@ void make_trees_snow(std::vector<Made>& out, const Inks& inks, const Tint& tint,
 // in the stem, and without the shadow on the ground, which does not show
 // from there. They need little level ground: a crown may hang out over a
 // slope or a drop.
-void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base) {
+void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S) {
     const uint8_t bare = dress_bit(kBare), grassy = dress_bit(kInGrass);
+    const auto px = [&](int v) { return S.px(v); };
     const auto standing = [](Sprite s) {
         s.shade = Grid(s.w(), s.h());
         return s;
@@ -825,36 +835,36 @@ void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint,
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(2100 + static_cast<uint64_t>(i));
         const int size = i < 2 ? 0 : (i < 6 ? 1 : 2);
-        const int rx = (size == 0 ? 11 : (size == 1 ? 15 : 19)) + r.below(4);
+        const int rx = px(size == 0 ? 11 : (size == 1 ? 15 : 19)) + r.below(px(4));
         const int ry = rx * (74 + r.below(14)) / 100;
-        const int stem = (size == 0 ? 11 : (size == 1 ? 15 : 20)) + r.below(6);
-        const int width = size == 0 ? 4 : (size == 1 ? 5 : 7);
-        add(out, standing(tree(r.fork(1), rx, ry, stem, width, true, i == 3 ? 6 : 0, i % 4 == 2)), inks, tint, "tree", kSideTree, grassy, 6, false);
+        const int stem = px(size == 0 ? 11 : (size == 1 ? 15 : 20)) + r.below(px(6));
+        const int width = px(size == 0 ? 4 : (size == 1 ? 5 : 7));
+        add(out, standing(tree(S, r.fork(1), rx, ry, stem, width, true, i == 3 ? px(6) : 0, i % 4 == 2)), inks, tint, "tree", kSideTree, grassy, px(6), false);
     }
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(2200 + static_cast<uint64_t>(i));
         const int size = i < 2 ? 0 : (i < 4 ? 1 : 2);
-        const int half = (size == 0 ? 9 : (size == 1 ? 12 : 15)) + r.below(3);
+        const int half = px(size == 0 ? 9 : (size == 1 ? 12 : 15)) + r.below(px(3));
         const int height = half * (310 + r.below(70)) / 100;
         const int tiers = size == 0 ? 3 : (size == 1 ? 4 : 5);
-        const int stem = 6 + r.below(4);
-        add(out, standing(pine(r.fork(1), half, height, tiers, stem, true)), inks, tint, "pine", kSidePine, grassy, 6, false);
+        const int stem = px(6) + r.below(px(4));
+        add(out, standing(pine(S, r.fork(1), half, height, tiers, stem, true)), inks, tint, "pine", kSidePine, grassy, px(6), false);
     }
     for (int i = 0; i < 5; ++i) {
         FeatureRng r = base.fork(2300 + static_cast<uint64_t>(i));
         const bool big = i >= 3;
-        const int half = (big ? 17 : 11) + r.below(4);
-        const int height = (big ? 36 : 24) + r.below(8);
-        const int stem = (big ? 13 : 9) + r.below(4);
-        const int width = big ? 6 : 4;
+        const int half = px(big ? 17 : 11) + r.below(px(4));
+        const int height = px(big ? 36 : 24) + r.below(px(8));
+        const int stem = px(big ? 13 : 9) + r.below(px(4));
+        const int width = px(big ? 6 : 4);
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(out, standing(bare_tree(r.fork(1), half, height, stem, width, in_grass != 0)), inks, tint, "bare tree", kSideBareTree, in_grass ? grassy : bare, 5, false);
+            add(out, standing(bare_tree(S, r.fork(1), half, height, stem, width, in_grass != 0)), inks, tint, "bare tree", kSideBareTree, in_grass ? grassy : bare, px(5), false);
     }
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(2400 + static_cast<uint64_t>(i));
-        const int rx = 7 + r.below(6);
+        const int rx = px(7) + r.below(px(6));
         const int ry = rx * 3 / 4 + r.below(2);
-        add(out, standing(bush(r.fork(1), rx, ry, true, i % 3 == 1 ? 3 + rx / 4 : 0)), inks, tint, "bush", kSideBush, grassy, rx * 2 / 3, false);
+        add(out, standing(bush(S, r.fork(1), rx, ry, true, i % 3 == 1 ? 3 + rx / 4 : 0)), inks, tint, "bush", kSideBush, grassy, rx * 2 / 3, false);
     }
 }
 

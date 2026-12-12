@@ -25,9 +25,9 @@ void stamp(Canvas& c, const Motif& m, int x, int y, bool flip, Map map) {
 }
 
 // Blade-toothed edges: wherever a higher level lies under a lower one,
-// single pixels of it reach one or two pixels up into the lower level, never
-// two columns side by side. Reach: 2 pixels.
-void teeth_up(Grid& level, const Grid& noise, bool wrap);
+// single pixels of it reach one or two pixels up into the lower level (up to
+// `reach`), never two columns side by side. Reach: `reach` pixels.
+void teeth_up(Grid& level, const Grid& noise, bool wrap, int reach = 2);
 
 // For every pixel of a region: how far it is from the region's edge, counted
 // in pixels up to `cap` (1 on the edge itself), and 0 outside any region.

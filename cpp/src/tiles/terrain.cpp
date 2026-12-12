@@ -286,6 +286,7 @@ void fit_codes(TileMap& m, const std::vector<Ground>& stack, const Staging& g) {
 struct Tiler::Impl {
     std::vector<Ground> stack;
     Staging g;
+    Scale sc;                    // lengths of the grounds are given for 32-pixel tiles
     Tint tint;
     uint64_t seed = 1;
     StagedSource source;
@@ -299,7 +300,7 @@ struct Tiler::Impl {
     std::map<uint64_t, Grid> strips, interiors;
 
     Impl(std::vector<Ground> stack_, const Staging& g_, const Tint& tint_, uint64_t seed_)
-        : stack(std::move(stack_)), g(g_), tint(tint_), seed(seed_), source(g_, seed_) {
+        : stack(std::move(stack_)), g(g_), sc{g_.T}, tint(tint_), seed(seed_), source(g_, seed_) {
         for (const Ground& ground : stack) {
             first_ramp.push_back(static_cast<int>(inks.ramps.size()));
             for (const Ramp& r : ground.material->inks(tint).ramps) inks.add(r);
@@ -308,7 +309,8 @@ struct Tiler::Impl {
         for (std::size_t k = 0; k < stack.size(); ++k) {
             Ground& ground = stack[k];
             if (shows_cut(ground.face) && !ground.cut) ground.raised = 0;
-            ground.raised = std::clamp(ground.raised, 0, ground.face == Face::front ? g.band - 3 : 2 * g.band - 7);
+            if (ground.raised > 0) ground.raised = sc.px(ground.raised);
+            ground.raised = std::clamp(ground.raised, 0, ground.face == Face::front ? cover_max() : hang_max() + cover_max());
             rise = std::max(rise, ground.raised);
             int first = first_ramp[k] + ground.face_ramp;
             if (ground.raised && shows_cut(ground.face)) {
@@ -320,7 +322,13 @@ struct Tiler::Impl {
         // the reach of the smoothing is one more than the runs it measures
         smooth.max_run = g.smooth - 1;
         smooth.min_run = std::min(smooth.min_run, 2 * smooth.max_run + 1);
+        if (g.smooth < 2) smooth.mode = Smooth::none;
     }
+
+    // Raised ground: how many rows of a face hang below the border of its
+    // ground at most, and how many of the ground's own rows it covers.
+    int hang_max() const { return g.band / 2; }
+    int cover_max() const { return sc.pick(2, 3, g.band - 3); }
 
     uint64_t layout_key(int ground) const { return salt(stack[static_cast<std::size_t>(ground)].material->name); }
 
@@ -341,10 +349,10 @@ struct Tiler::Impl {
         FeatureRng r = FeatureRng(seed, salt("tile_crossing"))
                            .fork((static_cast<uint64_t>(vertical) << 32) | (static_cast<uint64_t>(ta) << 24) | (static_cast<uint64_t>(tb) << 16) |
                                  (static_cast<uint64_t>(ca) << 8) | static_cast<uint64_t>(cb));
-        c.wander = hi.wander;
+        c.wander = sc.d(hi.wander);
         c.slant = lean_of(ca, cb) * kLean + r.range(-0.1, 0.1);
         // the border stays clear of the two patches all the way across the strip
-        const double room = ((g.T - 2 * g.band) / 2.0 - 2.5 - (g.band + 0.5) * (c.slant < 0 ? -c.slant : c.slant)) * hi.sway;
+        const double room = ((g.T - 2 * g.band) / 2.0 - sc.d(2.5) - (g.band + 0.5) * (c.slant < 0 ? -c.slant : c.slant)) * hi.sway;
         c.at += r.range(-room, room);
         return c;
     }
@@ -370,7 +378,7 @@ struct Tiler::Impl {
                 for (int u = 0; u < len; ++u) {
                     const double x = c.at - b + c.slant * (v + 0.5 - b);  // the border, in pixels along the strip
                     // it strays less where that would bring it close to a patch
-                    const double stray = std::max(0.0, std::min(c.wander, std::min(x, len - x) - 2.0));
+                    const double stray = std::max(0.0, std::min(c.wander, std::min(x, len - x) - sc.d(2.0)));
                     second[static_cast<std::size_t>(v) * len + u] = u + 0.5 - x + stray * (vertical ? bumps.at(v, u) : bumps.at(u, v)) >= 0;
                 }
             // tidied, except for the rows that the insides of the two tiles adjoin
@@ -414,7 +422,7 @@ struct Tiler::Impl {
             FeatureRng r = FeatureRng(seed, salt("tile_inside")).fork(id.key());
             const Bumps bumps(len, len, r.fork(1));
             const bool joined = r.fork(2).chance(0.5);
-            const double lo = b + 2.0, hi = T - b - 2.0;
+            const double lo = b + sc.d(2.0), hi = T - b - sc.d(2.0);
             // Where a border that comes in through one edge, or through two
             // opposite edges (then one line fades into the other), lies at
             // distance d from the first of them.
@@ -447,8 +455,8 @@ struct Tiler::Impl {
                             const double by = line(left, enters(0, 2), right, enters(1, 3), x + 0.5);
                             const double da = x + 0.5 - bx, db = y + 0.5 - by;
                             const auto quarter = [&](int q) {
-                                return round_quarter((q & 1) ? -da : da, (q & 2) ? -db : db, std::min(ground.round, (q & 1) ? T - b - bx : bx - b),
-                                                     std::min(ground.round, (q & 2) ? T - b - by : by - b));
+                                return round_quarter((q & 1) ? -da : da, (q & 2) ? -db : db, std::min(sc.d(ground.round), (q & 1) ? T - b - bx : bx - b),
+                                                     std::min(sc.d(ground.round), (q & 2) ? T - b - by : by - b));
                             };
                             double d;  // how far outside ground k the pixel lies
                             if (count == 1) d = quarter(on[0] ? 0 : (on[1] ? 1 : (on[2] ? 2 : 3)));
@@ -457,7 +465,7 @@ struct Tiler::Impl {
                             else if (on[0] == on[2]) d = on[0] ? da : -da;
                             else if (joined) d = -std::min(quarter(on[0] ? 1 : 0), quarter(on[0] ? 2 : 3));  // the other two stand alone
                             else d = std::min(quarter(on[0] ? 0 : 1), quarter(on[0] ? 3 : 2));
-                            here = d + ground.wander * bumps.at(x - b, y - b) < 0;
+                            here = d + sc.d(ground.wander) * bumps.at(x - b, y - b) < 0;
                         }
                         mask[static_cast<std::size_t>(y - b) * len + (x - b)] = here;
                     }
@@ -571,7 +579,7 @@ struct Tiler::Impl {
                     const uint8_t r = chance.open(x, y);
                     if (was(x, y - 1) < k && r > chance.open(x - 1, y) && r > chance.open(x + 1, y)) {
                         top.at(x, y - 1) = static_cast<uint8_t>(k);
-                        if ((chance.open(x, y - 1) & 1) && was(x, y - 2) < k) top.at(x, y - 2) = static_cast<uint8_t>(k);
+                        if (!sc.small() && (chance.open(x, y - 1) & 1) && was(x, y - 2) < k) top.at(x, y - 2) = static_cast<uint8_t>(k);
                     }
                     if (!high && was(x, y + 1) < k && r < chance.open(x - 1, y) && r < chance.open(x + 1, y) && (r & 1)) top.at(x, y + 1) = static_cast<uint8_t>(k);
                 }
@@ -590,7 +598,7 @@ struct Tiler::Impl {
 
         // The outer step of a shadow is broken where it falls on rough
         // ground: it is kept in three of four pairs of pixels.
-        const auto kept = [&](int x, int y) { return (chance.open(x & ~1, y & ~1) & 3) != 0; };
+        const auto kept = [&](int x, int y) { return (sc.small() ? chance.open(x, y) & 3 : chance.open(x & ~1, y & ~1) & 3) != 0; };
 
         // Every ground is drawn over the whole map; a pixel takes the ink of
         // the ground that lies there.
@@ -608,18 +616,21 @@ struct Tiler::Impl {
         if (any_air) {
             nook.assign(air.v.size(), 0);
             const auto open = [&](int x, int y) { return air.v[static_cast<std::size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)] != 0; };
+            // (in a smaller square for smaller tiles, and the counts with it)
+            const int r = sc.pick(2, 3, 4), area = (2 * r + 1) * (2 * r + 1);
+            const auto of = [&](int count) { return (count * area + 40) / 81; };
             for (int y = 0; y < h; ++y)
                 for (int x = 0; x < w; ++x) {
                     if (open(x, y)) continue;
                     int seen = 0, depth = 3;
-                    for (int dy = -4; dy <= 4; ++dy)
-                        for (int dx = -4; dx <= 4; ++dx) {
+                    for (int dy = -r; dy <= r; ++dy)
+                        for (int dx = -r; dx <= r; ++dx) {
                             if (!open(x + dx, y + dy)) continue;
                             ++seen;
                             depth = std::min(depth, std::max(dx < 0 ? -dx : dx, dy < 0 ? -dy : dy));
                         }
-                    if (depth == 1) nook[static_cast<std::size_t>(y) * w + x] = static_cast<int8_t>(seen <= 16 ? -2 : (seen <= 28 ? -1 : 0));
-                    else if (depth == 2) nook[static_cast<std::size_t>(y) * w + x] = static_cast<int8_t>(seen <= 10 ? -2 : (seen <= 20 ? -1 : 0));
+                    if (depth == 1) nook[static_cast<std::size_t>(y) * w + x] = static_cast<int8_t>(seen <= of(16) ? -2 : (seen <= of(28) ? -1 : 0));
+                    else if (depth == 2) nook[static_cast<std::size_t>(y) * w + x] = static_cast<int8_t>(seen <= of(10) ? -2 : (seen <= of(20) ? -1 : 0));
                 }
         }
         std::vector<Canvas> drawn(static_cast<std::size_t>(n));
@@ -650,24 +661,26 @@ struct Tiler::Impl {
                     const auto land = [&](int dx, int dy) { return !stack[static_cast<std::size_t>(at(x + dx, y + dy))].water; };
                     // How far the bank is, squared: the water is shallow
                     // along it, in two bands.
+                    const int far = sc.pick(2, 3, 4);
                     int bank = 99;
-                    for (int dy = -4; dy <= 4; ++dy)
-                        for (int dx = -4; dx <= 4; ++dx)
+                    for (int dy = -far; dy <= far; ++dy)
+                        for (int dx = -far; dx <= far; ++dx)
                             if (dx * dx + dy * dy < bank && land(dx, dy)) bank = dx * dx + dy * dy;
-                    if (bank <= 8 && ground.shallow_ramp >= 0 && ink.ramp == first_ramp[static_cast<std::size_t>(k)])
+                    if (bank <= sc.pick(2, 4, 8) && ground.shallow_ramp >= 0 && ink.ramp == first_ramp[static_cast<std::size_t>(k)])
                         ink.ramp = static_cast<uint8_t>(first_ramp[static_cast<std::size_t>(k)] + ground.shallow_ramp);
                     // The foam comes in and goes out with the wave: one row
                     // of it at the bank, broken; then two rows, the first
-                    // unbroken; then hardly any, and a dark wet line.
-                    const int step = water_phase(x - g.band, y - g.band, frame % kWaterFrames);
+                    // unbroken (one, on small tiles); then hardly any, and a
+                    // dark wet line.
+                    const int step = water_phase(x - g.band, y - g.band, frame % kWaterFrames, g.T);
                     const bool in = step >= 2 && step <= 4, out = step >= 6;
-                    const bool first = land(0, 1) || land(1, 0), second = !first && (land(0, 2) || land(2, 0) || land(1, 1));
+                    const bool first = land(0, 1) || land(1, 0), second = !first && !sc.small() && (land(0, 2) || land(2, 0) || land(1, 1));
                     const int share = first ? (in ? 4 : (out ? 1 : 3)) : (second && in ? 3 : 0);  // of four pixels
-                    if (land(0, -1) || land(-1, 0) || land(-1, -1)) tone -= 2;  // the bank's shadow, in two steps
-                    else if (land(0, -2) || land(-2, 0) || land(-1, -2) || land(-2, -1) || land(-2, -2)) tone -= 1;
+                    if (land(0, -1) || land(-1, 0) || land(-1, -1)) tone -= 2;  // the bank's shadow, in two steps (one on small tiles)
+                    else if (!sc.small() && (land(0, -2) || land(-2, 0) || land(-1, -2) || land(-2, -1) || land(-2, -2))) tone -= 1;
                     else if (ground.foam_ramp >= 0 && (chance.open(x, y) & 3) < share) foam.push_back(i);
                     else if (first && out) tone -= 1;
-                    else if (bank <= 18) tone += 1;  // the shallows
+                    else if (bank <= sc.pick(4, 10, 18)) tone += 1;  // the shallows
                 } else if (ground.molten) {
                     // Cooled where it meets other ground: a line of crust, of a kind of its own.
                     bool cooled = false;
@@ -680,13 +693,15 @@ struct Tiler::Impl {
                     // more pixels behind it, whose far side is broken.
                     int wet = 0;
                     if (ground.damp) {
+                        // (smaller tiles: the band behind the line is narrower)
+                        const int far = sc.pick(2, 3, 3);
                         int near = 99;
-                        for (int dy = -3; dy <= 3; ++dy)
-                            for (int dx = -3; dx <= 3; ++dx) {
+                        for (int dy = -far; dy <= far; ++dy)
+                            for (int dx = -far; dx <= far; ++dx) {
                                 const Ground& other = stack[static_cast<std::size_t>(at(x + dx, y + dy))];
                                 if (dx * dx + dy * dy < near && (other.water || other.molten)) near = dx * dx + dy * dy;
                             }
-                        wet = near <= 2 ? 2 : (near <= 5 || (near <= 10 && kept(x, y)) ? 1 : 0);
+                        wet = near <= 2 ? 2 : (near <= sc.pick(0, 4, 5) || (near <= sc.pick(4, 8, 10) && kept(x, y)) ? 1 : 0);
                     }
                     tone += wet * ground.damp;
                     const auto lower = [&](int dx, int dy) { return at(x + dx, y + dy) < k; };
@@ -703,7 +718,7 @@ struct Tiler::Impl {
                     const int beside = std::max(shade(0, -1), std::max(shade(-1, 0), shade(-1, -1)));
                     const int beyond = std::max(std::max(shade(0, -2), shade(-2, 0)), std::max(shade(-1, -2), std::max(shade(-2, -1), shade(-2, -2))));
                     if (beside) tone -= beside;
-                    else if (beyond >= 2 && (ground.straight || kept(x, y))) tone -= 1;
+                    else if (beyond >= 2 && !sc.small() && (ground.straight || kept(x, y))) tone -= 1;  // (one step on small tiles)
                 }
                 if (!nook.empty()) tone += nook[i];
                 ink.tone = Canvas::moved(ink.tone, tone);
@@ -729,7 +744,7 @@ struct Tiler::Impl {
                 for (int x = 0; x < w; x += 2) {
                     if (at(x, y) >= k) continue;
                     const bool first = at(x, y - 1) == k || at(x, y + 1) == k;
-                    const bool second = !first && ((at(x, y - 2) == k && at(x, y - 1) < k) || (at(x, y + 2) == k && at(x, y + 1) < k));
+                    const bool second = !first && !sc.small() && ((at(x, y - 2) == k && at(x, y - 1) < k) || (at(x, y + 2) == k && at(x, y + 1) < k));
                     if (!first && !second) continue;
                     c.set_at(static_cast<std::size_t>(y) * w + x,
                              Ink{static_cast<uint8_t>(first_ramp[static_cast<std::size_t>(k)] + ground.fringe), static_cast<uint8_t>(first ? 5 : 4), kCrisp});
@@ -763,7 +778,9 @@ struct Tiler::Impl {
     // away to be smoothed with it.
     void relief(Canvas& c, const Laid& laid) const {
         const int w = c.w, h = c.h, n = static_cast<int>(stack.size());
-        const int below = g.band - 4;  // how far a face hangs below the border
+        const int below = hang_max();  // how far a face hangs below the border
+        const int tall = sc.px(6);     // what stands this high casts a longer shadow, and its cut is lit in two rows
+        const int blades = sc.small() ? 1 : 2;  // rows of a face that blades hang over, or stand before
         const Grid& top = laid.top;
         const Grid& flat = laid.flat;
         const Grid& chance = laid.chance;
@@ -803,7 +820,7 @@ struct Tiler::Impl {
                     break;
                 }
                 // the last rows of raised ground above its border
-                for (int e = 1; !f.height && e <= g.band - 3 && e <= own && y + e < h; ++e) {
+                for (int e = 1; !f.height && e <= cover_max() && e <= own && y + e < h; ++e) {
                     const int height = own - raised(flat_at(x, y + e));
                     if (height == 0) continue;
                     const int over = height - hanging(here, height);
@@ -830,9 +847,10 @@ struct Tiler::Impl {
                     const bool rough = !stack[top.v[i]].straight;
                     const bool whole = !rough || (chance.open(x & ~1, y & ~1) & 3) != 0;
                     int shade = 0;
+                    // (on small tiles one step, and a second, broken, under what stands high)
                     if (level_at(x - 1, y - 1) > own) shade = 2;
-                    else if (level_at(x - 2, y - 2) > own) shade = whole || level_at(x - 2, y - 2) >= own + 6 ? 1 : 0;
-                    else if (level_at(x - 3, y - 3) >= own + 6) shade = rough && whole ? 1 : 0;
+                    else if (level_at(x - 2, y - 2) > own) shade = (sc.small() ? whole && level_at(x - 2, y - 2) >= own + tall : whole || level_at(x - 2, y - 2) >= own + tall) ? 1 : 0;
+                    else if (!sc.small() && level_at(x - 3, y - 3) >= own + tall) shade = rough && whole ? 1 : 0;
                     if (!shade || stack[top.v[i]].molten) continue;
                     Ink ink = c.px[i];
                     ink.tone = Canvas::moved(ink.tone, -shade);
@@ -846,7 +864,7 @@ struct Tiler::Impl {
                 Ink ink;
                 if (ground.face == Face::wall) {
                     // blades of the ground below stand before its foot
-                    if (f.border < 0 && stack[top.v[i]].teeth && d >= height - 1 && blade(x, y + height - d + 1) && (d == height || (chance.open(x, y) & 1))) continue;
+                    if (f.border < 0 && stack[top.v[i]].teeth && d > height - blades && blade(x, y + height - d + 1) && (d == height || (chance.open(x, y) & 1))) continue;
                     ink = cut[f.ground].px[i];
                     ink.ramp = static_cast<uint8_t>(ink.ramp + face_ramp[f.ground]);
                     // in the shadow of the eaves at its top, in two steps; dark where it stands on the ground, and where it ends
@@ -854,8 +872,8 @@ struct Tiler::Impl {
                     ink.tone = Canvas::moved(ink.tone, tone);
                 } else if (ground.face == Face::cut) {
                     // blades: of the ground above over the first rows (they are its own pixels), of the ground below before the last
-                    if (f.border >= 0 && ground.teeth && d <= 2 && blade(x, y - d + 1) && (d == 1 || (chance.open(x, y) & 1))) continue;
-                    if (f.border < 0 && stack[top.v[i]].teeth && d >= height - 1 && blade(x, y + height - d + 1) && (d == height || (chance.open(x, y) & 1))) continue;
+                    if (f.border >= 0 && ground.teeth && d <= blades && blade(x, y - d + 1) && (d == 1 || (chance.open(x, y) & 1))) continue;
+                    if (f.border < 0 && stack[top.v[i]].teeth && d > height - blades && blade(x, y + height - d + 1) && (d == height || (chance.open(x, y) & 1))) continue;
                     // the border above this column, and how it runs in the columns beside it
                     const int edge = y + f.border;
                     const auto up = [&](int dx, int dy) { return raised(flat_at(x + dx, edge + dy)) >= raised(f.ground); };
@@ -865,9 +883,9 @@ struct Tiler::Impl {
                     // in bands: lit along the top, darker towards the foot
                     int tone = 0;
                     if (d == 1) tone = 2;
-                    else if (d == 2 && height >= 6) tone = 1;
+                    else if (d == 2 && height >= tall) tone = 1;
                     else if (d == height) tone = -3;
-                    else if (d == height - 1 && height >= 4) tone = -2;
+                    else if (d == height - 1 && height >= sc.px(4)) tone = -2;
                     else if (2 * d > height + 1) tone = -1;
                     // gullies: under a notch of the border, and here and there; lit on their right
                     const auto gully = [&](int cx) {
@@ -881,10 +899,11 @@ struct Tiler::Impl {
                     // Its top ends in leaves: in steps two pixels wide, the
                     // face begins one to three rows down, and what is above
                     // it there is still the top (the same leaves, in light).
-                    const int skip = std::min<int>(chance.open(x & ~1, y + f.border) & 3, 2);
+                    // (on small tiles, steps of a pixel, and the face begins one or two rows down)
+                    const int skip = sc.small() ? chance.open(x, y + f.border) & 1 : std::min<int>(chance.open(x & ~1, y + f.border) & 3, 2);
                     if (f.border >= 0 && d <= skip) continue;
                     // blades of the ground below stand before its foot
-                    if (f.border < 0 && stack[top.v[i]].teeth && d >= height - 1 && blade(x, y + height - d + 1) && (d == height || (chance.open(x, y) & 1))) continue;
+                    if (f.border < 0 && stack[top.v[i]].teeth && d > height - blades && blade(x, y + height - d + 1) && (d == height || (chance.open(x, y) & 1))) continue;
                     ink = cut[f.ground].px[i];
                     ink.ramp = static_cast<uint8_t>(ink.ramp + face_ramp[f.ground]);
                     // in bands: a line of shade under the leaves of the top, darker toward the ground, darkest where it stands on it and where it ends
@@ -899,7 +918,7 @@ struct Tiler::Impl {
                     // without colour: what lies behind the face shows
                     if ((inks.colour(ink) >> 24) == 0) continue;
                     // blades of the ground below stand before its foot
-                    if (f.border < 0 && stack[top.v[i]].teeth && d >= height - 1 && blade(x, y + height - d + 1) && (d == height || (chance.open(x, y) & 1))) continue;
+                    if (f.border < 0 && stack[top.v[i]].teeth && d > height - blades && blade(x, y + height - d + 1) && (d == height || (chance.open(x, y) & 1))) continue;
                     // dark where it stands on the ground, and where it ends
                     int tone = d == height ? -1 : 0;
                     if (ends && d < height) tone -= 1;
@@ -908,7 +927,8 @@ struct Tiler::Impl {
                     ink = c.px[i];
                     ink.tone = Canvas::moved(ink.tone, d == 1 ? 1 : (d == height ? -3 : -2));
                 } else {
-                    const bool joint = ((x % 16) + 16) % 16 == 5;
+                    const int step = g.T / 2;  // boards a half tile long
+                    const bool joint = ((x % step) + step) % step == sc.px(5);
                     ink = Ink{static_cast<uint8_t>(face_ramp[f.ground]), static_cast<uint8_t>(joint ? 1 : (d == height ? 2 : 3)), kCrisp};
                 }
                 ink.kind = kCrisp;

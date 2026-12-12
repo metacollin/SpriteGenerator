@@ -115,12 +115,15 @@ enum class View : uint8_t { top, side };
 // kind scatter() puts.
 class DetailSet {
 public:
-    DetailSet(View view, const Tint& tint, uint64_t seed);
+    // `tile`: the size of the tiles of the maps it is for (16, 24 or 32): its
+    // things are drawn at that scale, and scattered as far apart.
+    DetailSet(View view, const Tint& tint, uint64_t seed, int tile = 32);
     ~DetailSet();
     DetailSet(const DetailSet&) = delete;
     DetailSet& operator=(const DetailSet&) = delete;
 
     View view() const;
+    int tile() const;
     const std::vector<Detail>& details() const;
     // The kinds there are, each once, in the order of details().
     std::vector<std::string> kinds() const;

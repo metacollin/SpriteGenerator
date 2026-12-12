@@ -77,6 +77,16 @@ struct Staging {
     int variants = 4;  // interiors per combination of corner codes
 };
 
+// The tile sizes there are: 16, 24 and 32 pixels.
+const std::vector<int>& tile_sizes();
+bool is_tile_size(int T);
+// The staging of tiles of T pixels (one of tile_sizes()): a band of a quarter
+// of a tile. Tiles of 32 pixels are smoothed as before (reach 3); those of 24
+// lightly (reach 2: runs of three pixels only); those of 16 not at all, as
+// tiles that small are drawn by hand. The rules that draw them read as far as
+// the band less the smoothing allows: 5, 4 and 4 pixels.
+Staging staging_for(int T);
+
 // The corner codes of a map of W x H tiles and the variant of each tile.
 struct CodeMap {
     int W = 0, H = 0;

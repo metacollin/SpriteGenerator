@@ -17,6 +17,7 @@ enum Ramps { kMain, kSunlit, kCool, kWhite, kYellow, kPink };
 enum Kinds : uint8_t { kGround = 0, kBlade = kCrisp, kFlower = kCrisp };
 
 // Flowers: w, v white petals (v in shade); y yellow; p, q pink (q in shade); e shadow.
+// Large white, small white, large pink, small pink, a yellow bud, a white one.
 const Motif kFlowers[] = {
     {3, 4, {".w.", "wyw", ".v.", ".e."}},
     {2, 3, {"wy", "v.", "e."}},
@@ -24,6 +25,24 @@ const Motif kFlowers[] = {
     {2, 2, {"p.", "qe"}},
     {1, 2, {"y", "e"}},
     {1, 2, {"w", "e"}},
+};
+// ... for tiles of 24 pixels
+const Motif kFlowers24[] = {
+    {3, 3, {".w.", "wyw", ".e."}},
+    {2, 2, {"wy", "e."}},
+    {3, 3, {".p.", "pyp", ".e."}},
+    {2, 2, {"p.", "qe"}},
+    {1, 2, {"y", "e"}},
+    {1, 2, {"w", "e"}},
+};
+// ... and of 16
+const Motif kFlowers16[] = {
+    {2, 2, {"wy", "e."}},
+    {1, 2, {"w", "e"}},
+    {2, 2, {"py", "e."}},
+    {1, 2, {"p", "e"}},
+    {1, 1, {"y"}},
+    {1, 1, {"w"}},
 };
 
 Ink mark(char ch, Ink under) {
@@ -41,15 +60,16 @@ Ink mark(char ch, Ink under) {
 const Ink kLitBlade{kSunlit, 7, kBlade}, kLitTip{kSunlit, 8, kBlade};
 const Ink kDarkBlade{kCool, 3, kBlade}, kRoot{kCool, 2, kBlade};
 
-// A tuft: blades fan out from a root at the bottom middle of a 7 x 6 box.
+// A tuft: blades fan out from a root at the bottom middle of a box 2 * half
+// + 1 pixels wide (7 x 6 for 32-pixel tiles), its foot `foot` rows down.
 // The left blades catch the light, the right ones are in shade.
-void tuft(Canvas& c, const Spot& s, int blades, int max_len) {
+void tuft(Canvas& c, const Spot& s, int blades, int max_len, int half = 3, int foot = 5) {
     FeatureRng r(s.id, salt("grass_tuft"));
-    const int rx = s.x + 3, ry = s.y + 5;
+    const int rx = s.x + half, ry = s.y + foot;
     // leans, left to right, no two the same
     int lean[5], n = 0;
-    for (int slot = -3; slot <= 3 && n < blades; ++slot) {
-        const int left = 3 - slot + 1;  // slots still to come, this one included
+    for (int slot = -half; slot <= half && n < blades; ++slot) {
+        const int left = half - slot + 1;  // slots still to come, this one included
         if (r.below(left) < blades - n) lean[n++] = slot;
     }
     const bool lit_first = r.chance(0.75);
@@ -95,37 +115,43 @@ Canvas draw_grass(Layout& L, const Where& where) {
     Grid level(w, h);
     for (std::size_t i = 0; i < level.v.size(); ++i) level.v[i] = static_cast<uint8_t>(a.v[i] + b.v[i]);
     // Blades of a lighter mass reach up into the darker one behind it.
-    teeth_up(level, L.noise(3), L.wrap());
+    const Scale S = L.scale();
+    teeth_up(level, L.noise(3), L.wrap(), S.small() ? 1 : 2);
     static const uint8_t kMassRamp[3] = {kCool, kMain, kSunlit};
     Canvas c(w, h, Ink{}, L.wrap());
     for (std::size_t i = 0; i < c.px.size(); ++i) c.px[i] = Ink{kMassRamp[level.v[i]], kMidTone, kGround};
 
-    // Medium scale: tufts, gathered in drifts so that stretches of grass stay calm.
+    // Medium scale: tufts, gathered in drifts so that stretches of grass stay
+    // calm. (Smaller tiles: smaller tufts, as many to a tile.)
     const Grid drift = L.blobs(4, vote, 0.44, 8);
-    for (const Spot& s : L.spots(5, 6.0, 7, 6)) {
-        if (!covered(s.x + 3, s.y + 5)) continue;  // its root is not on grass
-        const bool in_drift = at(drift, s.x + 3, s.y + 4) != 0;
+    const int half = S.pick(2, 2, 3), foot = S.pick(3, 4, 5);
+    const int len[3] = {S.pick(2, 3, 3), S.pick(2, 3, 4), S.pick(3, 4, 5)};
+    for (const Spot& s : L.spots(5, S.sparse(6.0), 2 * half + 1, foot + 1)) {
+        if (!covered(s.x + half, s.y + foot)) continue;  // its root is not on grass
+        const bool in_drift = at(drift, s.x + half, s.y + foot - 1) != 0;
         if (!in_drift && (s.id & 15) > 1) continue;
         const int size = static_cast<int>((s.id >> 8) % 10);
-        if (size < 3) tuft(c, s, 2, 3);
-        else if (size < 8 || s.rank == 0) tuft(c, s, 3, 4);
-        else tuft(c, s, 4, 5);  // the big ones stand out: not where they would come back all the time
+        if (size < 3) tuft(c, s, 2, len[0], half, foot);
+        else if (size < 8 || s.rank == 0) tuft(c, s, 3, len[1], half, foot);
+        else tuft(c, s, 4, len[2], half, foot);  // the big ones stand out: not where they would come back all the time
     }
     // Accents: flowers, a few together in small patches, one kind per patch,
     // and patches only here and there: most of the grass has none. (A flower
     // may stand in front of a tuft.)
     const Grid meadow = L.blobs(10, vote, 0.42, 10);
     const Grid kind_field = L.blobs(8, vote, 0.5, 10);
-    for (const Spot& s : L.spots(9, 4.2, 3, 4)) {
-        if (s.rank == 0 || at(meadow, s.x + 1, s.y + 2) == 0 || (s.id >> 24) % 4 == 0) continue;
+    const Motif* flowers = S.pick(kFlowers16, kFlowers24, kFlowers);
+    const int fw = S.pick(2, 3, 3), fh = S.pick(2, 3, 4);
+    for (const Spot& s : L.spots(9, 4.2, fw, fh)) {
+        if (s.rank == 0 || at(meadow, s.x + fw / 2, s.y + fh / 2) == 0 || (s.id >> 24) % 4 == 0) continue;
         bool on_grass = true;
-        for (int dy = 0; dy < 4; ++dy)
-            for (int dx = 0; dx < 3; ++dx) on_grass = on_grass && covered(s.x + dx, s.y + dy);
+        for (int dy = 0; dy < fh; ++dy)
+            for (int dx = 0; dx < fw; ++dx) on_grass = on_grass && covered(s.x + dx, s.y + dy);
         if (!on_grass) continue;
-        const bool pink = at(kind_field, s.x + 1, s.y + 1) != 0;
+        const bool pink = at(kind_field, s.x + fw / 2, s.y + fh / 2 - 1) != 0;
         const int size = static_cast<int>((s.id >> 8) % 3);  // 0 large, 1 small, 2 bud
         const int which = pink ? (size == 0 ? 2 : (size == 1 ? 3 : 4)) : (size == 0 ? 0 : (size == 1 ? 1 : 5));
-        stamp(c, kFlowers[which], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
+        stamp(c, flowers[which], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
     }
     return c;
 }
@@ -176,6 +202,16 @@ const Motif kMarks[] = {
     {2, 2, {"aa", ".a"}},
     {3, 1, {"dda"}},
 };
+// Smaller stones, of 16-pixel tiles: smaller marks, cracks and sprouts.
+const Motif kMarks16[] = {
+    {1, 1, {"d"}}, {1, 1, {"a"}}, {2, 1, {"da"}}, {1, 1, {"d"}}, {2, 1, {"dd"}}, {1, 1, {"a"}},
+};
+const Motif kCracks16[] = {
+    {3, 2, {"d..", ".dd"}}, {2, 3, {"d.", ".d", ".d"}}, {3, 2, {"dd.", "..d"}}, {2, 3, {".d", ".d", "d."}}, {3, 2, {"..d", "dd."}},
+};
+const Motif kSprouts16[] = {
+    {1, 2, {"t", "l"}}, {2, 2, {"t.", "lk"}}, {2, 2, {".t", "kl"}}, {1, 2, {"t", "l"}}, {2, 2, {"t.", ".l"}},
+};
 }  // namespace cobble
 
 Inks cobble_inks(const Tint& t) {
@@ -199,10 +235,12 @@ Inks cobble_inks(const Tint& t) {
 }
 
 Stones cobble_pieces(Layout& L) {
+    const Scale S = L.scale();
     SeedParams sp;
-    sp.min_dist = 8.0;
-    sp.max_dist = 11.5;
-    sp.clear = 4.0;
+    // (stones shrink less than the tiles do: a small stone is no stone at all)
+    sp.min_dist = S.sparse(8.0);
+    sp.max_dist = S.sparse(11.5);
+    sp.clear = S.sparse(4.0);
     RaceParams rp;
     rp.jitter = 500;
     rp.joints = false;
@@ -254,7 +292,8 @@ Canvas draw_cobble(Layout& L, const Where& where) {
                 if (tip) lab.at(x, y) = Labels::kWall;
             }
     }
-    const Grid depth = depth_in_region(lab, 3, wrap);
+    const Scale S = L.scale();
+    const Grid depth = depth_in_region(lab, S.small() ? 2 : 3, wrap);  // (small stones: a bevel of a pixel)
     // Moss: 0 none, 1 a cushion, 2 thick. It covers the joint and the stone
     // beside it as far as it swells.
     Grid green(w, h);
@@ -296,9 +335,10 @@ Canvas draw_cobble(Layout& L, const Where& where) {
     const auto flat = [&](int x, int y) {
         return (wrap ? depth.get(x, y) : depth.open(x, y)) >= 2 && relief_tone(depth, x, y, wrap) == 0;
     };
-    for (const Spot& s : L.spots(2, 5.0, 3, 2)) {
+    const Motif* marks = S.small() ? kMarks16 : kMarks;
+    for (const Spot& s : L.spots(2, 5.0, S.small() ? 2 : 3, S.small() ? 1 : 2)) {
         if ((s.id & 3) == 0) continue;
-        const Motif& m = kMarks[(s.id >> 8) % (sizeof kMarks / sizeof kMarks[0])];
+        const Motif& m = marks[(s.id >> 8) % (sizeof kMarks / sizeof kMarks[0])];
         const bool flip = ((s.id >> 16) & 1) != 0;
         for (int j = 0; j < m.h; ++j)
             for (int i = 0; i < m.w; ++i) {
@@ -320,21 +360,22 @@ Canvas draw_cobble(Layout& L, const Where& where) {
             c.set(x, y, Ink{kMoss, moss_tone(lit, dark, joint, under, read(green, x, y) == 2, read(W.speckle, x, y)), kCrisp});
         }
     // Hairline cracks. Like the marks above, every pixel of one is tested by itself.
-    for (const Spot& s : L.spots(7, weather == 1 ? 15.0 : 10.0, 6, 5)) {
-        const Motif& m = kCracks[(s.id >> 8) % (sizeof kCracks / sizeof kCracks[0])];
+    const Motif* cracks = S.small() ? kCracks16 : kCracks;
+    for (const Spot& s : L.spots(7, S.d(weather == 1 ? 15.0 : 10.0), S.small() ? 3 : 6, S.small() ? 3 : 5)) {
+        const Motif& m = cracks[(s.id >> 8) % (sizeof kCracks / sizeof kCracks[0])];
         const bool flip = ((s.id >> 16) & 1) != 0;
         for (int j = 0; j < m.h; ++j)
             for (int i = 0; i < m.w; ++i) {
                 const char ch = m.rows[j][flip ? m.w - 1 - i : i];
                 const int x = s.x + i, y = s.y + j;
-                if (ch == '.' || !c.has(x, y) || read(depth, x, y) < 2 || cushion(x, y)) continue;
+                if (ch == '.' || !c.has(x, y) || read(depth, x, y) < (S.small() ? 1 : 2) || cushion(x, y)) continue;
                 c.tone(x, y, -2);
             }
     }
     // Grass in the joints of old paving: a sprout stands where its foot is on a mossy joint.
     if (weather >= 2)
-        for (const Spot& s : L.spots(8, 7.0, 3, 3)) {
-            const Motif& m = kSprouts[(s.id >> 8) % (sizeof kSprouts / sizeof kSprouts[0])];
+        for (const Spot& s : L.spots(8, S.d(7.0), S.small() ? 2 : 3, S.small() ? 2 : 3)) {
+            const Motif& m = (S.small() ? kSprouts16 : kSprouts)[(s.id >> 8) % (sizeof kSprouts / sizeof kSprouts[0])];
             const int fx = s.x + 1, fy = s.y + m.h - 1;
             if (!c.has(fx, fy) || !cushion(fx, fy) || Labels::region(at(lab, fx, fy))) continue;
             if (where.cover && !Cover{where.cover, wrap}(fx, fy)) continue;
@@ -353,8 +394,8 @@ enum Kinds : uint8_t { kLens = 0, kSurface = 1, kLine = 2, kGlint = kCrisp };
 const int kWave = 32;  // the wave repeats every so many pixels sideways, and every half of that down
 }  // namespace water
 
-int water_phase(int wx, int wy, int frame) {
-    const int step = frame - floor_div(wx + 2 * wy, water::kWave / kWaterFrames);
+int water_phase(int wx, int wy, int frame, int T) {
+    const int step = frame - floor_div(wx + 2 * wy, T / kWaterFrames);
     return ((step % kWaterFrames) + kWaterFrames) % kWaterFrames;
 }
 
@@ -382,20 +423,22 @@ Canvas draw_water(Layout& L, const Where& where) {
     const LifeRule vote = life_rule("B5678/S45678");
     // Large scale: the swell. Long dark lenses, laid out at even spacing by an
     // activator-inhibitor automaton with a long sideways reach.
+    const Scale S = L.scale();
     TuringParams swell;
-    swell.r1 = 2.0;
-    swell.r2 = 4.4;
+    swell.r1 = S.d(2.0);
+    swell.r2 = S.d(4.4);
     swell.ratio = 1.25;
     swell.stretch_x = 3.0;
     const Grid lens = L.pattern(1, swell);
     // Medium scale: ripples. Short dashes from the same kind of automaton;
     // the top of each dash is a crest.
     TuringParams dashes;
-    dashes.r1 = 1.6;
-    dashes.r2 = 3.6;
+    dashes.r1 = S.d(1.6);
+    dashes.r2 = S.d(3.6);
     dashes.ratio = 1.5;
     dashes.stretch_x = 2.4;
     const Grid dash = L.pattern(2, dashes);
+    const int under = S.small() ? 1 : 2;  // how far below a calm crest its lens lies
     // ... gathered where the surface is ruffled; elsewhere it stays calm
     const Grid ruffled = L.blobs(3, vote, 0.46, 10);
     Canvas c(w, h, Ink{kMain, kMidTone, kSurface}, L.wrap());
@@ -406,7 +449,7 @@ Canvas draw_water(Layout& L, const Where& where) {
     const auto crest = [&](int x, int y) -> int {
         const bool rough = on(ruffled, x, y);
         const auto top = [&](int xx) {
-            return on(dash, xx, y) && !on(dash, xx, y - 1) && on(ruffled, xx, y) == rough && (rough || on(lens, xx, y + 2));
+            return on(dash, xx, y) && !on(dash, xx, y - 1) && on(ruffled, xx, y) == rough && (rough || on(lens, xx, y + under));
         };
         if (!top(x)) return 0;
         if (top(x - 1) && top(x + 1)) return 2;
@@ -416,7 +459,7 @@ Canvas draw_water(Layout& L, const Where& where) {
     // loop and a row lower for the other half, and draws in its ends just
     // before it moves. What shows at (x, y) in this frame: 0, or the crest's
     // 1 or 2, and whether it is one of ruffled water.
-    const auto step_at = [&](int x, int y) { return water_phase(x + L.ox(), y + L.oy(), where.frame); };
+    const auto step_at = [&](int x, int y) { return water_phase(x + L.ox(), y + L.oy(), where.frame, L.tile()); };
     const auto shown = [&](int x, int y, bool* rough) -> int {
         for (int lower = 0; lower < 2; ++lower) {
             const int home = y - lower, level = crest(x, home);
@@ -445,15 +488,16 @@ Canvas draw_water(Layout& L, const Where& where) {
             }
             c.set(x, y, ink);
         }
-    // Small scale: glints on a few crests, while they are up.
-    for (const Spot& s : L.spots(4, 7.0, 2, 3)) {
+    // Small scale: glints on a few crests, while they are up. (A pixel wide on small tiles.)
+    const int gw = S.small() ? 1 : 2;
+    for (const Spot& s : L.spots(4, S.d(7.0), gw, 3)) {
         // the spot's column, a little way down: the first bright crest pixel pair it meets
         for (int dy = 0; dy < 3; ++dy) {
             const int y = s.y + dy;
-            if (crest(s.x, y) != 2 || crest(s.x + 1, y) != 2 || !on(ruffled, s.x, y)) continue;
-            if (!covered(s.x, y) || !covered(s.x + 1, y) || step_at(s.x, y) > 1) break;
-            c.set(s.x, y, Ink{kFoam, 6, kGlint});
-            c.set(s.x + 1, y, Ink{kFoam, 7, kGlint});
+            if (crest(s.x, y) != 2 || crest(s.x + gw - 1, y) != 2 || !on(ruffled, s.x, y)) continue;
+            if (!covered(s.x, y) || !covered(s.x + gw - 1, y) || step_at(s.x, y) > 1) break;
+            c.set(s.x, y, Ink{kFoam, static_cast<uint8_t>(gw == 1 ? 7 : 6), kGlint});
+            if (gw == 2) c.set(s.x + 1, y, Ink{kFoam, 7, kGlint});
             break;
         }
     }
@@ -475,6 +519,23 @@ const Motif kPebbles[] = {
     {3, 2, {"hsd", ".de"}},
     {2, 2, {"hd", ".e"}},
     {2, 2, {"hs", "de"}},
+};
+// ... for tiles of 24 pixels, and of 16
+const Motif kPebbles24[] = {
+    {4, 3, {"hhs.", "ssdd", ".dee"}},
+    {3, 3, {"hs.", "sdd", ".de"}},
+    {3, 2, {"hsd", ".de"}},
+    {2, 2, {"hs", "de"}},
+    {2, 2, {"hd", ".e"}},
+    {2, 2, {"hs", "de"}},
+};
+const Motif kPebbles16[] = {
+    {3, 3, {"hs.", "sdd", ".de"}},
+    {3, 2, {"hsd", ".de"}},
+    {2, 2, {"hd", ".e"}},
+    {2, 2, {"hs", "de"}},
+    {2, 2, {"h.", ".e"}},
+    {2, 2, {"hd", ".e"}},
 };
 // Grit: d a darker grain, a a lighter one.
 const Motif kGrit[] = {
@@ -528,14 +589,17 @@ Canvas draw_dirt(Layout& L, const Where&) {
         stamp(c, kGrit[(s.id >> 8) % (sizeof kGrit / sizeof kGrit[0])], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
     }
     // Medium scale: pebbles, a few together where the ground is stony, and
-    // hardly any elsewhere.
+    // hardly any elsewhere. (Smaller tiles: smaller pebbles, as many to a tile.)
+    const Scale S = L.scale();
     const Grid stony = L.blobs(5, vote, 0.44, 10);
-    for (const Spot& s : L.spots(6, 6.0, 4, 4)) {
-        const bool bed = at(stony, s.x + 2, s.y + 2) != 0;
+    const Motif* pebbles = S.pick(kPebbles16, kPebbles24, kPebbles);
+    const int pw = S.pick(3, 4, 4), ph = S.pick(3, 3, 4);
+    for (const Spot& s : L.spots(6, S.d(6.0), pw, ph)) {
+        const bool bed = at(stony, s.x + pw / 2, s.y + ph / 2) != 0;
         if (s.rank == 0 || (s.id & 31) >= (bed ? 22u : 1u)) continue;
         const int size = static_cast<int>((s.id >> 8) % 12);
         const int which = size < 1 ? 0 : (size < 3 ? 1 : (size < 6 ? 2 : (size < 8 ? 3 : (size < 10 ? 4 : 5))));
-        stamp(c, kPebbles[which], s.x, s.y, false, mark);
+        stamp(c, pebbles[which], s.x, s.y, false, mark);
     }
     return c;
 }
@@ -553,6 +617,14 @@ const Motif kThings[] = {
     {3, 2, {"hsd", ".de"}},
     {2, 2, {"hd", ".e"}},
     {2, 2, {"wp", "pe"}},
+};
+// ... for tiles of 16 pixels (24 have those above)
+const Motif kThings16[] = {
+    {2, 2, {"wp", ".e"}},
+    {1, 2, {"w", "e"}},
+    {2, 2, {"hd", ".e"}},
+    {2, 1, {"hd"}},
+    {2, 2, {"w.", ".e"}},
 };
 const Motif kGrains[] = {
     {1, 1, {"d"}}, {2, 2, {"d.", ".d"}}, {1, 1, {"a"}}, {2, 1, {"dd"}}, {2, 2, {".d", "a."}},
@@ -600,9 +672,10 @@ Canvas draw_sand(Layout& L, const Where&) {
     // automaton; the upper edge of a band catches the light, the lower edge
     // casts a thin shadow. Only where the sand is rippled, and only along
     // stretches of at least three pixels.
+    const Scale S = L.scale();
     TuringParams bands;
-    bands.r1 = 1.7;
-    bands.r2 = 3.8;
+    bands.r1 = S.d(1.7);
+    bands.r2 = S.d(3.8);
     bands.ratio = 1.05;
     bands.stretch_x = 3.2;
     const Grid ripple = L.pattern(2, bands);
@@ -627,9 +700,11 @@ Canvas draw_sand(Layout& L, const Where&) {
         stamp(c, kGrains[(s.id >> 8) % (sizeof kGrains / sizeof kGrains[0])], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
     }
     // ... and now and then a shell or a stone.
-    for (const Spot& s : L.spots(5, 9.0, 3, 3)) {
+    const Motif* things = S.small() ? kThings16 : kThings;
+    const int tw = S.small() ? 2 : 3;
+    for (const Spot& s : L.spots(5, S.d(9.0), tw, tw)) {
         if (s.rank == 0 || (s.id & 7) >= 3u) continue;
-        stamp(c, kThings[(s.id >> 8) % (sizeof kThings / sizeof kThings[0])], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
+        stamp(c, things[(s.id >> 8) % (sizeof kThings / sizeof kThings[0])], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
     }
     return c;
 }
@@ -644,9 +719,20 @@ enum Kinds : uint8_t { kGap = 0, kBoard = 1 };
 // per tile, so that the lattice repeats with the tiles. Where the boards of
 // a row meet depends on the row, four rows to a cycle. (A board starts 3 to
 // 29 pixels into a tile, so that it lies across one tile border, well clear
-// of the next.)
+// of the next.) On smaller tiles all of it is smaller: rows a quarter of a
+// tile high, boards a tile long.
 const int kRowH = 8, kLen = 32;
 const int kOffset[4] = {5, 21, 12, 27};
+
+struct Dims {
+    int row, len;
+    int offset[4];
+};
+Dims dims_of(const Scale& S) {
+    Dims d{S.T / 4, S.T, {0, 0, 0, 0}};
+    for (int k = 0; k < 4; ++k) d.offset[k] = S.px(kOffset[k]);
+    return d;
+}
 
 // What one board looks like.
 struct Board {
@@ -664,7 +750,7 @@ uint8_t pick_ramp(uint64_t r) {
     return pick < 64 ? kOak : (pick < 84 ? kPaleWood : kDarkWood);
 }
 
-Board make_board(uint64_t id) {
+Board make_board(uint64_t id, const Scale& S) {
     FeatureRng r(id, salt("plank_board"));
     Board b;
     b.id = id;
@@ -674,11 +760,12 @@ Board make_board(uint64_t id) {
         b.tone[part] = static_cast<int8_t>(t == 0 ? -1 : (t == 9 ? 1 : 0));
     }
     const bool cut = r.chance(0.18);
-    if (cut) b.cut = 9 + r.below(14);
+    if (cut) b.cut = S.px(9) + r.below(S.px(14));
     if (r.chance(0.22)) {
-        b.knot_x = 4 + r.below(20);
-        b.knot_y = 2 + r.below(3);
+        b.knot_x = S.px(4) + r.below(S.px(20));
+        b.knot_y = S.pick(1, 1, 2) + r.below(3);
         if (b.cut >= 0 && b.knot_x <= b.cut + 2 && b.knot_x + 5 >= b.cut) b.knot_x = -1;  // not across the cut
+        if (S.small()) b.knot_x = -1;                                                      // no room on boards that narrow
     }
     // Grain: streaks that run the length of the board, time along the board.
     StreakParams sp;
@@ -687,7 +774,7 @@ Board make_board(uint64_t id) {
     sp.wander = 0.07;
     sp.split = 0.015;
     sp.birth = 0.006;
-    b.grain = transposed(streaks(5, kLen, sp, r.fork(1), false));
+    b.grain = transposed(streaks(S.T / 4 - 3, S.T, sp, r.fork(1), false));
     return b;
 }
 }  // namespace planks
@@ -717,6 +804,9 @@ Inks planks_inks(const Tint& t) {
 Canvas draw_planks(Layout& L, const Where& where) {
     using namespace planks;
     const int w = L.w(), h = L.h();
+    const Scale S = L.scale();
+    const Dims D = dims_of(S);
+    const int kRowH = D.row, kLen = D.len;  // (the lattice of this size of tile)
     // Weather. Boards turn silver one by one, split along the grain from an
     // end, and lose their corners; where the damp stays they are stained
     // dark, and moss grows out of the gaps between the rows. On an old floor
@@ -741,12 +831,12 @@ Canvas draw_planks(Layout& L, const Where& where) {
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const int wx = x + L.ox(), wy = y + L.oy();
-            const int row = floor_div(wy, kRowH), offset = kOffset[row & 3];
+            const int row = floor_div(wy, kRowH), offset = D.offset[row & 3];
             const int col = floor_div(wx - offset, kLen);
             const int lx = wx - offset - col * kLen, ly = wy - row * kRowH;  // position in the board
             auto it = boards.find({row, col});
             if (it == boards.end())
-                it = boards.emplace(std::make_pair(row, col), make_board(L.box_id(1, x - lx, y - ly, kLen, kRowH))).first;
+                it = boards.emplace(std::make_pair(row, col), make_board(L.box_id(1, x - lx, y - ly, kLen, kRowH), S)).first;
             const Board& b = it->second;
             // the gap under the row, and the joint where two boards meet end to end
             if (ly == kRowH - 1) {
@@ -775,8 +865,8 @@ Canvas draw_planks(Layout& L, const Where& where) {
             // a split along the grain, from one end of the board: open at the end, a hairline further in
             int split = 0;
             if (weather > 0 && static_cast<int>((age >> 8) % 100) < (weather == 1 ? 18 : 40)) {
-                const int at_row = 2 + static_cast<int>((age >> 16) % 3);
-                const int len = std::min(5 + static_cast<int>((age >> 24) % 9), last - first - 2);
+                const int at_row = S.pick(1, 1, 2) + static_cast<int>((age >> 16) % S.pick(1, 3, 3));
+                const int len = std::min(S.px(5) + static_cast<int>((age >> 24) % S.px(9)), last - first - 2);
                 const int from_end = ((age >> 20) & 1) ? last - lx : lx - first;
                 if (ly == at_row && from_end < len) split = from_end < 3 ? 3 : 2;
             }
@@ -784,14 +874,15 @@ Canvas draw_planks(Layout& L, const Where& where) {
             if (split) tone -= split;
             else if (ly == 0 || (lx == first && ly < kRowH - 2)) tone += 1;
             else if (ly == kRowH - 2 || lx == last) tone -= 1;
-            else if (b.knot_x >= 0 && lx >= b.knot_x && lx < b.knot_x + 4 && ly >= b.knot_y - 1 && ly <= b.knot_y + 1) {
+            else if (b.knot_x >= 0 && lx >= b.knot_x && lx < b.knot_x + S.pick(3, 3, 4) && ly >= b.knot_y - 1 && ly <= b.knot_y + 1) {
                 // a knot: a dark eye with a ring around it
                 static const char* kKnot[3] = {".dd.", "dkkd", ".dd."};
-                const char ch = kKnot[ly - b.knot_y + 1][lx - b.knot_x];
+                static const char* kKnot24[3] = {".d.", "dkd", ".d."};
+                const char ch = (S.T < 32 ? kKnot24 : kKnot)[ly - b.knot_y + 1][lx - b.knot_x];
                 tone -= ch == 'k' ? 3 : (ch == 'd' ? 1 : 0);
             } else if (b.grain.get(lx, ly - 1) != 0) {
                 tone -= 1;
-            } else if ((lx == first + 2 || lx == last - 2) && (ly == 2 || ly == kRowH - 4)) {
+            } else if (S.small() ? (lx == first + 1 || lx == last - 1) && ly == 1 : (lx == first + 2 || lx == last - 2) && (ly == 2 || ly == kRowH - 4)) {
                 tone -= 3;  // nails
             }
             if (weather > 0) {
