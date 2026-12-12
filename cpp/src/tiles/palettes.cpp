@@ -1,0 +1,261 @@
+// Tile generator: the palettes that a world can be painted in (see
+// materials.hpp).
+//
+// Two worlds have their colours chosen one by one, ramp by ramp, in the
+// material files. Every other palette is one of the two with its colours
+// turned: for each stuff (grass, water, stone ...) it says what becomes of
+// the colour that a ramp is built around, and the ramp is then built anew
+// around the new colour. So the tones of a ramp keep their order and their
+// drift of hue (shadows toward blue-violet, lights toward yellow) in every
+// palette, and the things of one stuff keep their differences: the sunlit
+// grass stays lighter than the grass in the cool patches, whatever colour
+// the two have become.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+
+#include "materials_internal.hpp"
+#include "spritegen/detmath.hpp"
+#include "spritegen/tiles/core.hpp"
+
+namespace spritegen::tiles {
+
+namespace {
+
+constexpr std::size_t kStuffs = static_cast<std::size_t>(Stuff::count);
+
+// What becomes of the colour of a stuff.
+struct Shift {
+    // Hue: `to + spread * (hue - from)`, the difference taken the short way
+    // round. `from` is where the stuff lies in the world painted over. A
+    // spread below 1 draws its hues together, above 1 it sets them further
+    // apart, and a negative one turns them over.
+    double from = 0, to = 0, spread = 1;
+    double kL = 1, dL = 0;  // lightness: kL * L + dL
+    double kC = 1, dC = 0;  // chroma: kC * C + dC
+    // Then a tint is mixed in: so much chroma of that hue. (What is nearly
+    // grey takes the hue of the tint; what has a colour of its own leans
+    // toward it.)
+    double tint = 0, tint_hue = 0;
+    double contrast = 1;  // of the ramp: scales its steps of lightness
+    // nothing becomes of it: the stuff keeps the colours of its world, bit for bit
+    bool none() const { return from == to && spread == 1 && kL == 1 && dL == 0 && kC == 1 && dC == 0 && tint == 0 && contrast == 1; }
+};
+
+// A biome: what becomes of every stuff of its world (of a world itself,
+// nothing), and the kinds of things that it has more or less of.
+struct Look {
+    Biome biome;
+    std::array<Shift, kStuffs> stuff;
+    std::vector<Plenty> plenty;
+    Shift& operator[](Stuff s) { return stuff[static_cast<std::size_t>(s)]; }
+    const Shift& operator[](Stuff s) const { return stuff[static_cast<std::size_t>(s)]; }
+};
+
+// One of the two worlds.
+Look world(int index, const char* name, const char* note, uint32_t sky_high, uint32_t sky_low) {
+    return Look{Biome{name, note, index, sky_high, sky_low}, {}, {}};
+}
+
+// A biome painted over one of them: its shifts are filled in by the caller.
+Look over(int index, const char* name, const char* note, uint32_t sky_high, uint32_t sky_low) { return world(index, name, note, sky_high, sky_low); }
+
+// The grass turning: still yellow-green in the sun, gold, amber in the
+// hollows. The moss is as green as ever, and the leaves are down.
+Look autumn() {
+    Look k = over(0, "autumn", "the grass turning gold and amber, leaves down, the moss as green as ever", lch(0.78, 0.055, 240), lch(0.92, 0.045, 85));
+    k[Stuff::grass] = {.from = 136, .to = 97, .spread = -3.0, .kL = 1.6, .dL = -0.391, .kC = 0.78};
+    k[Stuff::litter] = {.from = 60, .to = 38, .kC = 1.1};
+    k[Stuff::moss] = {.kC = 0.92, .tint = 0.010, .tint_hue = 100};
+    k[Stuff::water] = {.from = 240, .to = 244, .dL = -0.05, .kC = 0.78};
+    k[Stuff::earth] = {.from = 55, .to = 50, .dL = -0.015, .kC = 1.12};
+    k[Stuff::sand] = {.dL = -0.01, .kC = 0.9};
+    k.plenty = {{"leaves", 4.0, 450}, {"mushrooms", 2.5}, {"toadstools", 2.0}, {"flowers", 0.35}, {"tall grass", 0.8}};
+    return k;
+}
+
+// Hoarfrost on the grass, snow where the sand was, black water.
+Look frost() {
+    Look k = over(1, "frost", "hoarfrost on the grass, snow for sand, dark water", lch(0.80, 0.030, 250), lch(0.93, 0.015, 240));
+    k[Stuff::grass] = {.from = 153, .to = 185, .spread = -1.2, .kL = 2.6, .dL = -0.806, .kC = 0.25, .contrast = 0.7};
+    k[Stuff::moss] = {.dL = 0.04, .kC = 0.6};
+    k[Stuff::water] = {.from = 218, .to = 238, .kL = 2.0, .dL = -0.66, .kC = 0.65};
+    k[Stuff::earth] = {.dL = 0.05, .kC = 0.5};
+    k[Stuff::sand] = {.from = 78, .to = 245, .spread = 0, .dL = 0.085, .kC = 0.35, .contrast = 0.8};
+    k[Stuff::stone] = {.dL = 0.02, .kC = 0.7, .tint = 0.012, .tint_hue = 250};
+    k[Stuff::wood] = {.kC = 0.7, .tint = 0.008, .tint_hue = 260};
+    k[Stuff::straw] = {.dL = 0.04, .kC = 0.6};
+    k[Stuff::brick] = {.dL = -0.01, .kC = 0.8};
+    k[Stuff::bloom] = {.kC = 0.75};
+    k[Stuff::litter] = {.dL = -0.03, .kC = 0.6};
+    k[Stuff::gloom] = {.tint = 0.010, .tint_hue = 250};
+    k.plenty = {{"flowers", 0.15}, {"mushrooms", 0.0}, {"toadstools", 0.0}, {"lily pads", 0.0}, {"leaves", 0.5}, {"reeds", 0.6}, {"tall grass", 0.6},
+                {"tuft", 0.7}, {"puddle", 0.0}, {"vine", 0.5}, {"creeper", 0.5}, {"hanging moss", 0.7}};
+    return k;
+}
+
+// Grass like straw, red earth, water holes of turquoise.
+Look savanna() {
+    Look k = over(0, "savanna", "grass like straw, red earth, turquoise water", lch(0.74, 0.085, 235), lch(0.93, 0.050, 95));
+    k[Stuff::grass] = {.from = 136, .to = 97, .spread = 1.5, .kL = 2.24, .dL = -0.74, .kC = 0.66};
+    k[Stuff::moss] = {.from = 124, .to = 112, .dL = 0.03, .kC = 0.8};
+    k[Stuff::water] = {.from = 240, .to = 195, .dL = 0.04, .kC = 0.9};
+    k[Stuff::earth] = {.from = 55, .to = 43, .dL = 0.04, .kC = 1.35};
+    k[Stuff::sand] = {.from = 88, .to = 74, .dL = -0.02, .kC = 1.25};
+    k[Stuff::stone] = {.dL = 0.03, .kC = 0.8, .tint = 0.022, .tint_hue = 70};
+    k[Stuff::wood] = {.dL = 0.04, .kC = 0.75};
+    k[Stuff::brick] = {.from = 33, .to = 45, .dL = 0.08, .kC = 0.8};
+    k[Stuff::gloom] = {.tint = 0.020, .tint_hue = 40};
+    k.plenty = {{"tall grass", 0.5}, {"dry grass", 2.2}, {"flowers", 0.4}, {"mushrooms", 0.0}, {"toadstools", 0.0}, {"leaves", 0.3},
+                {"boulder", 1.6}, {"stone", 1.6}, {"lily pads", 0.5}, {"puddle", 0.0}, {"tuft", 0.7}, {"vine", 0.5}, {"hanging moss", 0.4}};
+    return k;
+}
+
+// Sour greens, peat, water the colour of tea.
+Look swamp() {
+    Look k = over(1, "swamp", "sour greens, peat, water the colour of tea", lch(0.62, 0.030, 170), lch(0.80, 0.045, 120));
+    k[Stuff::grass] = {.from = 153, .to = 123, .spread = 1.4, .kL = 2.07, .dL = -0.72, .kC = 0.95};
+    k[Stuff::moss] = {.from = 146, .to = 118, .dL = 0.06, .kC = 1.4};
+    k[Stuff::water] = {.from = 218, .to = 160, .spread = 0.8, .dL = -0.09, .kC = 0.6};
+    k[Stuff::white] = {.dL = -0.05, .tint = 0.030, .tint_hue = 125};
+    k[Stuff::earth] = {.dL = -0.10, .kC = 0.8};
+    k[Stuff::sand] = {.from = 78, .to = 82, .dL = -0.19, .kC = 0.75};
+    k[Stuff::stone] = {.dL = -0.05, .kC = 0.5, .tint = 0.030, .tint_hue = 140};
+    k[Stuff::wood] = {.dL = -0.07, .kC = 0.85};
+    k[Stuff::straw] = {.from = 78, .to = 88, .dL = -0.06, .kC = 0.9};
+    k[Stuff::brick] = {.dL = -0.04, .kC = 0.8};
+    k[Stuff::litter] = {.dL = -0.04, .kC = 0.8};
+    k[Stuff::gloom] = {.tint = 0.015, .tint_hue = 150};
+    k.plenty = {{"reeds", 1.3}, {"lily pads", 2.5}, {"mushrooms", 3.0}, {"toadstools", 2.5}, {"puddle", 5.0}, {"tall grass", 1.15}, {"flowers", 0.5},
+                {"vine", 1.6}, {"hanging moss", 1.6}, {"creeper", 1.3}};
+    return k;
+}
+
+// Ash over everything; what still has a colour is hot.
+Look ashlands() {
+    Look k = over(0, "ashlands", "ash on dead grass, black sand, basalt; what has colour is hot", lch(0.36, 0.030, 30), lch(0.70, 0.100, 60));
+    k[Stuff::grass] = {.from = 136, .to = 90, .spread = 2.0, .kL = 1.5, .dL = -0.43, .kC = 0.15, .contrast = 0.85};
+    k[Stuff::moss] = {.from = 124, .to = 110, .dL = -0.04, .kC = 0.45};
+    k[Stuff::water] = {.from = 240, .to = 215, .dL = -0.20, .kC = 0.32};
+    k[Stuff::white] = {.dL = -0.06, .kC = 0.6};
+    k[Stuff::earth] = {.kL = 0.75, .dL = -0.08, .kC = 0.35};
+    k[Stuff::sand] = {.dL = -0.40, .kC = 0.2, .contrast = 1.1};
+    k[Stuff::stone] = {.kL = 0.62, .kC = 0.6, .tint = 0.008, .tint_hue = 280};
+    k[Stuff::wood] = {.kL = 0.8, .dL = -0.16, .kC = 0.4};
+    k[Stuff::straw] = {.dL = -0.22, .kC = 0.45};
+    k[Stuff::brick] = {.dL = -0.10, .kC = 0.7};
+    k[Stuff::bloom] = {.from = 350, .to = 30, .spread = 0.3, .kC = 1.15};
+    k[Stuff::gloom] = {.dL = -0.03, .kC = 0.5};
+    k.plenty = {{"tall grass", 0.35}, {"flowers", 0.5}, {"mushrooms", 0.5}, {"toadstools", 0.5}, {"leaves", 0.0}, {"lily pads", 0.0}, {"reeds", 0.3},
+                {"boulder", 2.0}, {"stone", 2.0}, {"dry grass", 1.5}, {"tuft", 0.4}, {"vine", 0.3}, {"creeper", 0.3}, {"hanging moss", 0.3},
+                {"roots", 1.3}};
+    return k;
+}
+
+// Blue dusk that does not end; the small things give light.
+Look twilight() {
+    Look k = over(1, "twilight", "a blue dusk that does not end; the small things give light", lch(0.28, 0.070, 285), lch(0.62, 0.110, 340));
+    k[Stuff::grass] = {.from = 153, .to = 210, .spread = 2.6, .kL = 2.07, .dL = -0.813, .kC = 0.68};
+    k[Stuff::moss] = {.from = 146, .to = 172, .dL = 0.10, .kC = 1.35};
+    k[Stuff::water] = {.from = 218, .to = 285, .spread = 1.5, .kL = 1.3, .dL = -0.308, .kC = 1.05};
+    k[Stuff::white] = {.dL = -0.01, .tint = 0.040, .tint_hue = 200};
+    k[Stuff::earth] = {.from = 42, .to = 340, .dL = -0.10, .kC = 0.85};
+    k[Stuff::sand] = {.from = 78, .to = 300, .spread = 0, .dL = -0.14, .kC = 0.6};
+    k[Stuff::stone] = {.dL = -0.10, .kC = 0.7, .tint = 0.030, .tint_hue = 280};
+    k[Stuff::wood] = {.from = 46, .to = 10, .dL = -0.10, .kC = 0.7};
+    k[Stuff::straw] = {.dL = -0.12, .kC = 0.45, .tint = 0.020, .tint_hue = 290};
+    k[Stuff::brick] = {.from = 25, .to = 350, .dL = -0.08, .kC = 0.8};
+    k[Stuff::bloom] = {.from = 350, .to = 330, .dL = 0.04, .kC = 1.1};
+    k[Stuff::litter] = {.dL = -0.08, .kC = 0.6, .tint = 0.020, .tint_hue = 300};
+    k[Stuff::gloom] = {.dL = -0.02, .tint = 0.020, .tint_hue = 280};
+    k.plenty = {{"mushrooms", 4.0}, {"toadstools", 3.0}, {"flowers", 1.5}, {"lily pads", 1.5}, {"vine", 1.4}};
+    return k;
+}
+
+// Coral sand, clear water over it, everything in flower.
+Look lagoon() {
+    Look k = over(0, "lagoon", "coral sand, clear water over it, everything in flower", lch(0.72, 0.100, 235), lch(0.92, 0.040, 200));
+    k[Stuff::grass] = {.from = 136, .to = 134, .dL = 0.03, .kC = 1.06};
+    k[Stuff::water] = {.from = 240, .to = 205, .spread = 1.2, .dL = 0.07};
+    k[Stuff::earth] = {.from = 55, .to = 48, .dL = 0.03, .kC = 1.15};
+    k[Stuff::sand] = {.from = 88, .to = 90, .dL = 0.06, .kC = 0.6};
+    k[Stuff::stone] = {.dL = 0.04, .tint = 0.008, .tint_hue = 90};
+    k[Stuff::wood] = {.dL = 0.03};
+    k[Stuff::bloom] = {.kC = 1.15};
+    k.plenty = {{"flowers", 2.0}, {"lily pads", 1.5}, {"leaves", 0.3}, {"mushrooms", 0.5}, {"vine", 1.5}, {"creeper", 1.3}};
+    return k;
+}
+
+const std::vector<Look>& looks() {
+    static const std::vector<Look> all = {
+        world(0, "temperate", "green lawns, brown earth, blue water", 0xFFE4B884u, 0xFFF0DEBCu),
+        world(1, "pine coast", "blue-green grass, dark earth, teal water, warm stone", 0xFFA06E68u, 0xFFA0BEECu),
+        autumn(), frost(), savanna(), swamp(), ashlands(), twilight(), lagoon(),
+    };
+    return all;
+}
+
+const Look& look_of(const Tint& t) {
+    const std::vector<Look>& all = looks();
+    return all[static_cast<std::size_t>(std::clamp(t.biome, 0, static_cast<int>(all.size()) - 1))];
+}
+
+// degrees, the short way round: in (-180, 180]
+double turned(double d) {
+    while (d > 180) d -= 360;
+    while (d <= -180) d += 360;
+    return d;
+}
+
+}  // namespace
+
+const std::vector<Biome>& biomes() {
+    static const std::vector<Biome> all = [] {
+        std::vector<Biome> out;
+        for (const Look& k : looks()) out.push_back(k.biome);
+        return out;
+    }();
+    return all;
+}
+
+int find_biome(std::string_view name) {
+    const std::vector<Biome>& all = biomes();
+    for (std::size_t i = 0; i < all.size(); ++i)
+        if (name == all[i].name) return static_cast<int>(i);
+    return -1;
+}
+
+const Biome& biome_of(const Tint& t) {
+    const std::vector<Biome>& all = biomes();
+    return all[static_cast<std::size_t>(std::clamp(t.biome, 0, static_cast<int>(all.size()) - 1))];
+}
+
+int world_of(const Tint& t) { return look_of(t).biome.world; }
+
+Plenty plenty_of(const Tint& t, std::string_view kind) {
+    for (const Plenty& p : look_of(t).plenty)
+        if (kind == p.kind) return p;
+    return Plenty{"", 1.0, 0};
+}
+
+Ramp ramp_of(const Tint& t, Stuff stuff, double L, double C, double hue_deg, double contrast, double drift) {
+    const Look& look = look_of(t);
+    const Shift& s = look[stuff];
+    if (s.none()) return make_ramp(L, C, hue_deg, contrast, drift);
+    double hue = s.to + s.spread * turned(hue_deg - s.from);
+    double chroma = std::max(0.0, s.kC * C + s.dC);
+    if (s.tint > 0) {
+        double sn, cs, tn, tc;
+        detmath::sincos_sym(hue / 360.0, sn, cs);
+        detmath::sincos_sym(s.tint_hue / 360.0, tn, tc);
+        const double a = chroma * cs + s.tint * tc, b = chroma * sn + s.tint * tn;
+        chroma = std::sqrt(a * a + b * b);
+        if (chroma > 1e-9) hue = 360.0 * detmath::atan2_turns(b, a);
+    }
+    hue = turned(hue);
+    if (hue < 0) hue += 360;
+    return make_ramp(std::clamp(s.kL * L + s.dL, 0.16, 0.95), chroma, hue, contrast * s.contrast, drift);
+}
+
+}  // namespace spritegen::tiles

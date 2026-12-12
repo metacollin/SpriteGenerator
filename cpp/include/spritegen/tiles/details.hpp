@@ -23,6 +23,11 @@
 // before one of another kind so as to hide it: a thicket leaves a stone its
 // view. The choice at a place depends on the ground within a few tiles of it
 // and on nothing else: a map that grows keeps what it has.
+//
+// How much there is of each kind belongs to the biome (see Tint): an autumn
+// has leaves all over the lawn and the paving, a frost has no mushrooms and
+// few flowers, a swamp has more of what likes the wet. The two worlds that
+// the biomes are painted over have of everything as it was tuned.
 #pragma once
 
 #include <cstdint>
@@ -86,7 +91,9 @@ struct ScatterOptions {
 
 enum class View : uint8_t { top, side };
 
-// All the things of one world, drawn once and kept.
+// All the things of one world, drawn once and kept. The seed shapes them;
+// the tint gives them their colours, and its biome says how many of each
+// kind scatter() puts.
 class DetailSet {
 public:
     DetailSet(View view, const Tint& tint, uint64_t seed);

@@ -26,12 +26,33 @@ namespace spritegen::tiles {
 constexpr int kBaseReach = 5;
 constexpr int kCrispReach = 8;
 
-// What a material's inks are built from: the world's palette (biome) and a
-// seed that shifts the hues a little.
+// What a material's inks are built from: the world's palette (its biome: one
+// of biomes(), counted from 0) and a seed that shifts the hues a little.
 struct Tint {
     int biome = 0;
     uint64_t seed = 1;
 };
+
+// A palette that a world can be painted in. The first two are the worlds
+// whose colours were chosen one by one. Each of the others is one of those
+// two with its colours turned, stuff by stuff: all that is grass goes one
+// way, all that is stone another, and some stuffs are left as they are (the
+// wool of the rugs, the glow of the lava). What is drawn stays the same,
+// stone for stone and blade for blade: a tile of one biome can be told from
+// the same tile of another by its colours alone. A biome has its own habits
+// too: how much there is of each kind of small thing (see details.hpp).
+struct Biome {
+    const char* name;  // "temperate", "pine coast", "autumn" ...
+    const char* note;  // a line about it
+    int world;         // which of the two worlds it is painted over: 0 or 1
+    // a sky to go with it in side view: its colour high up, and low down
+    uint32_t sky_high, sky_low;
+};
+const std::vector<Biome>& biomes();
+// The number of the biome of that name; -1 if there is none.
+int find_biome(std::string_view name);
+// A number beyond the list counts as the nearest in it.
+const Biome& biome_of(const Tint& t);
 
 // Where a material is drawn.
 struct Where {

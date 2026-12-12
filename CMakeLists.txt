@@ -110,6 +110,7 @@ add_library(spritetiles STATIC
   cpp/src/tiles/materials_side.cpp
   cpp/src/tiles/materials_top.cpp
   cpp/src/tiles/paint.cpp
+  cpp/src/tiles/palettes.cpp
   cpp/src/tiles/preview.cpp
   cpp/src/tiles/scenes.cpp
   cpp/src/tiles/staged.cpp
@@ -147,6 +148,7 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_tiles_depth.cpp
     cpp/tests/test_tiles_more.cpp
     cpp/tests/test_tiles_details.cpp
+    cpp/tests/test_tiles_palettes.cpp
   )
   target_link_libraries(spritegen_tests PRIVATE spritegen spritetiles Threads::Threads)
   foreach(suite core golden classic_invariants detmath feature_rng model_identity model_relations genhooks model_reuse
@@ -165,7 +167,8 @@ if(SPRITEGEN_BUILD_TESTS)
                 side_seams side_alpha side_faces side_fit side_nooks
                 depth_water depth_raised depth_shadows
                 more_materials more_terrain
-                details_things details_scatter details_side weather_materials weather_terrain)
+                details_things details_scatter details_side details_biomes weather_materials weather_terrain
+                palettes_list palettes_inks palettes_terrain)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
 

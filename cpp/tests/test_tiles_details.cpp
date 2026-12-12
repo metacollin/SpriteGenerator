@@ -4,6 +4,8 @@
 //  * details_scatter: top-down, each kind keeps to its ground and to its distance from the border; things gather in
 //    drifts, keep out of each other's way and come in drawing order; a piece of a map agrees with the whole of it
 //  * details_side: things stand on floors, hang from ceilings and trail over edges, with free air before them
+//  * details_biomes: a biome colours the things of its world and has its own habits (leaves all over an autumn, no
+//    mushrooms in a frost); what is put still stands by the rules
 //  * weather_materials: moss grows out of the joints, more of it with the years; what is laid out stays where it is
 //  * weather_terrain: weathered stacks fit together from tiles; only what is built changes; levels mix in one stack
 #include <algorithm>
@@ -360,19 +362,98 @@ TEST_SUITE(details_things) {
     }
 }
 
-TEST_SUITE(details_scatter) {
-    const Staging g;
-    const int T = g.T;
-    struct Rule {
-        const char* kind;
-        const char* on;                // the materials its foot may stand on
-        int inside_min, inside_max;    // how far its foot keeps from the border of its ground (0: no limit)
-    };
-    const std::vector<Rule> rules = {
+namespace {
+
+// Where the top-down kinds may stand.
+struct TopRule {
+    const char* kind;
+    const char* on;                // the materials its foot may stand on
+    int inside_min, inside_max;    // how far its foot keeps from the border of its ground (0: no limit)
+};
+const std::vector<TopRule>& top_rules() {
+    static const std::vector<TopRule> rules = {
         {"boulder", "grass dirt sand cracked", 9, 0}, {"stone", "grass dirt sand cracked", 4, 0}, {"tall grass", "grass", 5, 0}, {"dry grass", "dirt sand cracked", 5, 0},
         {"flowers", "grass", 9, 0},                   {"lily pads", "water", 8, 40},              {"reeds", "water", 3, 6},      {"puddle", "dirt", 10, 0},
         {"leaves", "grass cobble planks", 6, 0},      {"mushrooms", "grass", 5, 0},
     };
+    return rules;
+}
+
+// Top-down things put on a map stand by the rules: each on the map, on the ground of its kind and drawn for it, at
+// its distance from the border, with room for what it stands on, out of the way of the others, in drawing order.
+// The kinds met are added to `seen`.
+void check_top_placement(const char* what, const DetailSet& set, const std::vector<Placed>& placed, const Grid& grounds, const std::vector<Ground>& stack,
+                         std::set<std::string>& seen) {
+    long outside = 0, off_ground = 0, undressed = 0, too_near = 0, too_far = 0, cramped = 0;
+    for (const Placed& p : placed) {
+        if (p.detail < 0 || p.detail >= static_cast<int>(set.details().size()) || p.x < 0 || p.y < 0 || p.x >= grounds.w || p.y >= grounds.h) {
+            ++outside;
+            continue;
+        }
+        const Detail& d = set.details()[static_cast<std::size_t>(p.detail)];
+        seen.insert(d.kind);
+        const TopRule* rule = nullptr;
+        for (const TopRule& r : top_rules())
+            if (d.kind == r.kind) rule = &r;
+        const Ground& on = ground_at(grounds, stack, p.x, p.y);
+        const std::string_view material = on.material ? on.material->name : "";
+        if (!rule || !listed(rule->on, material)) {
+            ++off_ground;
+            continue;
+        }
+        // it is drawn for the ground it stands on
+        undressed += !(d.suits & (material == "grass" ? kOnGrass : (material == "water" ? kOnWater : kOnBare)));
+        // its foot is `inside_min` pixels inside its ground at least: counting the pixels along the border as
+        // the first, all within inside_min - 1 of it are of its ground
+        too_near += !all_one(grounds, stack, p.x, p.y, rule->inside_min - 1);
+        too_far += rule->inside_max > 0 && all_one(grounds, stack, p.x, p.y, rule->inside_max);
+        // what keeps well inside its ground lies on it with all that it stands on
+        cramped += rule->inside_min >= 4 && !all_one(grounds, stack, p.x, p.y, std::min(d.radius + 1, 47));
+    }
+    CHECK(outside == 0, "%s: %ld things are put outside the map", what, outside);
+    CHECK(off_ground == 0, "%s: %ld things stand on ground that is not theirs", what, off_ground);
+    CHECK(undressed == 0, "%s: %ld things are not drawn for the ground they stand on", what, undressed);
+    CHECK(too_near == 0, "%s: %ld things stand too near the border of their ground", what, too_near);
+    CHECK(too_far == 0, "%s: %ld things stand too far from the border of their ground", what, too_far);
+    CHECK(cramped == 0, "%s: %ld things reach over the border of their ground", what, cramped);
+    CHECK(crowded(set, placed) == 0, "%s: %ld pairs of things stand in each other's room", what, crowded(set, placed));
+    CHECK(hidden(set, placed) == 0, "%s: %ld things stand before one of another kind and hide it", what, hidden(set, placed));
+    CHECK(out_of_order(set, placed) == 0, "%s: %ld things are out of drawing order", what, out_of_order(set, placed));
+}
+
+// how many things of a kind were put
+int count_of(const DetailSet& set, const std::vector<Placed>& placed, std::string_view kind) {
+    int n = 0;
+    for (const Placed& p : placed) n += set.details()[static_cast<std::size_t>(p.detail)].kind == kind;
+    return n;
+}
+
+// Things of two sets, one for one: how many differ in shape (size, foot, kind, what is opaque), and how many in
+// colour alone.
+struct Likeness {
+    int reshaped = 0, recoloured = 0;
+};
+Likeness likeness(const DetailSet& a, const DetailSet& b) {
+    Likeness out;
+    if (a.details().size() != b.details().size()) return {static_cast<int>(a.details().size() + b.details().size()), 0};
+    for (std::size_t i = 0; i < a.details().size(); ++i) {
+        const Detail& x = a.details()[i];
+        const Detail& y = b.details()[i];
+        bool same = x.kind == y.kind && x.image.width == y.image.width && x.image.height == y.image.height && x.foot_x == y.foot_x && x.foot_y == y.foot_y &&
+                    x.flat == y.flat && x.suits == y.suits && x.hold == y.hold && x.radius == y.radius;
+        for (std::size_t p = 3; same && p < x.image.rgba.size(); p += 4) same = x.image.rgba[p] == y.image.rgba[p];
+        out.reshaped += !same;
+        out.recoloured += same && x.image.rgba != y.image.rgba;
+    }
+    return out;
+}
+
+}  // namespace
+
+TEST_SUITE(details_scatter) {
+    const Staging g;
+    const int T = g.T;
+    const std::vector<TopRule>& rules = top_rules();
     std::set<std::string> seen;
     for (const TopCase& sc : top_cases())
         for (uint64_t seed = 1; seed <= 3; ++seed) {
@@ -384,41 +465,8 @@ TEST_SUITE(details_scatter) {
             const DetailSet set(View::top, tint, seed);
             const std::vector<Placed> placed = set.scatter(grounds, sc.stack, seed);
 
-            long outside = 0, off_ground = 0, undressed = 0, too_near = 0, too_far = 0, cramped = 0;
-            for (const Placed& p : placed) {
-                if (p.detail < 0 || p.detail >= static_cast<int>(set.details().size()) || p.x < 0 || p.y < 0 || p.x >= grounds.w || p.y >= grounds.h) {
-                    ++outside;
-                    continue;
-                }
-                const Detail& d = set.details()[static_cast<std::size_t>(p.detail)];
-                seen.insert(d.kind);
-                const Rule* rule = nullptr;
-                for (const Rule& r : rules)
-                    if (d.kind == r.kind) rule = &r;
-                const Ground& on = ground_at(grounds, sc.stack, p.x, p.y);
-                const std::string_view material = on.material ? on.material->name : "";
-                if (!rule || !listed(rule->on, material)) {
-                    ++off_ground;
-                    continue;
-                }
-                // it is drawn for the ground it stands on
-                undressed += !(d.suits & (material == "grass" ? kOnGrass : (material == "water" ? kOnWater : kOnBare)));
-                // its foot is `inside_min` pixels inside its ground at least: counting the pixels along the border as
-                // the first, all within inside_min - 1 of it are of its ground
-                too_near += !all_one(grounds, sc.stack, p.x, p.y, rule->inside_min - 1);
-                too_far += rule->inside_max > 0 && all_one(grounds, sc.stack, p.x, p.y, rule->inside_max);
-                // what keeps well inside its ground lies on it with all that it stands on
-                cramped += rule->inside_min >= 4 && !all_one(grounds, sc.stack, p.x, p.y, std::min(d.radius + 1, 47));
-            }
-            CHECK(outside == 0, "%s seed %d: %ld things are put outside the map", sc.name, static_cast<int>(seed), outside);
-            CHECK(off_ground == 0, "%s seed %d: %ld things stand on ground that is not theirs", sc.name, static_cast<int>(seed), off_ground);
-            CHECK(undressed == 0, "%s seed %d: %ld things are not drawn for the ground they stand on", sc.name, static_cast<int>(seed), undressed);
-            CHECK(too_near == 0, "%s seed %d: %ld things stand too near the border of their ground", sc.name, static_cast<int>(seed), too_near);
-            CHECK(too_far == 0, "%s seed %d: %ld things stand too far from the border of their ground", sc.name, static_cast<int>(seed), too_far);
-            CHECK(cramped == 0, "%s seed %d: %ld things reach over the border of their ground", sc.name, static_cast<int>(seed), cramped);
-            CHECK(crowded(set, placed) == 0, "%s seed %d: %ld pairs of things stand in each other's room", sc.name, static_cast<int>(seed), crowded(set, placed));
-            CHECK(hidden(set, placed) == 0, "%s seed %d: %ld things stand before one of another kind and hide it", sc.name, static_cast<int>(seed), hidden(set, placed));
-            CHECK(out_of_order(set, placed) == 0, "%s seed %d: %ld things are out of drawing order", sc.name, static_cast<int>(seed), out_of_order(set, placed));
+            const std::string what = std::string(sc.name) + " seed " + std::to_string(seed);
+            check_top_placement(what.c_str(), set, placed, grounds, sc.stack, seen);
 
             // most of the map stays calm, and where there is much of a thing it stands close
             std::vector<int> per_tile(static_cast<std::size_t>(m.W) * m.H, 0);
@@ -443,7 +491,7 @@ TEST_SUITE(details_scatter) {
             CHECK(!same_list(placed, set.scatter(grounds, sc.stack, seed + 100)), "%s seed %d: another seed puts the same things at the same places", sc.name,
                   static_cast<int>(seed));
         }
-    for (const Rule& r : rules) CHECK(seen.count(r.kind) == 1, "no %s on any of the maps", r.kind);
+    for (const TopRule& r : rules) CHECK(seen.count(r.kind) == 1, "no %s on any of the maps", r.kind);
 
     // ---- A piece of a map agrees with the whole: what stands at a place depends on the ground within a few tiles of
     // it. The whole map lies somewhere in a world (its corner at a place below zero, here), the piece at its place in
@@ -608,6 +656,103 @@ TEST_SUITE(details_side) {
         CHECK(a.inside >= 5 && a.apart == 0, "seed %d: of %d things well inside a piece of the map, %d are not those of the whole map", s, a.inside, a.apart);
     }
     for (const Rule& r : rules) CHECK(seen.count(r.kind) == 1, "no %s on any of the side maps", r.kind);
+}
+
+TEST_SUITE(details_biomes) {
+    const Staging g;
+    Staging tall;
+    tall.codes = 6;
+    const uint64_t seed = 1;
+    const std::vector<Biome>& all = biomes();
+    // the ground under every pixel of two maps (it is the same in every biome: see palettes_terrain)
+    const TopCase coast = top_cases()[0], village = top_cases()[1];
+    const Grid coast_grounds = Tiler(coast.stack, g, Tint{0, seed}, seed).grounds(coast.map(seed, g));
+    const Grid village_grounds = Tiler(village.stack, g, Tint{0, seed}, seed).grounds(village.map(seed, g));
+    const std::vector<Ground> side_stack = side_grounds();
+    const Grid side_ground = Tiler(side_stack, tall, Tint{0, seed}, seed).grounds(side_maps(seed, tall).terrain);
+
+    // how many of each kind there are on the two maps together, and in the side view
+    struct Counts {
+        std::vector<Placed> coast, village, side;
+    };
+    const auto dressed = [&](const DetailSet& top, const DetailSet& side) {
+        return Counts{top.scatter(coast_grounds, coast.stack, seed), top.scatter(village_grounds, village.stack, seed), side.scatter(side_ground, side_stack, seed)};
+    };
+    const auto on_maps = [&](const DetailSet& top, const Counts& c, const char* kind) { return count_of(top, c.coast, kind) + count_of(top, c.village, kind); };
+
+    std::set<std::string> seen;
+    for (std::size_t b = 2; b < all.size(); ++b) {
+        const char* const name = all[b].name;
+        const Tint tint{static_cast<int>(b), seed}, world{all[b].world, seed};
+        const DetailSet top(View::top, tint, seed), side(View::side, tint, seed);
+        const DetailSet world_top(View::top, world, seed), world_side(View::side, world, seed);
+
+        // ---- the things are those of its world in other colours
+        const Likeness lt = likeness(top, world_top), ls = likeness(side, world_side);
+        CHECK(lt.reshaped == 0 && ls.reshaped == 0, "%s: %d top-down things and %d side-view things have another shape than in its world", name, lt.reshaped, ls.reshaped);
+        CHECK(lt.recoloured * 2 >= static_cast<int>(top.details().size()) && ls.recoloured * 2 >= static_cast<int>(side.details().size()),
+              "%s: only %d of %zu top-down things and %d of %zu side-view things have other colours than in its world", name, lt.recoloured, top.details().size(),
+              ls.recoloured, side.details().size());
+
+        // ---- what it puts stands by the rules, and the same every time
+        const Counts mine = dressed(top, side), base = dressed(world_top, world_side);
+        check_top_placement((std::string(name) + ", coast").c_str(), top, mine.coast, coast_grounds, coast.stack, seen);
+        check_top_placement((std::string(name) + ", village").c_str(), top, mine.village, village_grounds, village.stack, seen);
+        CHECK(same_list(mine.coast, top.scatter(coast_grounds, coast.stack, seed)), "%s: the coast is dressed differently the second time", name);
+        CHECK(crowded(side, mine.side) == 0, "%s, side view: %ld pairs of things stand in each other's room", name, crowded(side, mine.side));
+        CHECK(!mine.coast.empty() && !mine.village.empty() && !mine.side.empty(), "%s: %zu, %zu and %zu things on the coast, in the village and in the side view", name,
+              mine.coast.size(), mine.village.size(), mine.side.size());
+        // Most of the map stays calm in every biome: nothing stands on half of the tiles. (What lies flat may lie
+        // all over it: the leaves of an autumn.)
+        for (const std::vector<Placed>* placed : {&mine.coast, &mine.village}) {
+            const int W = coast_grounds.w / g.T, H = coast_grounds.h / g.T;
+            std::vector<int> per_tile(static_cast<std::size_t>(W) * H, 0);
+            for (const Placed& p : *placed)
+                if (!top.details()[static_cast<std::size_t>(p.detail)].flat) ++per_tile[static_cast<std::size_t>(p.y / g.T) * W + p.x / g.T];
+            const int empty = static_cast<int>(std::count(per_tile.begin(), per_tile.end(), 0));
+            CHECK(empty * 2 >= W * H, "%s: something stands on all but %d of %d tiles", name, empty, W * H);
+        }
+
+        // ---- its habits
+        struct Habit {
+            const char* biome;
+            const char* kind;
+            int times;  // at least so many times as many as in its world; 0: none at all; -1: fewer than in its world
+        };
+        static const Habit habits[] = {
+            {"autumn", "leaves", 4},     {"autumn", "mushrooms", 1},   {"autumn", "flowers", -1},   {"frost", "mushrooms", 0}, {"frost", "lily pads", 0},
+            {"frost", "flowers", -1},    {"savanna", "mushrooms", 0},  {"savanna", "tall grass", -1}, {"savanna", "stone", 1}, {"swamp", "mushrooms", 2},
+            {"swamp", "puddle", 2},      {"ashlands", "leaves", 0},    {"ashlands", "lily pads", 0}, {"ashlands", "tall grass", -1}, {"ashlands", "boulder", 1},
+            {"twilight", "mushrooms", 2}, {"lagoon", "flowers", 1},
+        };
+        int known = 0;
+        for (const Habit& h : habits) {
+            if (std::string_view(h.biome) != name) continue;
+            ++known;
+            const int n = on_maps(top, mine, h.kind), was = on_maps(world_top, base, h.kind);
+            if (h.times == 0) CHECK(n == 0 && was > 0, "%s: %d %s (its world has %d)", name, n, h.kind, was);
+            else if (h.times < 0) CHECK(n < was, "%s: %d %s, its world has %d", name, n, h.kind, was);
+            else CHECK(n > was && n >= h.times * was, "%s: %d %s, its world has %d (at least %d times as many are its habit)", name, n, h.kind, was, h.times);
+        }
+        CHECK(known > 0, "%s: none of its habits is known here", name);
+        if (std::string_view(name) == "frost")
+            CHECK(count_of(side, mine.side, "toadstools") == 0 && count_of(side, mine.side, "flowers") <= count_of(world_side, base.side, "flowers"),
+                  "frost, side view: %d toadstools and %d flowers (its world has %d flowers)", count_of(side, mine.side, "toadstools"), count_of(side, mine.side, "flowers"),
+                  count_of(world_side, base.side, "flowers"));
+    }
+
+    // ---- the two worlds have of everything as it was tuned, whatever the biomes do: a tint beyond the list is the
+    // nearest biome, things and habits
+    {
+        const DetailSet first(View::top, Tint{0, seed}, seed), below(View::top, Tint{-4, seed}, seed);
+        const DetailSet last(View::top, Tint{static_cast<int>(all.size()) - 1, seed}, seed), beyond(View::top, Tint{static_cast<int>(all.size()) + 7, seed}, seed);
+        const Likeness low = likeness(first, below), high = likeness(last, beyond);
+        CHECK(low.reshaped == 0 && low.recoloured == 0 && high.reshaped == 0 && high.recoloured == 0, "a biome beyond the list has things of its own: %d, %d, %d, %d",
+              low.reshaped, low.recoloured, high.reshaped, high.recoloured);
+        CHECK(same_list(first.scatter(coast_grounds, coast.stack, seed), below.scatter(coast_grounds, coast.stack, seed)) &&
+                  same_list(last.scatter(coast_grounds, coast.stack, seed), beyond.scatter(coast_grounds, coast.stack, seed)),
+              "a biome beyond the list has habits of its own");
+    }
 }
 
 TEST_SUITE(weather_materials) {

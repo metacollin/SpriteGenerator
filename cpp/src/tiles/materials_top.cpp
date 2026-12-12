@@ -68,18 +68,18 @@ void tuft(Canvas& c, const Spot& s, int blades, int max_len) {
 Inks grass_inks(const Tint& t) {
     const double j = hue_jitter(t, "grass_hue", 6.0);
     Inks k;
-    if (t.biome == 0) {  // temperate
-        k.add(make_ramp(0.660, 0.150, 136 + j));
-        k.add(make_ramp(0.690, 0.156, 129 + j));  // sunlit: lighter and yellower
-        k.add(make_ramp(0.632, 0.138, 144 + j));  // cool: darker and bluer
+    if (world_of(t) == 0) {  // temperate
+        k.add(ramp_of(t, Stuff::grass, 0.660, 0.150, 136 + j));
+        k.add(ramp_of(t, Stuff::grass, 0.690, 0.156, 129 + j));  // sunlit: lighter and yellower
+        k.add(ramp_of(t, Stuff::grass, 0.632, 0.138, 144 + j));  // cool: darker and bluer
     } else {  // pine coast
-        k.add(make_ramp(0.610, 0.115, 153 + j));
-        k.add(make_ramp(0.640, 0.122, 145 + j));
-        k.add(make_ramp(0.582, 0.104, 162 + j));
+        k.add(ramp_of(t, Stuff::grass, 0.610, 0.115, 153 + j));
+        k.add(ramp_of(t, Stuff::grass, 0.640, 0.122, 145 + j));
+        k.add(ramp_of(t, Stuff::grass, 0.582, 0.104, 162 + j));
     }
-    k.add(make_ramp(0.93, 0.030, 95));
-    k.add(make_ramp(0.84, 0.160, 88));
-    k.add(make_ramp(0.70, 0.150, 350 + 3 * j));
+    k.add(ramp_of(t, Stuff::white, 0.93, 0.030, 95));
+    k.add(ramp_of(t, Stuff::bloom, 0.84, 0.160, 88));
+    k.add(ramp_of(t, Stuff::bloom, 0.70, 0.150, 350 + 3 * j));
     return k;
 }
 
@@ -160,18 +160,18 @@ const Motif kMarks[] = {
 Inks cobble_inks(const Tint& t) {
     const double j = hue_jitter(t, "cobble_hue", 12.0);
     Inks k;
-    if (t.biome == 0) {
-        k.add(make_ramp(0.50, 0.030, 55));            // earth between the stones
-        k.add(make_ramp(0.665, 0.018, 255 + j));      // cool grey
-        k.add(make_ramp(0.690, 0.030, 80 + j));       // warm grey
-        k.add(make_ramp(0.610, 0.034, 268 + j));      // slate
-        k.add(make_ramp(0.720, 0.048, 75 + j));       // sandstone
+    if (world_of(t) == 0) {
+        k.add(ramp_of(t, Stuff::earth, 0.50, 0.030, 55));            // earth between the stones
+        k.add(ramp_of(t, Stuff::stone, 0.665, 0.018, 255 + j));      // cool grey
+        k.add(ramp_of(t, Stuff::stone, 0.690, 0.030, 80 + j));       // warm grey
+        k.add(ramp_of(t, Stuff::stone, 0.610, 0.034, 268 + j));      // slate
+        k.add(ramp_of(t, Stuff::stone, 0.720, 0.048, 75 + j));       // sandstone
     } else {
-        k.add(make_ramp(0.46, 0.030, 40));
-        k.add(make_ramp(0.640, 0.030, 62 + j));
-        k.add(make_ramp(0.670, 0.040, 78 + j));
-        k.add(make_ramp(0.580, 0.026, 285 + j));
-        k.add(make_ramp(0.700, 0.055, 60 + j));
+        k.add(ramp_of(t, Stuff::earth, 0.46, 0.030, 40));
+        k.add(ramp_of(t, Stuff::stone, 0.640, 0.030, 62 + j));
+        k.add(ramp_of(t, Stuff::stone, 0.670, 0.040, 78 + j));
+        k.add(ramp_of(t, Stuff::stone, 0.580, 0.026, 285 + j));
+        k.add(ramp_of(t, Stuff::stone, 0.700, 0.055, 60 + j));
     }
     k.add(moss_ramp(t));  // where the weather has been at it
     return k;
@@ -340,17 +340,17 @@ int water_phase(int wx, int wy, int frame) {
 Inks water_inks(const Tint& t) {
     const double j = hue_jitter(t, "water_hue", 8.0);
     Inks k;
-    if (t.biome == 0) {
-        k.add(make_ramp(0.620, 0.115, 240 + j, 0.9));
-        k.add(make_ramp(0.760, 0.085, 222 + j));  // the light on the ripples
+    if (world_of(t) == 0) {
+        k.add(ramp_of(t, Stuff::water, 0.620, 0.115, 240 + j, 0.9));
+        k.add(ramp_of(t, Stuff::water, 0.760, 0.085, 222 + j));  // the light on the ripples
     } else {
-        k.add(make_ramp(0.560, 0.100, 218 + j, 0.9));
-        k.add(make_ramp(0.720, 0.075, 200 + j));
+        k.add(ramp_of(t, Stuff::water, 0.560, 0.100, 218 + j, 0.9));
+        k.add(ramp_of(t, Stuff::water, 0.720, 0.075, 200 + j));
     }
-    k.add(make_ramp(0.93, 0.030, 205));
+    k.add(ramp_of(t, Stuff::white, 0.93, 0.030, 205));
     // the shallows: the ground shows through
-    if (t.biome == 0) k.add(make_ramp(0.720, 0.085, 205 + j, 0.9));
-    else k.add(make_ramp(0.660, 0.070, 185 + j, 0.9));
+    if (world_of(t) == 0) k.add(ramp_of(t, Stuff::water, 0.720, 0.085, 205 + j, 0.9));
+    else k.add(ramp_of(t, Stuff::water, 0.660, 0.070, 185 + j, 0.9));
     return k;
 }
 
@@ -475,16 +475,16 @@ Ink mark(char ch, Ink under) {
 Inks dirt_inks(const Tint& t) {
     const double j = hue_jitter(t, "dirt_hue", 5.0);
     Inks k;
-    if (t.biome == 0) {
-        k.add(make_ramp(0.560, 0.075, 55 + j, 0.85));
-        k.add(make_ramp(0.600, 0.078, 62 + j, 0.85));  // dry: lighter and yellower
-        k.add(make_ramp(0.520, 0.070, 48 + j, 0.85));  // damp: darker and redder
-        k.add(make_ramp(0.640, 0.030, 70 + j));        // pebbles
+    if (world_of(t) == 0) {
+        k.add(ramp_of(t, Stuff::earth, 0.560, 0.075, 55 + j, 0.85));
+        k.add(ramp_of(t, Stuff::earth, 0.600, 0.078, 62 + j, 0.85));  // dry: lighter and yellower
+        k.add(ramp_of(t, Stuff::earth, 0.520, 0.070, 48 + j, 0.85));  // damp: darker and redder
+        k.add(ramp_of(t, Stuff::stone, 0.640, 0.030, 70 + j));        // pebbles
     } else {
-        k.add(make_ramp(0.500, 0.060, 42 + j, 0.85));
-        k.add(make_ramp(0.540, 0.064, 50 + j, 0.85));
-        k.add(make_ramp(0.460, 0.056, 34 + j, 0.85));
-        k.add(make_ramp(0.600, 0.028, 250 + j));
+        k.add(ramp_of(t, Stuff::earth, 0.500, 0.060, 42 + j, 0.85));
+        k.add(ramp_of(t, Stuff::earth, 0.540, 0.064, 50 + j, 0.85));
+        k.add(ramp_of(t, Stuff::earth, 0.460, 0.056, 34 + j, 0.85));
+        k.add(ramp_of(t, Stuff::stone, 0.600, 0.028, 250 + j));
     }
     return k;
 }
@@ -554,16 +554,16 @@ Ink mark(char ch, Ink under) {
 Inks sand_inks(const Tint& t) {
     const double j = hue_jitter(t, "sand_hue", 4.0);
     Inks k;
-    if (t.biome == 0) {
-        k.add(make_ramp(0.840, 0.075, 88 + j, 0.75));
-        k.add(make_ramp(0.870, 0.062, 92 + j, 0.75));  // bleached
-        k.add(make_ramp(0.900, 0.035, 60));            // shells
-        k.add(make_ramp(0.660, 0.025, 255));           // stones
+    if (world_of(t) == 0) {
+        k.add(ramp_of(t, Stuff::sand, 0.840, 0.075, 88 + j, 0.75));
+        k.add(ramp_of(t, Stuff::sand, 0.870, 0.062, 92 + j, 0.75));  // bleached
+        k.add(ramp_of(t, Stuff::white, 0.900, 0.035, 60));            // shells
+        k.add(ramp_of(t, Stuff::stone, 0.660, 0.025, 255));           // stones
     } else {
-        k.add(make_ramp(0.800, 0.065, 78 + j, 0.75));
-        k.add(make_ramp(0.830, 0.054, 84 + j, 0.75));
-        k.add(make_ramp(0.900, 0.030, 40));
-        k.add(make_ramp(0.600, 0.030, 280));
+        k.add(ramp_of(t, Stuff::sand, 0.800, 0.065, 78 + j, 0.75));
+        k.add(ramp_of(t, Stuff::sand, 0.830, 0.054, 84 + j, 0.75));
+        k.add(ramp_of(t, Stuff::white, 0.900, 0.030, 40));
+        k.add(ramp_of(t, Stuff::stone, 0.600, 0.030, 280));
     }
     return k;
 }
@@ -674,20 +674,20 @@ Board make_board(uint64_t id) {
 Inks planks_inks(const Tint& t) {
     const double j = hue_jitter(t, "planks_hue", 5.0);
     Inks k;
-    if (t.biome == 0) {
-        k.add(make_ramp(0.36, 0.050, 45 + j));          // the gaps between the boards
-        k.add(make_ramp(0.640, 0.095, 70 + j, 0.9));    // oak
-        k.add(make_ramp(0.668, 0.088, 75 + j, 0.9));    // a paler board
-        k.add(make_ramp(0.612, 0.094, 64 + j, 0.9));    // a darker one
-        k.add(make_ramp(0.632, 0.056, 74 + j, 0.9));    // a board that has lost its colour
-        k.add(make_ramp(0.640, 0.024, 80 + j, 0.9));    // one that sun and rain have turned silver
+    if (world_of(t) == 0) {
+        k.add(ramp_of(t, Stuff::wood, 0.36, 0.050, 45 + j));          // the gaps between the boards
+        k.add(ramp_of(t, Stuff::wood, 0.640, 0.095, 70 + j, 0.9));    // oak
+        k.add(ramp_of(t, Stuff::wood, 0.668, 0.088, 75 + j, 0.9));    // a paler board
+        k.add(ramp_of(t, Stuff::wood, 0.612, 0.094, 64 + j, 0.9));    // a darker one
+        k.add(ramp_of(t, Stuff::wood, 0.632, 0.056, 74 + j, 0.9));    // a board that has lost its colour
+        k.add(ramp_of(t, Stuff::wood, 0.640, 0.024, 80 + j, 0.9));    // one that sun and rain have turned silver
     } else {
-        k.add(make_ramp(0.30, 0.045, 30 + j));
-        k.add(make_ramp(0.550, 0.085, 46 + j, 0.9));
-        k.add(make_ramp(0.578, 0.078, 51 + j, 0.9));
-        k.add(make_ramp(0.522, 0.084, 41 + j, 0.9));
-        k.add(make_ramp(0.552, 0.048, 48 + j, 0.9));
-        k.add(make_ramp(0.565, 0.018, 62 + j, 0.9));
+        k.add(ramp_of(t, Stuff::wood, 0.30, 0.045, 30 + j));
+        k.add(ramp_of(t, Stuff::wood, 0.550, 0.085, 46 + j, 0.9));
+        k.add(ramp_of(t, Stuff::wood, 0.578, 0.078, 51 + j, 0.9));
+        k.add(ramp_of(t, Stuff::wood, 0.522, 0.084, 41 + j, 0.9));
+        k.add(ramp_of(t, Stuff::wood, 0.552, 0.048, 48 + j, 0.9));
+        k.add(ramp_of(t, Stuff::wood, 0.565, 0.018, 62 + j, 0.9));
     }
     k.add(moss_ramp(t));
     return k;

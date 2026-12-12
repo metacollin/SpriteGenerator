@@ -67,7 +67,7 @@ Inks inks(View view, const Tint& t) {
         for (int i = 0; i < 4; ++i) k.ramps[static_cast<std::size_t>(kStoneCool + i)] = stone.ramps[static_cast<std::size_t>(1 + i)];
         for (int i = 0; i < 6; ++i) k.ramps[static_cast<std::size_t>(kGrass + i)] = green.ramps[static_cast<std::size_t>(i)];
         // standing water takes the colour of its ground: the water's hue, muted
-        k.ramps[kWater] = t.biome == 0 ? make_ramp(0.540, 0.070, 238 + hue_jitter(t, "water_hue", 8.0)) : make_ramp(0.500, 0.060, 216 + hue_jitter(t, "water_hue", 8.0));
+        k.ramps[kWater] = world_of(t) == 0 ? ramp_of(t, Stuff::water, 0.540, 0.070, 238 + hue_jitter(t, "water_hue", 8.0)) : ramp_of(t, Stuff::water, 0.500, 0.060, 216 + hue_jitter(t, "water_hue", 8.0));
         k.ramps[kGlint] = water.ramps[2];
         k.ramps[kStraw] = thatch_inks(t).ramps[0];
     } else {
@@ -77,19 +77,19 @@ Inks inks(View view, const Tint& t) {
         for (int i = 0; i < 6; ++i) k.ramps[static_cast<std::size_t>(kGrass + i)] = earth.ramps[static_cast<std::size_t>(5 + i)];
         k.ramps[kWater] = water_inks(t).ramps[0];
         k.ramps[kGlint] = water_inks(t).ramps[2];
-        k.ramps[kStraw] = make_ramp(0.740, 0.090, 84 + gj);
+        k.ramps[kStraw] = ramp_of(t, Stuff::straw, 0.740, 0.090, 84 + gj);
     }
-    const bool cold = t.biome != 0;
-    k.ramps[kViolet] = make_ramp(0.600, 0.130, 300 + 2 * gj);
-    k.ramps[kRed] = make_ramp(0.600, 0.180, 28 + gj);
-    k.ramps[kCattail] = make_ramp(0.440, 0.070, 52 + gj);
-    k.ramps[kPad] = cold ? make_ramp(0.600, 0.095, 164 + gj) : make_ramp(0.640, 0.125, 146 + gj);
-    k.ramps[kLeafGold] = make_ramp(0.760, 0.135, 82 + gj);
-    k.ramps[kLeafRust] = make_ramp(0.620, 0.150, 50 + gj);
-    k.ramps[kLeafBrown] = make_ramp(0.500, 0.085, 42 + gj);
-    k.ramps[kCapRed] = make_ramp(0.560, 0.175, 27 + gj);
-    k.ramps[kMoss] = cold ? make_ramp(0.560, 0.105, 152 + gj) : make_ramp(0.580, 0.140, 132 + gj);
-    k.ramps[kRoot] = make_ramp(0.560, 0.072, 58 + gj);
+    const bool cold = world_of(t) != 0;
+    k.ramps[kViolet] = ramp_of(t, Stuff::bloom, 0.600, 0.130, 300 + 2 * gj);
+    k.ramps[kRed] = ramp_of(t, Stuff::bloom, 0.600, 0.180, 28 + gj);
+    k.ramps[kCattail] = ramp_of(t, Stuff::wood, 0.440, 0.070, 52 + gj);
+    k.ramps[kPad] = cold ? ramp_of(t, Stuff::moss, 0.600, 0.095, 164 + gj) : ramp_of(t, Stuff::moss, 0.640, 0.125, 146 + gj);
+    k.ramps[kLeafGold] = ramp_of(t, Stuff::litter, 0.760, 0.135, 82 + gj);
+    k.ramps[kLeafRust] = ramp_of(t, Stuff::litter, 0.620, 0.150, 50 + gj);
+    k.ramps[kLeafBrown] = ramp_of(t, Stuff::litter, 0.500, 0.085, 42 + gj);
+    k.ramps[kCapRed] = ramp_of(t, Stuff::bloom, 0.560, 0.175, 27 + gj);
+    k.ramps[kMoss] = cold ? ramp_of(t, Stuff::moss, 0.560, 0.105, 152 + gj) : ramp_of(t, Stuff::moss, 0.580, 0.140, 132 + gj);
+    k.ramps[kRoot] = ramp_of(t, Stuff::wood, 0.560, 0.072, 58 + gj);
     return k;
 }
 
@@ -221,11 +221,12 @@ int drift(uint64_t seed, int field, int wx, int wy) {
     return static_cast<int>((top * (P - fy) + bottom * fy + P * P / 2) / (P * P));
 }
 
-// how much of a kind there is at a place, of 1024
-int share(const KindRule& rule, uint64_t seed, int wx, int wy) {
+// How much of a kind there is at a place, of 1024: all of it where its field
+// of drifts lies above `low`, none where the field lies below.
+int share(const KindRule& rule, int low, uint64_t seed, int wx, int wy) {
     if (rule.drift < 0) return 1024;
     const int v = drift(seed, rule.drift, wx, wy);
-    return v <= rule.drift_low ? 0 : std::min(1024, (v - rule.drift_low) * 32);
+    return v <= low ? 0 : std::min(1024, (v - low) * 32);
 }
 
 bool listed(const char* list, std::string_view name) {
@@ -329,6 +330,13 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
         return g < stack.size() && stack[g].air;
     };
     const int scale = static_cast<int>(o.density * 1024.0 + 0.5);
+    // how much of each kind the biome has, and how far its drifts reach
+    std::vector<int> per_mille(rules.size()), low(rules.size());
+    for (std::size_t k = 0; k < rules.size(); ++k) {
+        const Plenty plenty = plenty_of(impl_->tint, rules[k].name);
+        per_mille[k] = std::min(1000, static_cast<int>(rules[k].per_mille * plenty.times + 0.5));
+        low[k] = rules[k].drift_low - plenty.wider;
+    }
     std::vector<Candidate> all;
 
     if (top) {
@@ -386,7 +394,7 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
                     if (!listed(rule.on, on) || deep < rule.inside_min || (rule.inside_max > 0 && deep > rule.inside_max)) continue;
                     const std::vector<int>& choice = of[k * detail::kDressCount + dress];
                     if (choice.empty()) continue;
-                    sum += static_cast<int64_t>(rule.per_mille) * scale * share(rule, seed, wx, wy);
+                    sum += static_cast<int64_t>(per_mille[k]) * scale * share(rule, low[k], seed, wx, wy);
                     if (lot >= sum) continue;
                     const int which = choice[static_cast<std::size_t>((hash >> 24) % choice.size())];
                     // room for what it stands on (but a kind that keeps to the border of its ground stands where it is put)
@@ -411,7 +419,7 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
                 // (what stands on soil stands in its turf)
                 const std::vector<int>& choice = of[k * detail::kDressCount + (hangs == 0 && on == "soil" ? detail::kInGrass : detail::kBare)];
                 if (choice.empty()) continue;
-                sum += static_cast<int64_t>(rule.per_mille) * scale * share(rule, seed, wx, wy);
+                sum += static_cast<int64_t>(per_mille[k]) * scale * share(rule, low[k], seed, wx, wy);
                 if (lot >= sum) continue;
                 const int which = choice[static_cast<std::size_t>((pick >> 24) % choice.size())];
                 const Made& m = made[static_cast<std::size_t>(which)];

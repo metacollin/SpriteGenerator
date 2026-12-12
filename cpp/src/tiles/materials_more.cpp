@@ -35,16 +35,16 @@ const Motif kGrit[] = {
 Inks cracked_inks(const Tint& t) {
     const double j = hue_jitter(t, "cracked_hue", 5.0);
     Inks k;
-    if (t.biome == 0) {
-        k.add(make_ramp(0.670, 0.066, 62 + j, 0.85));  // dry clay
-        k.add(make_ramp(0.694, 0.060, 68 + j, 0.85));  // bleached
-        k.add(make_ramp(0.645, 0.070, 55 + j, 0.85));  // redder, darker
-        k.add(make_ramp(0.800, 0.095, 96));            // straw
+    if (world_of(t) == 0) {
+        k.add(ramp_of(t, Stuff::earth, 0.670, 0.066, 62 + j, 0.85));  // dry clay
+        k.add(ramp_of(t, Stuff::earth, 0.694, 0.060, 68 + j, 0.85));  // bleached
+        k.add(ramp_of(t, Stuff::earth, 0.645, 0.070, 55 + j, 0.85));  // redder, darker
+        k.add(ramp_of(t, Stuff::straw, 0.800, 0.095, 96));            // straw
     } else {
-        k.add(make_ramp(0.635, 0.056, 52 + j, 0.85));  // a redder clay
-        k.add(make_ramp(0.662, 0.050, 60 + j, 0.85));
-        k.add(make_ramp(0.608, 0.060, 44 + j, 0.85));
-        k.add(make_ramp(0.760, 0.080, 100));
+        k.add(ramp_of(t, Stuff::earth, 0.635, 0.056, 52 + j, 0.85));  // a redder clay
+        k.add(ramp_of(t, Stuff::earth, 0.662, 0.050, 60 + j, 0.85));
+        k.add(ramp_of(t, Stuff::earth, 0.608, 0.060, 44 + j, 0.85));
+        k.add(ramp_of(t, Stuff::straw, 0.760, 0.080, 100));
     }
     return k;
 }
@@ -195,14 +195,14 @@ int lava_phase(int wx, int wy, int frame) {
 Inks lava_inks(const Tint& t) {
     const double j = hue_jitter(t, "lava_hue", 4.0);
     Inks k;
-    if (t.biome == 0) {
-        k.add(make_ramp(0.330, 0.030, 30 + j, 0.8));  // the crust: basalt
-        k.add(make_ramp(0.700, 0.185, 52 + j));       // the glow: orange, yellow where it is hottest, red where it cools
-        k.add(make_ramp(0.440, 0.120, 32 + j));       // crust in the light of the glow
+    if (world_of(t) == 0) {
+        k.add(ramp_of(t, Stuff::stone, 0.330, 0.030, 30 + j, 0.8));  // the crust: basalt
+        k.add(ramp_of(t, Stuff::glow, 0.700, 0.185, 52 + j));       // the glow: orange, yellow where it is hottest, red where it cools
+        k.add(ramp_of(t, Stuff::glow, 0.440, 0.120, 32 + j));       // crust in the light of the glow
     } else {
-        k.add(make_ramp(0.320, 0.026, 300 + j, 0.8)); // a colder stone
-        k.add(make_ramp(0.715, 0.180, 58 + j));       // and a yellower glow
-        k.add(make_ramp(0.440, 0.115, 36 + j));
+        k.add(ramp_of(t, Stuff::stone, 0.320, 0.026, 300 + j, 0.8)); // a colder stone
+        k.add(ramp_of(t, Stuff::glow, 0.715, 0.180, 58 + j));       // and a yellower glow
+        k.add(ramp_of(t, Stuff::glow, 0.440, 0.115, 36 + j));
     }
     return k;
 }
@@ -367,16 +367,16 @@ Bundle make_bundle(uint64_t id) {
 Inks thatch_inks(const Tint& t) {
     const double j = hue_jitter(t, "thatch_hue", 4.0);
     Inks k;
-    if (t.biome == 0) {
-        k.add(make_ramp(0.740, 0.095, 82 + j));   // straw
-        k.add(make_ramp(0.765, 0.088, 87 + j));   // a paler bundle
-        k.add(make_ramp(0.715, 0.088, 77 + j));   // an older one
-        k.add(make_ramp(0.420, 0.055, 62 + j));   // the dark under the straw
+    if (world_of(t) == 0) {
+        k.add(ramp_of(t, Stuff::straw, 0.740, 0.095, 82 + j));   // straw
+        k.add(ramp_of(t, Stuff::straw, 0.765, 0.088, 87 + j));   // a paler bundle
+        k.add(ramp_of(t, Stuff::straw, 0.715, 0.088, 77 + j));   // an older one
+        k.add(ramp_of(t, Stuff::straw, 0.420, 0.055, 62 + j));   // the dark under the straw
     } else {
-        k.add(make_ramp(0.660, 0.060, 78 + j));   // reed, greyed by the weather
-        k.add(make_ramp(0.685, 0.054, 84 + j));
-        k.add(make_ramp(0.635, 0.054, 72 + j));
-        k.add(make_ramp(0.380, 0.040, 60 + j));
+        k.add(ramp_of(t, Stuff::straw, 0.660, 0.060, 78 + j));   // reed, greyed by the weather
+        k.add(ramp_of(t, Stuff::straw, 0.685, 0.054, 84 + j));
+        k.add(ramp_of(t, Stuff::straw, 0.635, 0.054, 72 + j));
+        k.add(ramp_of(t, Stuff::straw, 0.380, 0.040, 60 + j));
     }
     return k;
 }
@@ -557,18 +557,18 @@ std::string carpet_design(int design) {
 Inks carpet_inks(const Tint& t) {
     const double j = hue_jitter(t, "carpet_hue", 4.0);
     Inks k;
-    if (t.biome == 0) {
-        k.add(make_ramp(0.500, 0.135, 25 + j, 0.9));   // madder red
-        k.add(make_ramp(0.770, 0.115, 85 + j, 0.9));   // gold
-        k.add(make_ramp(0.900, 0.035, 92, 0.9));       // undyed wool
-        k.add(make_ramp(0.360, 0.065, 262 + j, 0.9));  // indigo
-        k.add(make_ramp(0.520, 0.075, 150 + j, 0.9));  // moss green
+    if (world_of(t) == 0) {
+        k.add(ramp_of(t, Stuff::dye, 0.500, 0.135, 25 + j, 0.9));   // madder red
+        k.add(ramp_of(t, Stuff::dye, 0.770, 0.115, 85 + j, 0.9));   // gold
+        k.add(ramp_of(t, Stuff::dye, 0.900, 0.035, 92, 0.9));       // undyed wool
+        k.add(ramp_of(t, Stuff::dye, 0.360, 0.065, 262 + j, 0.9));  // indigo
+        k.add(ramp_of(t, Stuff::dye, 0.520, 0.075, 150 + j, 0.9));  // moss green
     } else {
-        k.add(make_ramp(0.560, 0.110, 38 + j, 0.9));   // terracotta
-        k.add(make_ramp(0.800, 0.095, 90 + j, 0.9));   // straw yellow
-        k.add(make_ramp(0.915, 0.025, 95, 0.9));
-        k.add(make_ramp(0.420, 0.070, 235 + j, 0.9));  // sea blue
-        k.add(make_ramp(0.580, 0.070, 175 + j, 0.9));  // verdigris
+        k.add(ramp_of(t, Stuff::dye, 0.560, 0.110, 38 + j, 0.9));   // terracotta
+        k.add(ramp_of(t, Stuff::dye, 0.800, 0.095, 90 + j, 0.9));   // straw yellow
+        k.add(ramp_of(t, Stuff::dye, 0.915, 0.025, 95, 0.9));
+        k.add(ramp_of(t, Stuff::dye, 0.420, 0.070, 235 + j, 0.9));  // sea blue
+        k.add(ramp_of(t, Stuff::dye, 0.580, 0.070, 175 + j, 0.9));  // verdigris
     }
     return k;
 }

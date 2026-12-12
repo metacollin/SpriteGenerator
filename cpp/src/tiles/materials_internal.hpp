@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 #include "spritegen/rng.hpp"
 #include "spritegen/tiles/automata.hpp"
@@ -11,6 +12,47 @@
 #include "spritegen/tiles/paint.hpp"
 
 namespace spritegen::tiles {
+
+// What a ramp is the colour of. The two worlds give every ramp its colour
+// one by one; a palette painted over one of them says what becomes of each
+// stuff: the grass turns, the water darkens, the stone stays as it is.
+enum class Stuff {
+    grass,   // green that turns with the seasons: lawn, turf, tufts, vines
+    moss,    // green that stays: moss, lichen, lily pads
+    water,
+    white,   // foam and glints, white petals, shells
+    earth,   // soil, dirt, clay
+    sand,
+    stone,   // cobbles, rock, pebbles, mortar, iron
+    wood,    // boards, beams, roots
+    straw,   // thatch, dry grass
+    brick,
+    bloom,   // petals and the hearts of flowers, the caps of toadstools
+    litter,  // fallen leaves
+    dye,     // the wool of the rugs
+    glow,    // lava
+    gloom,   // the wall in the background
+    count
+};
+
+// Which of the two worlds the palette of `t` is painted over: 0 or 1.
+int world_of(const Tint& t);
+
+// The ramp of a thing made of `stuff`, around the colour that it has in the
+// world that the palette of `t` is painted over (see make_ramp).
+Ramp ramp_of(const Tint& t, Stuff stuff, double L, double C, double hue_deg, double contrast = 1.0, double drift = 1.0);
+
+// How much there is of a kind of thing in a biome, against the two worlds
+// (see details.hpp).
+struct Plenty {
+    const char* kind;
+    double times = 1;  // 1 as much, 0 none, 3 three times as much
+    // Things lie in drifts: where a field that wanders over the map is high.
+    // So much lower may the field be here (of 1024) and the kind still be
+    // there: its drifts are wider, and with 1024 it is everywhere.
+    int wider = 0;
+};
+Plenty plenty_of(const Tint& t, std::string_view kind);
 
 // A shift of hue that belongs to a world: the same for every material that
 // asks under the same name.
@@ -141,7 +183,7 @@ inline uint8_t moss_tone(bool lit, bool dark, bool joint, bool under, bool thick
 // The green of the moss on built things.
 inline Ramp moss_ramp(const Tint& t) {
     const double j = hue_jitter(t, "grass_hue", 6.0);
-    return t.biome == 0 ? make_ramp(0.570, 0.125, 124 + j, 1.0, 0.5) : make_ramp(0.540, 0.095, 146 + j, 1.0, 0.5);
+    return world_of(t) == 0 ? ramp_of(t, Stuff::moss, 0.570, 0.125, 124 + j, 1.0, 0.5) : ramp_of(t, Stuff::moss, 0.540, 0.095, 146 + j, 1.0, 0.5);
 }
 
 }  // namespace spritegen::tiles
