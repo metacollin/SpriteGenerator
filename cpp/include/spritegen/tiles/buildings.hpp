@@ -19,6 +19,19 @@
 // ground to the right and below, the step before its door, its chimney and
 // the smoke that rises from it.
 //
+// Every building is seen in one projection: a point z pixels above the
+// ground at a depth gy (on the map, down the screen) is drawn z rows above
+// gy. So a wall that faces the south is seen whole; what lies flat or slopes
+// is seen from above and keeps its shape, a square a square and a circle a
+// circle (the top of a chimney, of a tower, of a stack); a wall that faces
+// east or west is not seen; and a line that runs straight back, on the
+// ground or along a roof, runs straight up the screen. Roofs rise 0.9 of
+// their run: a gable that faces the front stands 0.9 of half the front's
+// width above its eaves, and its roof runs straight back from it to the top
+// of the rectangle, which must leave it a tile and a half (else the house
+// has its gable along the front); the pyramids of slate on towers are
+// steeper, and their north faces are not seen.
+//
 // How a front is laid out: its places for windows are one to a tile, an odd
 // number of them, the door in the middle one. Which of them have windows is
 // a row of an elementary automaton that treats its left and its right
@@ -60,7 +73,7 @@ struct Building {
     int storeys = -1;  // 0 one storey, 1 two
     int wall = -1;     // 0 timber frame and plaster, 1 stone, 2 brick, 3 boards
     int roof = -1;     // 0 wooden shakes, 1 slate, 2 clay pantiles, 3 thatch
-    int shape = -1;    // 0 the gable along the front, 1 hipped, 2 the gable facing the front
+    int shape = -1;    // 0 the gable along the front, 1 hipped, 2 the gable facing the front (where its roof has room: see above)
     int paint = -1;    // of shutters and doors: 0 green, 1 blue, 2 red, 3 ochre
     int smoke = -1;    // 0 a cold chimney, 1 smoke rises from it
     // 0: the map's seed and the building's place choose
@@ -95,7 +108,10 @@ int building_choice(const Building& b, std::string_view key);
 // Says what is wrong with a building on a map of W x H tiles of `tile`
 // pixels, if anything is. (A town wall needs room for its court, which is
 // measured in pixels; the walls are of the same size in tiles at every size
-// of tile, so what is refused at one size is refused at the others.)
+// of tile, so what is refused at one size is refused at the others. A house
+// asked for a gable facing the front where its roof has no room to run back
+// is refused, the reason naming the height it needs; left to its seed, such
+// a house has its gable along the front.)
 bool check_building(const Building& b, int W, int H, std::string& error, int tile = kBuildingTile);
 // The building with every choice made: those left to the seed decided by it,
 // and the seed itself set. The choices do not depend on the size of the tiles.

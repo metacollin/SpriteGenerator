@@ -25,6 +25,24 @@ namespace {
 const int kGroundFloor = 64, kUpperFloor = 54;
 int front_height(const Scale& S, int storeys) { return storeys == 2 ? S.px(kGroundFloor) + S.px(kUpperFloor) : S.px(kGroundFloor); }
 
+// The pitch of the roofs, rise over run. A house is seen in one projection
+// (see buildings.hpp): a point z pixels above the ground at a depth gy is
+// drawn on row gy - z. A roof along the front shows its near slope and,
+// above its ridge, (1 - p) / 2 of its depth of the far slope (the rows above
+// ridge_top). A gable that faces the front rises kPitch times half the width
+// of the walls above the eaves, its roof running straight back up the screen
+// from it: the ridge from the apex, the side eaves from the corners.
+const double kPitch = 0.9;
+
+// A gable facing the front: how high it is, and how far back its roof runs,
+// in rows, so that the back of the ridge is the top of the rectangle. The
+// roof must run back a tile and a half (decided on tiles of 32, so the same
+// at every size); where the rectangle does not give it that, the house has
+// its gable along the front instead.
+int facing_gable(const Scale& S, int w) { return static_cast<int>(std::lround(kPitch * (S.T * w / 2 - S.px(4)))); }
+int facing_depth(const Scale& S, int w, int h, int storeys) { return S.T * h - front_height(S, storeys + 1) - facing_gable(S, w); }
+bool facing_fits(int w, int h, int storeys) { return facing_depth(Scale{}, w, h, storeys) >= 48; }
+
 // =========================================================== geometry ==
 
 // Where the parts of a house lie, in the pixels of its rectangle.
@@ -64,16 +82,17 @@ Geo geometry(const Scale& S, const Building& s) {
     g.ov = S.px(4);
     g.lip = S.small() ? 1 : 2;
     g.bb = S.small() ? 1 : 2;
-    g.shape = s.shape;
+    // (a gable asked to face the front where its roof has no room to run back has turned to the front: see facing_fits)
+    g.shape = s.shape == 2 && !facing_fits(s.w, s.h, s.storeys) ? 0 : s.shape;
     g.R = g.H - front_height(S, s.storeys + 1);
     g.eave = g.R + S.px(2);
     g.ridge_top = std::clamp(g.R / 8, S.px(5), S.px(9));
     g.ridge_bot = g.ridge_top + S.px(5);
     g.x0 = g.ov;
     g.x1 = g.W - g.ov;
-    if (s.shape == 1) g.xi = std::max(S.px(4), std::min((g.eave - g.ridge_bot) * 3 / 4, g.W / 2 - S.px(16)));
-    if (s.shape == 2) {
-        g.Gh = std::max(S.px(8), std::min((g.W / 2 - g.ov) * 4 / 5, g.R - S.px(16)));
+    if (g.shape == 1) g.xi = std::max(S.px(4), std::min((g.eave - g.ridge_bot) * 3 / 4, g.W / 2 - S.px(16)));
+    if (g.shape == 2) {
+        g.Gh = facing_gable(S, s.w);
         g.ya = g.R - g.Gh;
         g.D = g.ya;
         g.fall = static_cast<double>(g.Gh) / (g.W / 2 - 1 - g.x0);
@@ -332,8 +351,8 @@ Plan plan_front(const Scale& S, const Building& s, const Geo& g, FeatureRng& rng
             if (row2[static_cast<std::size_t>(i)] || i == mid)
                 plan.open.push_back({slot[static_cast<std::size_t>(i)], H - S.px(kHighTop), H - S.px(kHighBottom), half, false, shutters, boxes && i != mid,
                                      dusk && !lamps[static_cast<std::size_t>(i)]});
-    // (whether the gable has room for a window is decided as on tiles of 32, so that every size has it or none)
-    if (s.shape == 2 && (T == 32 ? g.Gh : geometry(Scale{}, s).Gh) >= 34) plan.open.push_back({W / 2, R - S.px(26), R - S.px(8), S.px(7), false, false, false, dusk});
+    // (a gable that faces the front is 40 pixels high at least on tiles of 32: there is always room for its window)
+    if (g.shape == 2) plan.open.push_back({W / 2, R - S.px(26), R - S.px(8), S.px(7), false, false, false, dusk});
     return plan;
 }
 
@@ -354,7 +373,7 @@ void draw_house(const Scale& S, Pic& p, const Building& s, const Tint& tint, int
     const int n = static_cast<int>(slot.size());
     const int rule = plan.rule;
     const int plinth = S.px(8);
-    const int top_y = s.shape == 2 ? g.ya : R;  // the highest row of the front
+    const int top_y = g.shape == 2 ? g.ya : R;  // the highest row of the front
     const auto in_front = [&](int x, int y) { return x >= x0 && x < x1 && y >= g.front_top(x) && y < H - plinth; };
 
     // ---- the wall
@@ -538,7 +557,7 @@ void draw_house(const Scale& S, Pic& p, const Building& s, const Tint& tint, int
         }
         timber_member(p, x0, sill_beam, x1, sill_beam + beam, false);
         for (const int x : posts) timber_member(p, x, head, x + (x == x0 || x == x1 - cp ? cp : ip), sill_beam, true);
-        if (s.shape == 2) {
+        if (g.shape == 2) {
             // the gable: a tie beam, a king post, and two struts out to the barge boards
             const int king = W / 2 - ip + 1;  // the king post's left column
             timber_member(p, x0, R, x1, R + beam, false);
@@ -594,7 +613,7 @@ void draw_house(const Scale& S, Pic& p, const Building& s, const Tint& tint, int
         p.put(x, y, r_main, roofing.tone(surf, u, v) + light);
         slope.at(x + p.M, y + p.M) = static_cast<uint8_t>(1 + surf);
     };
-    if (s.shape != 2) {
+    if (g.shape != 2) {
         const int band = g.ridge_bot - g.ridge_top;  // the rows of the ridge: five on tiles of 32
         for (int y = 0; y < g.eave; ++y)
             for (int x = 0; x < W; ++x) {
@@ -628,14 +647,14 @@ void draw_house(const Scale& S, Pic& p, const Building& s, const Tint& tint, int
                     }
                 }
             }
-        if (s.shape == 1)
+        if (g.shape == 1)
             for (int side = 0; side < 2; ++side) {
                 const auto mx = [&](int x) { return side == 0 ? x : W - 1 - x; };
                 // the edges of the hips: a lit cap, and its shade on the slope beside it
                 line(0, 0, g.xi, g.ridge_top, [&](int x, int y) { p.put(mx(x), y, r_main, side == 0 ? 7 : 5), p.put(mx(x), y + 1, r_main, side == 0 ? 6 : 2); });
                 line(g.xi, g.ridge_bot - 1, 0, g.eave - 1, [&](int x, int y) { p.put(mx(x), y, r_main, side == 0 ? 7 : 6), p.put(mx(x + 1), y, r_main, side == 0 ? 3 : 2); });
             }
-        if (s.shape == 0) {
+        if (g.shape == 0) {
             // the verge boards at the gable ends: three pixels on tiles of 32
             static const int lit[3] = {6, 5, 3}, dark[3] = {5, 4, 2};
             const int vw = S.px(3);
@@ -687,8 +706,15 @@ void draw_house(const Scale& S, Pic& p, const Building& s, const Tint& tint, int
             }
         }
     } else {
-        // a gable facing the front: two slopes, their courses along the ends
-        // of the house, their shingles in lines that run back from the barge boards
+        // A gable facing the front. Its roof runs straight back up the screen
+        // for D rows: the ridge from the apex, the side eaves from the corners,
+        // and its back edges climb from the side eaves to the back of the
+        // ridge. Each slope is a parallelogram: the one to the west, toward
+        // the light, lit, the other in shade. Their courses run along the side
+        // eaves, up the screen, their butts outward (v counts columns in from
+        // the eave); the joints between the shingles of a course run up the
+        // slope, as the barge boards do (u is the depth behind the front, the
+        // same all along one).
         const int rw = S.small() ? 1 : 2;  // the ridge: columns on either side of the middle
         for (int x = 0; x < W; ++x) {
             const int b = g.barge(x);
@@ -743,27 +769,30 @@ void draw_house(const Scale& S, Pic& p, const Building& s, const Tint& tint, int
     }
 
     cast_shadow(S, p, W, H);
-    // ---- the chimney: of brick, with a cap of stone and a pot on it
+    // ---- the chimney: a box of brick under a cap of stone, seen as everything is: its front whole, and the top
+    // of its cap from above, as deep as the box, the flue a dark hole in it. Its cap stands a little above the ridge.
     int flue_x, flue_y;
     {
-        int cx, base, top;
-        if (s.shape == 2) {
+        const int cw = S.px(12), cap = S.px(3), lid = S.px(8);  // its width; the rows of its cap's front; of its top, seen from above
+        int cx, base, crown;  // its middle; the foot of its front, on the roof; its highest row, the back of its top
+        if (g.shape == 2) {
+            // on the slope in shade, halfway back
             cx = W / 2 + W / 6;
             base = g.barge(cx) - g.D / 2;
-            top = g.barge(cx) - g.D - S.px(6);
+            crown = g.ya - g.D / 2 - S.px(10) - lid;
         } else {
             cx = rng.chance(0.5) ? W / 3 : W - W / 3;
-            if (s.shape == 1) cx = std::clamp(cx, g.xi + S.px(8), W - g.xi - S.px(8));
+            if (g.shape == 1) cx = std::clamp(cx, g.xi + S.px(8), W - g.xi - S.px(8));
             base = g.ridge_bot + S.px(10);
-            top = g.ridge_top - S.px(20);
+            crown = g.ridge_top - S.px(22);
         }
-        const int cw = S.px(12), a = cx - cw / 2, cap = S.px(3), pot = S.px(2);
-        for (int y = top + S.px(6); y < base + S.px(6); ++y)
+        const int a = cx - cw / 2, front = crown + lid;  // its left; the first row of its cap's front
+        for (int y = crown + S.px(2) + S.px(6); y < base + S.px(6); ++y)
             for (int x = a + cw; x < a + cw + S.px(5); ++x) p.shade(x, y, x < a + cw + S.px(3) ? -2 : -1);  // its shade on the roof
         const int bc = S.pick(3, 3, 4), bl = S.pick(4, 5, 6);  // a course of its bricks (three rows on smaller tiles, as on the walls), a brick
-        for (int y = top + cap; y < base; ++y)
+        for (int y = front + cap; y < base; ++y)
             for (int x = a; x < a + cw; ++x) {
-                const int v = y - (top + cap), u = x - a;
+                const int v = y - (front + cap), u = x - a;
                 const int course = v / bc, lv = v % bc;
                 const int lu = (u + (course % 2) * (bl / 2)) % bl;
                 if (lv == bc - 1 || lu == bl - 1) {
@@ -775,16 +804,27 @@ void draw_house(const Scale& S, Pic& p, const Building& s, const Tint& tint, int
                 else if (u >= cw - S.px(3)) tone -= 2;
                 p.put(x, y, kBrick, tone);
             }
-        for (int y = top; y < top + cap; ++y)
-            for (int x = a - 1; x < a + cw + 1; ++x) p.put(x, y, kStonePale, y == top ? 7 : (y == top + cap - 1 ? 3 : 5));
-        p.rect(a + S.px(2), top - pot, a + cw - S.px(2), top, kStonePale, 6);
-        p.rect(a + S.px(3), top - pot, a + cw - S.px(3), top - pot + 1, kJoint, 1);
-        if (snowy) {
-            for (int x = a - 1; x < a + cw + 1; ++x) p.put(x, top, kSnow, 8), p.put(x, top - 1, kSnow, x < a + S.px(2) || x >= a + cw - S.px(2) ? 7 : 8);
-            p.rect(a + S.px(3), top - pot, a + cw - S.px(3), top - pot + 1, kJoint, 1);
-        }
+        for (int y = front; y < front + cap; ++y)
+            for (int x = a - 1; x < a + cw + 1; ++x) {
+                const int tone = y == front ? 7 : (y == front + cap - 1 ? 3 : 5);
+                if (snowy && y == front) p.put(x, y, kSnow, 7);  // a lip of snow
+                else p.put(x, y, kStonePale, tone);
+            }
+        // the top: lit, its back and its left edge lighter; the flue, the far side of its inside a little lighter
+        // how far the flue lies in from the back and the front, from the sides (a slot, never a dot: wider on tiles of 16)
+        const int in = S.px(2), side = S.pick(1, 2, 3);
+        for (int y = crown; y < front; ++y)
+            for (int x = a - 1; x < a + cw + 1; ++x) {
+                if (y >= crown + in && y < front - in && x >= a + side && x < a + cw - side) {
+                    p.put(x, y, kJoint, y == crown + in ? 2 : 0);
+                    continue;
+                }
+                const bool rim = y == crown || x == a - 1;
+                if (snowy) p.put(x, y, kSnow, rim ? 8 : 7);
+                else p.put(x, y, kStonePale, rim ? 7 : (x == a + cw ? 5 : 6));
+            }
         flue_x = cx;
-        flue_y = top - pot;
+        flue_y = crown + lid / 2;
     }
 
     if (s.smoke == 1) smoke(S, p, flue_x, flue_y, frame);
@@ -794,14 +834,18 @@ void draw_house(const Scale& S, Pic& p, const Building& s, const Tint& tint, int
 void settle_house(Building& s, FeatureRng& rng) {
     const int H = 32 * s.h;
     if (s.storeys < 0) {
-        const bool roomy = H - front_height(Scale{}, 2) >= 40;
+        // (a house asked for a gable facing the front has one storey where two would leave its roof no room to run back)
+        const bool roomy = H - front_height(Scale{}, 2) >= 40 && !(s.shape == 2 && !facing_fits(s.w, s.h, 1));
         const double two = !roomy ? 0.0 : (s.h >= 6 ? 0.55 : 0.2);
         s.storeys = rng.chance(two) ? 1 : 0;
     } else {
         rng.next();
     }
     const double pick_shape = rng.uniform();
-    if (s.shape < 0) s.shape = pick_shape < 0.4 ? 0 : (pick_shape < 0.7 ? 1 : 2);
+    if (s.shape < 0) {
+        s.shape = pick_shape < 0.4 ? 0 : (pick_shape < 0.7 ? 1 : 2);
+        if (s.shape == 2 && !facing_fits(s.w, s.h, s.storeys)) s.shape = 0;  // no room for its roof to run back: the gable along the front
+    }
     const int wall = rng.below(4);
     if (s.wall < 0) s.wall = wall;
     const double pick_roof = rng.uniform();
@@ -816,6 +860,16 @@ void settle_house(Building& s, FeatureRng& rng) {
 std::string refuse_house(const Scale&, const Building& b) {
     if (b.storeys == 1 && 32 * b.h - front_height(Scale{}, 2) < 40)
         return "a house of two storeys needs 5 tiles of height at least, and this one has " + std::to_string(b.h);
+    if (b.shape == 2) {
+        // (storeys left to the seed: one, as settling makes it for a gable that faces the front)
+        const int storeys = std::max(b.storeys, 0);
+        if (!facing_fits(b.w, b.h, storeys)) {
+            int need = b.h;
+            while (!facing_fits(b.w, need, storeys)) ++need;
+            return "a house " + std::to_string(b.w) + " tiles wide" + (storeys ? " of two storeys" : "") + " needs " + std::to_string(need) +
+                   " tiles of height at least for its gable to face the front and its roof to run back from it, and this one has " + std::to_string(b.h);
+        }
+    }
     return "";
 }
 

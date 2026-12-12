@@ -9,6 +9,15 @@
 //  * a town wall is refused and passed alike at every size, and the height its refusal names is enough
 //  * smoke comes round in eight frames and stays above the roof; old roofs grow moss, frost lays snow, dusk lights
 //    the windows
+// and that every building is seen in one projection, at 16, 24 and 32 (buildings_perspective): a point z above the
+// ground at a depth gy is drawn z rows above gy, so that what lies flat keeps its shape and what runs straight back
+// runs straight up the screen
+//  * a gable that faces the front rises 0.9 of half the width of the walls above the eaves, and its roof runs straight
+//    back up the screen to the top of the rectangle: the ridge from the apex, the side eaves from the corners; a
+//    house has one only where its roof runs back a tile and a half, else its gable is along the front, and a map
+//    that asks for one where it has no room is refused, the reason naming the height it needs
+//  * a pyramid of slate covers all the top of its tower, its point above the middle of the top
+//  * the crown of a hall's round stack is seen whole from above: a circle, not a sliver
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -58,7 +67,10 @@ std::vector<Building> designs() {
         for (int roof = 0; roof < 4; ++roof)
             for (int shape = 0; shape < 3; ++shape) {
                 const int k = wall * 12 + roof * 3 + shape, storeys = k % 2;
-                out.push_back(make("house", 3 + k % 5, 4 + storeys + k % 4, 100 + static_cast<uint64_t>(k), storeys, wall, roof, shape));
+                Building b = make("house", 3 + k % 5, 4 + storeys + k % 4, 100 + static_cast<uint64_t>(k), storeys, wall, roof, shape);
+                std::string why;
+                while (!check_building(b, 80, 80, why) && b.h < 10) ++b.h;  // (a gable that faces the front needs room for its roof)
+                out.push_back(b);
             }
     for (uint64_t seed = 1; seed <= 6; ++seed) out.push_back(make("house", 4 + static_cast<int>(seed % 5), 5 + static_cast<int>(seed % 4), seed));
     int k = 0;
@@ -258,5 +270,133 @@ TEST_SUITE(sizes_buildings) {
             }
         CHECK(white_snow > (T * 6) * roof_rows / 2 && white_plain < 100 * area, "%d: %ld white pixels on a roof in frost, %ld in the temperate world", T, white_snow, white_plain);
         CHECK(warm > 100 * area, "%d: at dusk only %ld pixels of lit windows", T, warm);
+    }
+}
+
+namespace {
+
+// The topmost opaque row of column x of a building's picture, in rows of its rectangle; `none` if there is none.
+int top_of(const Image& img, int M, int x, int none = 1 << 20) {
+    for (int y = 0; y < img.height; ++y)
+        if (alpha(img.get(M + x, y)) == 255) return y - M;
+    return none;
+}
+
+double luma(uint32_t c) { return 0.299 * (c & 255) + 0.587 * ((c >> 8) & 255) + 0.114 * ((c >> 16) & 255); }
+
+}  // namespace
+
+TEST_SUITE(buildings_perspective) {
+    const Tint tint{0, 5};
+    for (const int T : {16, 24, 32}) {
+        const Scale S{T};
+        const int M = building_reach(T);
+        // A gable that faces the front: its roof runs straight back up the screen to the top of the rectangle.
+        for (const int w : {3, 5, 7}) {
+            Building b = make("house", w, 8, 11 + static_cast<uint64_t>(w), 0, 1, 1, 2);
+            b.smoke = 0;
+            const Image img = draw_building(b, tint, 9, 0, 0, T);
+            const int W = T * w, H = T * 8, x0 = S.px(4), R = H - S.px(64);
+            const int Gh = static_cast<int>(std::lround(0.9 * (W / 2 - x0)));
+            const int edge = top_of(img, M, 0), ridge = top_of(img, M, W / 2 - 1);
+            int rising = 0, gaps = 0;
+            for (int x = 1; x < W / 2; ++x) rising += top_of(img, M, x) > top_of(img, M, x - 1);
+            for (int y = edge; y < R; ++y) gaps += alpha(img.get(M, M + y)) != 255;
+            CHECK(ridge == 0 && edge >= Gh - 1 && edge <= Gh + S.px(4) + 1 && rising == 0 && gaps == 0,
+                  "%d: a house %d wide with its gable to the front: the ridge's back on row %d, the side eaves' back on row %d (the gable is %d high); "
+                  "%d columns where the back edge falls toward the ridge, %d gaps down the side eave",
+                  T, w, ridge, edge, Gh, rising, gaps);
+            // the slope to the west is lit, the one to the east in shade
+            double west = 0, east = 0;
+            int n = 0;
+            for (int y = R - Gh - (R - Gh) / 2; y < R - Gh; ++y)
+                for (int x = x0 + S.px(4); x < W / 2 - S.px(8); ++x, ++n) west += luma(img.get(M + x, M + y)), east += luma(img.get(M + W - 1 - x, M + y));
+            CHECK(n > 0 && west > east + 10.0 * n, "%d: a house %d wide: the slopes of its gable to the front are not lit and in shade (%.0f, %.0f)", T, w, west / std::max(n, 1),
+                  east / std::max(n, 1));
+        }
+        // A pyramid of slate covers all the top of its tower, its point above the middle; a tower of battlements
+        // shows its top as well.
+        for (const int roof : {0, 1}) {
+            const Building wall = make("rampart", 14, 16, 3, 0, 0, roof);
+            const Image img = draw_building(wall, tint, 9, 0, 0, T);
+            const int Tw = S.px(72), Ht = S.px(96) + S.px(32), gy0 = S.px(96) + S.px(32) - S.px(24), top = gy0 - Ht, front = gy0 + Tw - Ht;  // the tower behind on the left
+            long holes = 0;
+            for (int y = top; y < front; ++y)
+                for (int x = 0; x < Tw; ++x) holes += alpha(img.get(M + x, M + y)) != 255;
+            int high = 1 << 20, at = -1;
+            for (int x = -S.px(2); x < Tw + S.px(2); ++x)
+                if (top_of(img, M, x) < high) high = top_of(img, M, x), at = x;
+            CHECK(holes == 0, "%d: the top of a tower (%s) has %ld holes", T, roof ? "slate" : "battlements", holes);
+            if (roof == 1) {
+                CHECK(at >= Tw / 2 - 2 && at <= Tw / 2 + 1 && top - high >= Tw / 4 && top - high <= Tw, "%d: the point of a tower's roof is at column %d, %d rows above the top of %d",
+                      T, at, top - high, Tw);
+                double west = 0, east = 0;
+                int n = 0;
+                for (int y = top + Tw / 4; y < top + Tw / 2; ++y)
+                    for (int x = 1; x < Tw / 4 - 2; ++x, ++n) west += luma(img.get(M + x, M + y)), east += luma(img.get(M + Tw - 1 - x, M + y));
+                CHECK(n > 0 && west > east, "%d: the west face of a tower's roof is not lighter than the east (%.0f, %.0f)", T, west / std::max(n, 1), east / std::max(n, 1));
+            }
+        }
+        // The crown of a hall's stack, seen from above: narrow at its back, as wide as the stack across its middle.
+        {
+            Building hall = make("hall", 7, 7, 5, 0, 0, 0, 0);
+            hall.smoke = 0;
+            const Image img = draw_building(hall, tint, 9, 0, 0, T);
+            int hx = 0, hy = img.height;
+            for (int y = 0; y < img.height && hy == img.height; ++y)
+                for (int x = 0; x < img.width; ++x)
+                    if (alpha(img.get(x, y)) == 255) {
+                        hx = x, hy = y;
+                        break;
+                    }
+            const int sw = S.px(18);
+            const auto width = [&](int y) {
+                int n = 0;
+                for (int x = hx - sw; x <= hx + sw; ++x) n += x >= 0 && x < img.width && alpha(img.get(x, y)) == 255;
+                return n;
+            };
+            int widest = 0;
+            for (int y = hy; y <= hy + sw + S.px(4); ++y) widest = std::max(widest, width(y));
+            CHECK(width(hy) <= sw / 2 + 1 && widest >= sw, "%d: the crown of a stack is %d wide at its back and %d at the most (the stack: %d)", T, width(hy), widest, sw);
+        }
+    }
+
+    // A house has its gable to the front only where its roof runs back a tile and a half; a map that asks for one where
+    // it has no room is refused, the reason naming the height it needs; drawn all the same, the gable is along the front.
+    int facing = 0, cramped = 0;
+    for (uint64_t seed = 1; seed <= 120; ++seed) {
+        Building b = make("house", 3 + static_cast<int>(seed * 7 % 10), 4 + static_cast<int>(seed * 3 % 7), 0);
+        const Building s = settled(b, seed);
+        if (s.shape != 2) continue;
+        ++facing;
+        std::string why;
+        cramped += !check_building(s, 80, 80, why);
+    }
+    CHECK(facing > 5 && cramped == 0, "%d houses with their gables to the front, %d of them without room for their roofs", facing, cramped);
+    for (uint64_t seed = 1; seed <= 20; ++seed) CHECK(settled(make("house", 6, 5, 0), seed).shape != 2, "seed %d: a house 6 x 5 has its gable to the front", static_cast<int>(seed));
+    Building asked = make("house", 6, 5, 7, -1, -1, -1, 2);
+    std::string why;
+    const bool refused = !check_building(asked, 80, 80, why);
+    const std::size_t at = why.find("needs ");
+    CHECK(refused && at != std::string::npos, "a house 6 x 5 with its gable to the front is passed (%s)", why.c_str());
+    if (at != std::string::npos) {
+        const int need = std::atoi(why.c_str() + at + 6);
+        Building enough = asked, less = asked;
+        enough.h = need, less.h = need - 1;
+        std::string e1, e2;
+        CHECK(check_building(enough, 80, 80, e1) && !check_building(less, 80, 80, e2) && need > 5, "a gable to the front needs %d tiles of height, says the reason (%s)", need,
+              e1.c_str());
+        // left to the seed, the house the map asks for there has one storey
+        for (uint64_t seed = 1; seed <= 10; ++seed) {
+            Building b = make("house", 6, need, 0, -1, -1, -1, 2);
+            CHECK(settled(b, seed).storeys == 0 || check_building(settled(b, seed), 80, 80, e2), "seed %d: a house with its gable to the front has two storeys and no room",
+                  static_cast<int>(seed));
+        }
+    }
+    for (const int T : {16, 24, 32}) {
+        Building along = asked;
+        along.shape = 0;
+        CHECK(differing_pixels(draw_building(asked, tint, 9, 0, 0, T), draw_building(along, tint, 9, 0, 0, T)) == 0,
+              "%d: a gable to the front without room for its roof is not drawn along the front", T);
     }
 }

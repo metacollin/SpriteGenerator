@@ -295,15 +295,22 @@ void draw_hall(const Scale& S, Pic& p, const Building& s, const Tint& tint, int 
             }
         for (int x = lx0; x < lx1 + S.px(4); ++x) p.shade(x, ly1, -2), p.shade(x, ly1 + 1, -1);
     }
-    // ---- the stack: a round chimney of brick, banded with stone, two tiles above the ridge
+    // ---- the stack: a round chimney of brick, banded with stone, two tiles above the ridge. Seen as everything is,
+    // the front half of its round side shows, and the top of its crown whole: a circle that lies flat keeps its
+    // shape, a ring of stone round the dark flue, the far side of the flue's inside catching a little light.
     const int sx = h.stack_x, sw = S.px(18), base = ridge_bot + S.px(16), top = -S.px(26);
+    const int hc = S.px(3);                                                  // the rows of the crown's round side
+    const double r = sw / 2, rc = r + S.px(2), rh = r - S.px(2), yc = top - 1 - rc;  // the stack, its crown, the flue; the middle of the crown's top
     for (int y = top + S.px(6); y < base + S.px(6); ++y)  // its shade on the roof
         for (int x = sx + sw / 2; x < sx + sw / 2 + S.px(6); ++x)
             if (y > ridge_top) p.shade(x, y, x < sx + sw / 2 + S.px(4) ? -2 : -1);
     {
         const int band = S.px(24), stone = S.px(4), bc2 = S.px(4), bl2 = S.px(5);  // bands of stone; courses and bricks
-        for (int y = top; y < base; ++y)
-            for (int x = sx - sw / 2; x < sx + sw / 2; ++x) {
+        for (int x = sx - sw / 2; x < sx + sw / 2; ++x) {
+            // its side, from where it meets the crown (a half circle) down to the roof
+            const double dx = x + 0.5 - sx, edge = yc + hc + std::sqrt(std::max(0.0, r * r - dx * dx));
+            for (int y = static_cast<int>(std::floor(yc + hc)); y < base; ++y) {
+                if (y + 0.5 <= edge) continue;
                 // round: lit on the left, in shade on the right, in bands
                 const int u = x - (sx - sw / 2);
                 static const int across[18] = {4, 5, 6, 7, 7, 6, 6, 5, 5, 5, 4, 4, 4, 3, 3, 2, 2, 1};
@@ -315,17 +322,36 @@ void draw_hall(const Scale& S, Pic& p, const Building& s, const Tint& tint, int 
                 }
                 if (v % bc2 == bc2 - 1 || floor_mod(u + (v / bc2 % 2) * S.px(2), bl2) == bl2 - 1) tone -= 1;  // the courses of brick
                 p.put(x, y, kBrick, tone - (y < top + S.px(14) ? 1 : 0));                                   // soot near its top
-                if (y < top + S.px(14) && hash3(s.seed, x, y) % 3 == 0) p.put(x, y, kSoot, 3);
+                if (!S.small() && y < top + S.px(14) && hash3(s.seed, x, y) % 3 == 0) p.put(x, y, kSoot, 3);
             }
+        }
+        for (int x = sx - sw / 2 - S.px(2); x < sx + sw / 2 + S.px(2); ++x) {
+            const double dx = x + 0.5 - sx;
+            if (std::abs(dx) >= rc) continue;
+            // the crown's round side, under the front of its top
+            const int first = static_cast<int>(std::floor(yc + std::sqrt(rc * rc - dx * dx) + 0.5));
+            for (int k = 0; k < hc; ++k) p.put(x, first + k, kStonePale, k == 0 ? 7 : (k == hc - 1 ? 3 : 5));
+            // its top: the ring of stone, sooty, lit toward the upper left; in the flue the inside of its far side,
+            // which faces us, brick by the rim and darker the deeper it goes
+            for (int y = static_cast<int>(std::floor(yc - rc)); y < first; ++y) {
+                const double dy = y + 0.5 - yc, d2 = dx * dx + dy * dy;
+                if (d2 > rc * rc) continue;
+                if (d2 <= rh * rh) {
+                    const double deep = dy + std::sqrt(rh * rh - dx * dx);  // below the far rim
+                    if (deep < S.px(4)) p.put(x, y, kBrick, deep < S.px(2) ? 3 : 2);
+                    else p.put(x, y, kSoot, deep < S.px(8) ? 2 : 1);
+                    continue;
+                }
+                if (!S.small() && d2 < (rh + S.px(2)) * (rh + S.px(2)) && hash3(s.seed, x, y) % 3 == 0) {
+                    p.put(x, y, kSoot, 3);
+                    continue;
+                }
+                p.put(x, y, kStonePale, dx + dy < -0.5 * rc ? 5 : (dx + dy > 0.6 * rc ? 3 : 4));
+            }
+        }
     }
-    for (int x = sx - sw / 2 - S.px(2); x < sx + sw / 2 + S.px(2); ++x) {  // the crown, and the dark mouth of the flue
-        p.put(x, top - 1, kStonePale, 7);
-        p.put(x, top, kStonePale, 5);
-        p.put(x, top + 1, kStonePale, 3);
-    }
-    for (int x = sx - sw / 2 + S.px(2); x < sx + sw / 2 - S.px(2); ++x) p.put(x, top - 2, kSoot, 1), p.put(x, top - 3, kStonePale, 6);
     cast_shadow(S, p, W, H);
-    if (s.smoke == 1) smoke(S, p, sx - S.px(2), top - S.px(4), frame, true);
+    if (s.smoke == 1) smoke(S, p, sx - S.px(2), static_cast<int>(std::floor(yc)), frame, true);
 }
 
 void settle_hall(Building& s, FeatureRng& rng) {

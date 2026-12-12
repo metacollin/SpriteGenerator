@@ -188,34 +188,57 @@ void tower(const Scale& S, Pic& p, const Mason& m, const Ring& r, int gx0, int g
             for (int x = sx - 1; x <= sx + wide; ++x) p.put(x, sy - 1, m.pale, x == sx + wide ? 5 : 6);
         }
     if (slate) {
-        // a pyramid of slate: four slopes to a point above the middle; the
-        // eaves overhang the walls by two pixels
-        const int cx = gx0 + kTower / 2, ex0 = gx0 - S.px(2), ex1 = gx0 + kTower + S.px(2), ey0 = top - S.px(2), ey1 = front + S.px(2), apex = top - S.px(34);
-        const int course_h = S.px(6), slate_w = S.px(10);
-        for (int y = apex; y < ey1; ++y)
+        // A pyramid of slate on the top: four faces up to a point above its
+        // middle, kSpire times as high as half the top is wide (the eaves
+        // overhang the walls by two pixels on tiles of 32). Seen as everything
+        // is (a point z above the ground at a depth gy on row gy - z), its
+        // south face is a triangle from the front corners of the eaves up to
+        // the point; its west and east faces are seen from above, between the
+        // eaves along the sides of the top, straight up the screen, and the
+        // hips; its north face, steeper than the line of sight, is hidden.
+        // Courses run along each face's eave: across the south face, up the
+        // screen on the sides, their butts toward the eaves. The south face
+        // is in plain light, the west one lit, the east one in shade.
+        const double kSpire = 1.75;
+        const int e = S.px(2), ex0 = gx0 - e, ex1 = gx0 + kTower + e, ey0 = top - e, ey1 = front + e;  // the eaves
+        const double cx = gx0 + kTower / 2.0, half = cx - ex0, ay = (ey0 + ey1) / 2.0 - kSpire * half;  // the middle; the point
+        const int ch = S.px(6), sw = S.px(10), cs = S.px(5);  // a course of the south face, a slate; a course of a side
+        for (int y = static_cast<int>(std::floor(ay)); y < ey1; ++y)
             for (int x = ex0; x < ex1; ++x) {
-                // which slope: the front one below the lines from the apex to the front corners, the sides beside them
-                const double t = static_cast<double>(y - apex) / std::max(1, ey1 - apex);
-                const double half = t * (ex1 - ex0) / 2.0;
-                if (std::abs(x + 0.5 - cx) > half) continue;
-                const double back = (ey0 - apex) * (std::abs(x + 0.5 - cx) / ((ex1 - ex0) / 2.0));
-                if (y < apex + back) continue;
-                const bool front_slope = y - apex > (std::abs(x + 0.5 - cx) / ((ex1 - ex0) / 2.0)) * (ey1 - apex) - S.px(4);
-                const int course = (ey1 - 1 - y) / course_h, rr = course_h - 1 - (ey1 - 1 - y) % course_h;
-                int tone = rr == 0 ? 3 : (rr == course_h - 1 ? 6 : 5);
-                if (!front_slope) tone += x < cx ? 1 : -2;
+                const double X = x + 0.5, Y = y + 0.5, off = std::abs(X - cx);
+                if (Y < ay + (ey0 - ay) * off / half) continue;  // above the hips behind
+                const int face = Y >= ay + (ey1 - ay) * off / half ? 0 : (X < cx ? 1 : 2);
+                int rr;      // where in its course: 0 under the course above, the last its butt
+                int last;    // the last of a course
+                uint64_t q;  // its slate
+                if (face == 0) {
+                    const int r = ey1 - 1 - y, course = r / ch;  // rows up from the eave
+                    rr = ch - 1 - r % ch, last = ch - 1;
+                    q = hash3(m.b.seed, course, floor_div(x + course * (sw / 2), sw));
+                } else {
+                    const int c = face == 1 ? x - ex0 : ex1 - 1 - x, course = c / cs;  // columns in from the eave
+                    rr = cs - 1 - c % cs, last = cs - 1;
+                    const int u = y + static_cast<int>(std::lround(kSpire * c));  // the depth, as on the ground: the same along a slate's joint
+                    q = hash3(m.b.seed, course + 1000 * face, floor_div(u + course * (sw / 2), sw));
+                }
                 if (snowy) {
-                    p.put(x, y, x < cx || front_slope ? kSnow : kSnowShade, rr == 0 ? 6 : 7);
+                    p.put(x, y, face == 2 ? kSnowShade : kSnow, rr == 0 ? 6 : 7);  // the courses show through faintly
                     continue;
                 }
-                const uint64_t q = hash3(m.b.seed, course, (x + course * S.px(5)) / slate_w);
+                const int tone = (rr == 0 ? 3 : (rr == last ? 6 : 5)) + (face == 1 ? 1 : (face == 2 ? -2 : 0));
                 p.put(x, y, kSlate, tone - (q % 7 == 0 ? 1 : 0));
             }
-        // the hips
-        line(cx, apex, ex0, ey1 - 1, [&](int x, int y) { p.put(x, y, kSlate, 7); });
-        line(cx - 1, apex, ex1 - 1, ey1 - 1, [&](int x, int y) { p.put(x, y, kSlateDark, 2); });
-        for (int x = ex0; x < ex1; ++x) p.put(x, ey1, kSlateDark, 1);  // the eaves
-        p.put(cx - 1, apex - 1, m.pale, 7), p.put(cx, apex - 1, m.pale, 6), p.put(cx - 1, apex - 2, m.pale, 6);  // a finial
+        // the hips, in front and behind; the eaves along the front and the sides; a finial on the point
+        const int px = static_cast<int>(cx), py = static_cast<int>(std::floor(ay));
+        const uint8_t lit_hip = snowy ? static_cast<uint8_t>(kSnow) : static_cast<uint8_t>(kSlate), dark_hip = snowy ? static_cast<uint8_t>(kSnowShade) : static_cast<uint8_t>(kSlateDark);
+        const int lit_tone = snowy ? 8 : 7;
+        line(px - 1, py, ex0, ey1 - 1, [&](int x, int y) { p.put(x, y, lit_hip, lit_tone); });
+        line(px, py, ex1 - 1, ey1 - 1, [&](int x, int y) { p.put(x, y, dark_hip, snowy ? 4 : 2); });
+        line(px - 1, py, ex0, ey0, [&](int x, int y) { p.put(x, y, lit_hip, lit_tone); });
+        line(px, py, ex1 - 1, ey0, [&](int x, int y) { p.put(x, y, dark_hip, snowy ? 5 : 3); });
+        for (int y = ey0; y < ey1; ++y) p.put(ex0, y, lit_hip, snowy ? 8 : 6), p.put(ex1 - 1, y, kSlateDark, 1);
+        for (int x = ex0; x < ex1; ++x) p.put(x, ey1, kSlateDark, 1);
+        p.put(px - 1, py - 1, m.pale, 7), p.put(px, py - 1, m.pale, 6), p.put(px - 1, py - 2, m.pale, 6);
     } else {
         for (int y = top; y < front; ++y)
             for (int x = gx0; x < gx0 + kTower; ++x) {

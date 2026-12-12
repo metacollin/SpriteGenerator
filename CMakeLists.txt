@@ -194,7 +194,7 @@ if(SPRITEGEN_BUILD_TESTS)
                 buildings_choices buildings_draw buildings_motion buildings_weather buildings_kinds buildings_walled buildings_bake
                 palettes_list palettes_inks palettes_terrain
                 sheets_sets sheets_text sheets_bake
-                sizes_staging sizes_seams sizes_phases sizes_things sizes_buildings golden_tiles)
+                sizes_staging sizes_seams sizes_phases sizes_things sizes_buildings buildings_perspective golden_tiles)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
 

@@ -159,14 +159,15 @@ TEST_SUITE(buildings_draw) {
               static_cast<int>(seed), s.storeys + 1, s.shape, doors, outside, overlaps, unmatched);
     }
     CHECK(looks.size() == 24, "24 seeds draw %zu different houses", looks.size());
-    // every wall, roof and shape, of one or of two storeys, can be drawn, and each choice changes the picture
+    // every wall, roof and shape, of one or of two storeys, can be drawn, and each choice changes the picture (on
+    // rectangles high enough for a gable that faces the front to have its roof run back from it)
     std::set<uint64_t> all;
     int poor = 0;
     for (int wall = 0; wall < 4; ++wall)
         for (int roof = 0; roof < 4; ++roof)
             for (int shape = 0; shape < 3; ++shape) {
                 const int storeys = (wall + roof + shape) % 2;
-                const Image img = draw_building(house(4, 5 + storeys, 77, wall, roof, shape, storeys), tint, 9);
+                const Image img = draw_building(house(4, 6 + storeys, 77, wall, roof, shape, storeys), tint, 9);
                 all.insert(image_hash(img));
                 std::set<uint32_t> colours;
                 for (int y = 0; y < img.height; ++y)
@@ -329,8 +330,9 @@ TEST_SUITE(buildings_kinds) {
               static_cast<int>(seed), area, all, inside);
         const Image img = draw_building(wall, tint, 1);
         long drawn = 0;
+        // (the roof of a tower covers all its top, its eaves overhanging its walls by two pixels)
         for (int y = (court.y0 - wall.y) * 32 + 8; y < (court.y1 - wall.y) * 32 - 8; ++y)
-            for (int x = (court.x0 - wall.x) * 32 + 16; x < (court.x1 - wall.x) * 32 - 8; ++x) drawn += alpha(img.get(x + kBuildingReach, y + kBuildingReach)) > 130;
+            for (int x = (court.x0 - wall.x) * 32 + 16; x < (court.x1 - wall.x) * 32 - 10; ++x) drawn += alpha(img.get(x + kBuildingReach, y + kBuildingReach)) > 130;
         CHECK(drawn == 0, "rampart %d: %ld pixels drawn in its court", static_cast<int>(seed), drawn);
         const std::vector<BuildingOpening> gate = building_openings(wall, 1);
         CHECK(gate.size() == 1 && gate[0].door && gate[0].y1 == 32 * (wall.y + wall.h) && gate[0].x0 + gate[0].x1 == 2 * 32 * wall.x + 32 * wall.w, "rampart %d: its gate",
