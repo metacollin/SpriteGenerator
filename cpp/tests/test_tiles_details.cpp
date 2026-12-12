@@ -210,8 +210,7 @@ TEST_SUITE(details_things) {
         {"tree", Hold::stands, false, kOnGrass}, {"pine", Hold::stands, false, kOnGrass}, {"bare tree", Hold::stands, false, kOnBare | kOnGrass},
         {"bush", Hold::stands, false, kOnGrass},
     };
-    // the shadow of a thing: one dark colour, in two steps of alpha
-    const uint32_t shadow = make_ramp(0.30, 0.050, 285)[2] & 0xFFFFFFu;
+    // the shadow of a thing: one dark colour (that of the style of its tint), in two steps of alpha
     const int kCore = 92, kFringe = 46;
 
     for (int v = 0; v < 2; ++v)
@@ -220,6 +219,7 @@ TEST_SUITE(details_things) {
             const uint64_t seed = 11 + static_cast<uint64_t>(world);
             const Tint tint{world, seed};
             const DetailSet set(view, tint, seed);
+            const uint32_t shadow = thing_shadow(tint) & 0xFFFFFFu;
             const std::vector<Expect>& expect = v ? side : top;
             CHECK(set.view() == view, "view %d: the set says it is of the other view", v);
 

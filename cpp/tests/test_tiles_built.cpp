@@ -456,10 +456,11 @@ TEST_SUITE(built_terrain) {
     }
     CHECK(winters.size() == 4, "four seeds give %zu winters", winters.size());
 
-    // ---- What stands in the snow of the winter map: rocks, dry grass, trees (pines on the pine coast).
+    // ---- What stands in the snow of the winter map: rocks, dry grass, trees (pines on the pine coast). (In the
+    // classic style: a style may want fewer of some, and on a small map none.)
     for (const int world : {0, 1}) {
         const uint64_t seed = 2;
-        const Tint tint{world, seed};
+        const Tint tint{world, seed, 0};
         const TileMap m = winter_map(seed, g);
         Tiler tiler(winter, g, tint, seed);
         const Grid grounds = tiler.grounds(m);

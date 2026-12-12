@@ -145,4 +145,9 @@ private:
 // is partly transparent; what falls outside `dst` is left out.
 void over_at(Image& dst, const Image& src, int x, int y);
 
+// The colour of the shadow of a thing (its alpha left out), which a style
+// makes darker or lighter (see Style::shadow). A shadow is that colour in two
+// steps of alpha, the same in every style: 92 under the thing, 46 around it.
+uint32_t thing_shadow(const Tint& tint);
+
 }  // namespace spritegen::tiles

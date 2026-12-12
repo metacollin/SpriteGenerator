@@ -272,8 +272,8 @@ Canvas draw_hedge(Layout& L, const Where& where) {
             };
             const auto bare = [&](int dx, int dy) { return own_at(x + dx, y + dy) < 0; };
             int t = plain_tone(k);
-            if (bare(1, 0) || bare(0, 1)) t -= !front && k.level >= 2 ? 2 : 1;
-            else if (bare(-1, 0) || bare(0, -1)) t -= 1;
+            if (bare(1, 0) || bare(0, 1)) t += restep(!front && k.level >= 2 ? -2 : -1, style_in(where));
+            else if (bare(-1, 0) || bare(0, -1)) t += restep(-1, style_in(where));
             else if (higher(-1, -1) || higher(0, -1) || higher(-1, 0)) t -= 1;
             tone[static_cast<std::size_t>(y) * w + x] = static_cast<int8_t>(std::clamp(t, front ? 1 : 2, 8));
         }

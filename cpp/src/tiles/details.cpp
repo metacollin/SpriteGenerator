@@ -10,6 +10,7 @@
 #include "details_internal.hpp"
 #include "materials_internal.hpp"
 #include "spritegen/detmath.hpp"
+#include "spritegen/tiles/core.hpp"
 #include "spritegen/tiles/style.hpp"
 
 namespace spritegen::tiles {
@@ -31,6 +32,12 @@ void over_pixel(uint8_t* d, const uint8_t* s) {
 }
 }  // namespace
 
+// (a style darkens or lightens the shadow by its colour, not by its alphas: those stay the two of every style)
+uint32_t thing_shadow(const Tint& tint) {
+    const Style& style = style_of(tint);
+    return style.classic() ? make_ramp(0.30, 0.050, 285)[2] : lch(std::clamp(0.11 - 0.5 * (style.shadow - 1), 0.0, 0.40), 0.045, 285);
+}
+
 void over_at(Image& dst, const Image& src, int x, int y) {
     for (int j = std::max(0, -y); j < src.height && y + j < dst.height; ++j)
         for (int i = std::max(0, -x); i < src.width && x + i < dst.width; ++i) over_pixel(dst.pixel(x + i, y + j), src.pixel(i, j));
@@ -44,9 +51,9 @@ namespace {
 const int kCoreAlpha = 92, kFringeAlpha = 46;
 }  // namespace
 
-Image finish(const Scale& S, const Sprite& s, const Inks& inks, const Tint&) {
+Image finish(const Scale& S, const Sprite& s, const Inks& inks, const Tint& tint) {
     Image img = render(s.c, inks, sprite_smoothing(S.T));
-    const uint32_t dark = make_ramp(0.30, 0.050, 285)[2];
+    const uint32_t dark = thing_shadow(tint);
     for (int y = 0; y < s.h(); ++y)
         for (int x = 0; x < s.w(); ++x) {
             const int step = s.shade.get(x, y);
@@ -253,7 +260,12 @@ int share(const KindRule& rule, int low, uint64_t seed, int wx, int wy, int P) {
 // trees and bushes, boulders and stones, tall grass and flowers, dry grass,
 // reeds and lily pads. (The others: as many as the biome has.)
 double style_times(const Style& st, std::string_view kind) {
-    if (kind == "tree" || kind == "pine" || kind == "bare tree" || kind == "bush") return st.trees;
+    // (the mix of the trees: pines and bushes against broadleaved trees, about as many in all)
+    if (kind == "pine") return st.conifers == 1.0 ? st.trees : st.trees * detmath::exp2(0.6 * detmath::log2(st.conifers));
+    if (kind == "bush") return st.bushes == 1.0 ? st.trees : st.trees * detmath::exp2(0.6 * detmath::log2(st.bushes));
+    if (kind == "tree" && (st.conifers != 1.0 || st.bushes != 1.0))
+        return st.trees * detmath::exp2(-0.45 * detmath::log2(st.conifers) - 0.45 * detmath::log2(st.bushes));
+    if (kind == "tree" || kind == "bare tree") return st.trees;
     if (kind == "boulder" || kind == "stone") return st.rocks;
     if (kind == "tall grass" || kind == "flowers" || kind == "tuft") return st.grasses;
     if (kind == "dry grass") return st.dry_grass;
@@ -376,7 +388,9 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
     for (std::size_t k = 0; k < rules.size(); ++k) {
         const Plenty plenty = plenty_of(impl_->tint, rules[k].name);
         const double times = style_times(style, rules[k].name);
-        const double thicker = times == 1.0 || rules[k].drift < 0 ? times : detmath::exp2(0.5 * detmath::log2(times));
+        // (a kind whose drifts are full already, tall grass, stays as it is: more of it would only fill their edges)
+        const double thicker = times == 1.0 || rules[k].drift < 0 ? times
+                               : (times > 1.0 && rules[k].per_mille * plenty.times >= 600 ? 1.0 : detmath::exp2(0.5 * detmath::log2(times)));
         per_mille[k] = std::min(1000, static_cast<int>(rules[k].per_mille * plenty.times * thicker + 0.5));
         thick_mille[k] = times == 1.0 ? std::min(1000, per_mille[k] * kThickTimes)
                                       : std::min(1000, static_cast<int>(rules[k].per_mille * plenty.times * times * kThickTimes + 0.5));

@@ -259,7 +259,7 @@ Crown lay_crown(int w, int h, std::vector<Clump> clumps) {
 // two steps, two tones darker and then one, on the bough below and to the
 // right of it, and its rim is a tone lighter where it faces the light over a
 // lower one. The rim of the whole crown is dark where it turns from the light.
-void draw_crown(Sprite& s, const Crown& k, FeatureRng r) {
+void draw_crown(Sprite& s, const Crown& k, FeatureRng r, const Style& style) {
     const auto clump_at = [&](int x, int y) -> const Clump* { return k.at(x, y) < 0 ? nullptr : &k.clumps[static_cast<std::size_t>(k.at(x, y))]; };
     for (int y = 0; y < k.h; ++y)
         for (int x = 0; x < k.w; ++x) {
@@ -283,8 +283,9 @@ void draw_crown(Sprite& s, const Crown& k, FeatureRng r) {
             else if (near == 1 || next == 2) tone -= 1;
             else if (lower(0, -1) || lower(-1, 0)) tone += 1;
             // the outline of the crown: a tone darker all around, two where it turns from the light
-            if (!k.leaf(x + 1, y) || !k.leaf(x, y + 1)) tone = std::min<int>(tone, level.tone) - (c.level >= 2 ? 2 : 1);
-            else if (!k.leaf(x - 1, y) || !k.leaf(x, y - 1)) tone = std::min<int>(tone, level.tone) - 1;
+            // (a style's contour: fainter or stronger)
+            if (!k.leaf(x + 1, y) || !k.leaf(x, y + 1)) tone = std::min<int>(tone, level.tone) + restep(c.level >= 2 ? -2 : -1, style);
+            else if (!k.leaf(x - 1, y) || !k.leaf(x, y - 1)) tone = std::min<int>(tone, level.tone) + restep(-1, style);
             s.put(x, y, Ink{level.ramp, static_cast<uint8_t>(std::clamp(tone, 2, 8)), kTop});
         }
     // Leaf marks: within a stretch of one tone, a leaf here and there in the
@@ -404,9 +405,9 @@ void shade_trunk(const Scale& S, Sprite& s, const Crown& k, uint8_t ramp) {
 // ----------------------------------------------------------------- tree --
 
 // A broadleaved tree as it shows from above and from the front: its crown
-// over the upper part of its trunk. `clump` scales the clumps of leaves (a
-// style's: 1 as tuned).
-Sprite tree(const Scale& S, FeatureRng r, int rx, int ry, int stem, int width, bool in_grass, int fruit, bool dark, double clump) {
+// over the upper part of its trunk, in a style (the size of its clumps of
+// leaves, its contour).
+Sprite tree(const Scale& S, FeatureRng r, int rx, int ry, int stem, int width, bool in_grass, int fruit, bool dark, const Style& style) {
     const int mx = 5, my = 4;
     const int W = 2 * rx + 2 * mx + rx / 3 + 2, H = 2 * ry + stem + my + 8;
     Sprite s(W, H);
@@ -420,10 +421,10 @@ Sprite tree(const Scale& S, FeatureRng r, int rx, int ry, int stem, int width, b
     p.rx = rx;
     p.ry = ry;
     // (clumps shrink less than the tiles do: a small crown is of fewer, larger ones)
-    p.cell = S.sparse(rx >= S.px(20) ? 5.2 : (rx >= S.px(15) ? 4.7 : 4.2)) * clump;
+    p.cell = S.sparse(rx >= S.px(20) ? 5.2 : (rx >= S.px(15) ? 4.7 : 4.2)) * style.clump;
     p.bias = dark ? -1 : 0;
     const Crown crown = lay_crown(W, H, grow_crown(r.fork(3), p));
-    draw_crown(s, crown, r.fork(4));
+    draw_crown(s, crown, r.fork(4), style);
     shade_trunk(S, s, crown, kBark);
     // fruit: a few, each a pixel or two with a light one up and to the left
     if (fruit) {
@@ -462,7 +463,7 @@ Sprite tree(const Scale& S, FeatureRng r, int rx, int ry, int stem, int width, b
 // A bush: a low crown that stands on the ground. The light falls on it from
 // above more than from the side, so that it is light on top and dark along
 // its foot.
-Sprite bush(const Scale& S, FeatureRng r, int rx, int ry, bool in_grass, int berries, double clump) {
+Sprite bush(const Scale& S, FeatureRng r, int rx, int ry, bool in_grass, int berries, const Style& style) {
     const int mx = 4, my = 4;
     const int W = 2 * rx + 2 * mx + 4, H = 2 * ry + my + 7;
     Sprite s(W, H);
@@ -471,7 +472,7 @@ Sprite bush(const Scale& S, FeatureRng r, int rx, int ry, bool in_grass, int ber
     p.cy = my + ry;
     p.rx = rx;
     p.ry = ry;
-    p.cell = S.sparse(3.6) * clump;
+    p.cell = S.sparse(3.6) * style.clump;
     p.fill = 0.90;
     p.flat_from = 0.50;
     p.boughs = 2.6;
@@ -479,7 +480,7 @@ Sprite bush(const Scale& S, FeatureRng r, int rx, int ry, bool in_grass, int ber
     p.light_v = -0.80;
     p.bias = -1;
     const Crown crown = lay_crown(W, H, grow_crown(r.fork(1), p));
-    draw_crown(s, crown, r.fork(2));
+    draw_crown(s, crown, r.fork(2), style);
     // the lowest leaves, where they meet the ground: dark
     int foot = 0;
     for (int x = 0; x < W; ++x) {
@@ -532,7 +533,7 @@ Sprite bush(const Scale& S, FeatureRng r, int rx, int ry, bool in_grass, int ber
 // tier: white on the boughs in the light, blue on those in shade; the ends
 // of the boughs hang out from under it, and so does what lies in the shadow
 // of the tier above.
-Sprite pine(const Scale& S, FeatureRng r, int half, int height, int tiers, int stem, bool in_grass, bool snowy = false) {
+Sprite pine(const Scale& S, FeatureRng r, int half, int height, int tiers, int stem, bool in_grass, const Style& style, bool snowy = false) {
     const int mx = 5, my = 3;
     const int W = 2 * half + 2 * mx + half / 3 + 2, H = height + stem + my + 8;
     Sprite s(W, H);
@@ -598,8 +599,8 @@ Sprite pine(const Scale& S, FeatureRng r, int half, int height, int tiers, int s
             else if (!S.small() && (over(0, -2) || over(-1, -2) || over(-2, -2))) tone -= 1;
             else if (part.at(x, y) == 2) tone -= 1;            // the gap between two boughs
             else if (part.at(x, y) == 1 && shade.at(x, y) <= 2) tone += 1;  // the end of a bough in the light
-            else if ((body.open(x, y - 1) == 0 || body.open(x - 1, y) == 0) && shade.at(x, y) <= 3) tone += 1;  // the rim that faces the light
-            if (body.open(x + 1, y) == 0 && shade.at(x, y) >= 3) tone -= 1;  // the rim that turns from it
+            else if ((body.open(x, y - 1) == 0 || body.open(x - 1, y) == 0) && shade.at(x, y) <= 3) tone += restep(1, style);  // the rim that faces the light
+            if (body.open(x + 1, y) == 0 && shade.at(x, y) >= 3) tone += restep(-1, style);  // the rim that turns from it
             s.put(x, y, Ink{level.ramp, static_cast<uint8_t>(std::clamp(tone, 1, 8)), kTop});
             if (!snowy || over(0, -1) || over(-1, -1) || body.open(x, y + 1) != me || body.open(x, y + 2) != me) continue;
             const int dark = shade.at(x, y);
@@ -763,7 +764,7 @@ Sprite bare_tree(const Scale& S, FeatureRng r, int half, int height, int stem, i
 
 void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S) {
     const uint8_t bare = dress_bit(kBare), grassy = dress_bit(kInGrass);
-    const double clump = style_of(tint).clump;
+    const Style& style = style_of(tint);
     const auto px = [&](int v) { return S.px(v); };
     // trees: two small ones, four of middle size, two large; two of them of a darker kind, and one that bears fruit
     for (int i = 0; i < 8; ++i) {
@@ -775,7 +776,7 @@ void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, 
         const int width = px(size == 0 ? 4 : (size == 1 ? 5 : 7));
         const int fruit = i == 3 ? px(6) : 0;
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(S, out, tree(S, r.fork(1), rx, ry, stem, width, in_grass != 0, fruit, i % 4 == 2, clump), inks, tint, "tree", kTree, in_grass ? grassy : bare,
+            add(S, out, tree(S, r.fork(1), rx, ry, stem, width, in_grass != 0, fruit, i % 4 == 2, style), inks, tint, "tree", kTree, in_grass ? grassy : bare,
                 std::min(px(24), rx * 11 / 20), false);
     }
     for (int i = 0; i < 8; ++i) {
@@ -786,7 +787,7 @@ void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, 
         const int tiers = size == 0 ? 3 : (size == 1 ? 4 : 5);
         const int stem = px(4) + r.below(px(3));
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(S, out, pine(S, r.fork(1), half, height, tiers, stem, in_grass != 0), inks, tint, "pine", kPine, in_grass ? grassy : bare, std::min(px(24), half * 3 / 4), false);
+            add(S, out, pine(S, r.fork(1), half, height, tiers, stem, in_grass != 0, style), inks, tint, "pine", kPine, in_grass ? grassy : bare, std::min(px(24), half * 3 / 4), false);
     }
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(2300 + static_cast<uint64_t>(i));
@@ -805,7 +806,7 @@ void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, 
         const int ry = rx * 3 / 4 + r.below(2);
         const int berries = i % 4 == 1 ? S.px(3) + rx / 4 : 0;
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(S, out, bush(S, r.fork(1), rx, ry, in_grass != 0, berries, clump), inks, tint, "bush", kBush, in_grass ? grassy : bare, rx * 3 / 4, false);
+            add(S, out, bush(S, r.fork(1), rx, ry, in_grass != 0, berries, style), inks, tint, "bush", kBush, in_grass ? grassy : bare, rx * 3 / 4, false);
     }
 }
 
@@ -820,7 +821,7 @@ void make_trees_snow(std::vector<Made>& out, const Inks& inks, const Tint& tint,
         const int height = half * (300 + r.below(60)) / 100;
         const int tiers = size == 0 ? 3 : (size == 1 ? 4 : 5);
         const int stem = px(4) + r.below(px(3));
-        add(S, out, pine(S, r.fork(1), half, height, tiers, stem, false, true), inks, tint, "pine", kPine, dress_bit(kInSnow), std::min(px(24), half * 3 / 4), false);
+        add(S, out, pine(S, r.fork(1), half, height, tiers, stem, false, style_of(tint), true), inks, tint, "pine", kPine, dress_bit(kInSnow), std::min(px(24), half * 3 / 4), false);
     }
 }
 
@@ -830,7 +831,7 @@ void make_trees_snow(std::vector<Made>& out, const Inks& inks, const Tint& tint,
 // slope or a drop.
 void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S) {
     const uint8_t bare = dress_bit(kBare), grassy = dress_bit(kInGrass);
-    const double clump = style_of(tint).clump;
+    const Style& style = style_of(tint);
     const auto px = [&](int v) { return S.px(v); };
     const auto standing = [](Sprite s) {
         s.shade = Grid(s.w(), s.h());
@@ -843,7 +844,7 @@ void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint,
         const int ry = rx * (74 + r.below(14)) / 100;
         const int stem = px(size == 0 ? 11 : (size == 1 ? 15 : 20)) + r.below(px(6));
         const int width = px(size == 0 ? 4 : (size == 1 ? 5 : 7));
-        add(S, out, standing(tree(S, r.fork(1), rx, ry, stem, width, true, i == 3 ? px(6) : 0, i % 4 == 2, clump)), inks, tint, "tree", kSideTree, grassy, px(6), false);
+        add(S, out, standing(tree(S, r.fork(1), rx, ry, stem, width, true, i == 3 ? px(6) : 0, i % 4 == 2, style)), inks, tint, "tree", kSideTree, grassy, px(6), false);
     }
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(2200 + static_cast<uint64_t>(i));
@@ -852,7 +853,7 @@ void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint,
         const int height = half * (310 + r.below(70)) / 100;
         const int tiers = size == 0 ? 3 : (size == 1 ? 4 : 5);
         const int stem = px(6) + r.below(px(4));
-        add(S, out, standing(pine(S, r.fork(1), half, height, tiers, stem, true)), inks, tint, "pine", kSidePine, grassy, px(6), false);
+        add(S, out, standing(pine(S, r.fork(1), half, height, tiers, stem, true, style)), inks, tint, "pine", kSidePine, grassy, px(6), false);
     }
     for (int i = 0; i < 5; ++i) {
         FeatureRng r = base.fork(2300 + static_cast<uint64_t>(i));
@@ -868,7 +869,7 @@ void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint,
         FeatureRng r = base.fork(2400 + static_cast<uint64_t>(i));
         const int rx = px(7) + r.below(px(6));
         const int ry = rx * 3 / 4 + r.below(2);
-        add(S, out, standing(bush(S, r.fork(1), rx, ry, true, i % 3 == 1 ? 3 + rx / 4 : 0, clump)), inks, tint, "bush", kSideBush, grassy, rx * 2 / 3, false);
+        add(S, out, standing(bush(S, r.fork(1), rx, ry, true, i % 3 == 1 ? 3 + rx / 4 : 0, style)), inks, tint, "bush", kSideBush, grassy, rx * 2 / 3, false);
     }
 }
 

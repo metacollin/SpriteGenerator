@@ -125,16 +125,19 @@ Canvas draw_grass(Layout& L, const Where& where) {
     // Medium scale: tufts, gathered in drifts so that stretches of grass stay
     // calm. (Smaller tiles: smaller tufts, as many to a tile.)
     const Grid drift = L.blobs(4, vote, drifts(0.44, style.tufts), 8);
-    const int half = S.pick(2, 2, 3), foot = S.pick(3, 4, 5);
-    const int len[3] = {S.pick(2, 3, 3), S.pick(2, 3, 4), S.pick(3, 4, 5)};
+    // (a style draws longer blades, in a box a row taller, or shorter ones, fewer to a tuft)
+    const int grow = style.blades >= 0.5 ? 1 : (style.blades <= -0.5 ? -1 : 0);
+    const int half = S.pick(2, 2, 3), foot = S.pick(3, 4, 5) + std::max(grow, 0);
+    const int len[3] = {std::max(2, S.pick(2, 3, 3) + grow), std::max(2, S.pick(2, 3, 4) + grow), std::max(2, S.pick(3, 4, 5) + grow)};
+    const int fewer = grow < 0 ? 1 : 0;
     for (const Spot& s : L.spots(5, S.sparse(6.0), 2 * half + 1, foot + 1)) {
         if (!covered(s.x + half, s.y + foot)) continue;  // its root is not on grass
         const bool in_drift = at(drift, s.x + half, s.y + foot - 1) != 0;
         if (!kept(s.id, in_drift ? 16 : 2, 16, style.tufts, s.id >> 48)) continue;
         const int size = static_cast<int>((s.id >> 8) % 10);
         if (size < 3) tuft(c, s, 2, len[0], half, foot);
-        else if (size < 8 || s.rank == 0) tuft(c, s, 3, len[1], half, foot);
-        else tuft(c, s, 4, len[2], half, foot);  // the big ones stand out: not where they would come back all the time
+        else if (size < 8 || s.rank == 0) tuft(c, s, 3 - fewer, len[1], half, foot);
+        else tuft(c, s, 4 - fewer, len[2], half, foot);  // the big ones stand out: not where they would come back all the time
     }
     // Accents: flowers, a few together in small patches, one kind per patch,
     // and patches only here and there: most of the grass has none. (A flower
@@ -345,7 +348,7 @@ Canvas draw_cobble(Layout& L, const Where& where) {
             const int pick = static_cast<int>(id % 100);
             const uint8_t ramp = pick < 46 ? kCoolGrey : (pick < 74 ? kWarmGrey : (pick < 92 ? kSlate : kSandstone));
             const int base = kMidTone + static_cast<int>((id >> 8) % 4 == 0 ? -1 : ((id >> 8) % 4 == 3 ? 1 : 0));
-            const int relief = relief_tone(depth, x, y, wrap);
+            const int relief = restep(relief_tone(depth, x, y, wrap), style_in(where));  // (a style's bevel: fainter or stronger)
             int tone = base + relief;
             if (weather > 0) {
                 if (read(W.stain, x, y) != 0 && relief <= 0) --tone;
@@ -831,6 +834,7 @@ Canvas draw_planks(Layout& L, const Where& where) {
     using namespace planks;
     const int w = L.w(), h = L.h();
     const Scale S = L.scale();
+    const int lit_edge = restep(1, style_in(where)), dark_edge = restep(-1, style_in(where));  // (a style's bevel)
     const Dims D = dims_of(S);
     const int kRowH = D.row, kLen = D.len;  // (the lattice of this size of tile)
     // Weather. Boards turn silver one by one, split along the grain from an
@@ -898,8 +902,8 @@ Canvas draw_planks(Layout& L, const Where& where) {
             }
             // the face: lit along the top and the left end, shaded along the bottom and the right end
             if (split) tone -= split;
-            else if (ly == 0 || (lx == first && ly < kRowH - 2)) tone += 1;
-            else if (ly == kRowH - 2 || lx == last) tone -= 1;
+            else if (ly == 0 || (lx == first && ly < kRowH - 2)) tone += lit_edge;
+            else if (ly == kRowH - 2 || lx == last) tone += dark_edge;
             else if (b.knot_x >= 0 && lx >= b.knot_x && lx < b.knot_x + S.pick(3, 3, 4) && ly >= b.knot_y - 1 && ly <= b.knot_y + 1) {
                 // a knot: a dark eye with a ring around it
                 static const char* kKnot[3] = {".dd.", "dkkd", ".dd."};

@@ -4,7 +4,8 @@
 //    every time it is asked for, and the same whether a tint names it or its
 //    seed does; over forty seeds the styles differ clearly (the hue of the
 //    grass, how many tufts the grass has, how large the cobbles are, how many
-//    trees stand in groves), and stay within bounds: every ramp still runs
+//    trees stand in groves), every one of them is a look of its own (far from
+//    the classic look on a contact sheet), and they stay within bounds: every ramp still runs
 //    from dark to light, every biome stays what it is (snow white, frost
 //    pale, autumn gold, the ashlands dark), and most of a map stays calm
 //  * style_maps: the tiles of every style fit together, at every size of
@@ -12,6 +13,7 @@
 //    reads back from text with it; a baked map is the map drawn whole, in a
 //    style and with buildings; the JSON of a baked map says its style
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <set>
@@ -126,13 +128,47 @@ struct Stack {
     std::vector<Ground> (*grounds)();
 };
 
+// How a map looks on a contact sheet, half a tile at a time: the mean colour
+// of every half tile, and how far its lightness spreads (the mean distance of
+// a pixel's lightness from the mean).
+struct Block {
+    OkLab mean{0, 0, 0};
+    double spread = 0;
+};
+std::vector<Block> at_a_glance(const Image& img, int B) {
+    std::vector<Block> out;
+    for (int by = 0; by + B <= img.height; by += B)
+        for (int bx = 0; bx + B <= img.width; bx += B) {
+            Block b;
+            for (int y = by; y < by + B; ++y)
+                for (int x = bx; x < bx + B; ++x) {
+                    const OkLab c = rgba_to_oklab(img.get(x, y));
+                    b.mean.L += c.L, b.mean.a += c.a, b.mean.b += c.b;
+                }
+            b.mean.L /= B * B, b.mean.a /= B * B, b.mean.b /= B * B;
+            for (int y = by; y < by + B; ++y)
+                for (int x = bx; x < bx + B; ++x) b.spread += std::fabs(rgba_to_oklab(img.get(x, y)).L - b.mean.L);
+            b.spread /= B * B;
+            out.push_back(b);
+        }
+    return out;
+}
+// How far apart two maps look: per half tile, the distance of the mean colours and the difference of the spreads.
+double look_distance(const std::vector<Block>& a, const std::vector<Block>& b) {
+    double d = 0;
+    for (std::size_t i = 0; i < a.size() && i < b.size(); ++i) d += delta_e(a[i].mean, b[i].mean) + std::fabs(a[i].spread - b[i].spread);
+    return d / static_cast<double>(std::max<std::size_t>(1, a.size()));
+}
+
 bool same(const Recolour& a, const Recolour& b) {
     return a.hue == b.hue && a.chroma == b.chroma && a.light == b.light && a.contrast == b.contrast && a.tint == b.tint && a.tint_hue == b.tint_hue;
 }
 
 // Every knob of two styles alike.
 bool same(const Style& a, const Style& b) {
-    return a.number == b.number && a.first == b.first && a.second == b.second && a.third == b.third && a.share == b.share && a.third_share == b.third_share &&
+    return a.number == b.number && a.lean == b.lean && a.first == b.first && a.second == b.second && a.third == b.third && a.share == b.share &&
+           a.third_share == b.third_share && a.shadow == b.shadow && a.relief == b.relief && a.blades == b.blades && a.conifers == b.conifers &&
+           a.bushes == b.bushes &&
            same(a.greens, b.greens) && same(a.soil, b.soil) &&
            same(a.stone, b.stone) && same(a.wood, b.wood) && same(a.water, b.water) && same(a.brick, b.brick) && same(a.metal, b.metal) && same(a.rust, b.rust) &&
            same(a.dye, b.dye) && same(a.bloom, b.bloom) && a.mood == b.mood && a.masses == b.masses && a.tone_spread == b.tone_spread && a.tufts == b.tufts &&
@@ -150,7 +186,8 @@ TEST_SUITE(style_choice) {
     for (const Recolour* r : {&classic.greens, &classic.soil, &classic.stone, &classic.wood, &classic.water, &classic.brick, &classic.metal, &classic.rust,
                               &classic.dye, &classic.bloom})
         CHECK(r->neutral(), "the classic style recolours a family");
-    CHECK(classic.mood == 0 && classic.masses == 0 && classic.tone_spread == 1 && classic.tufts == 1 && classic.flowers == 1 && classic.pebbles == 1 &&
+    CHECK(classic.lean == (std::array<double, kAxes>{}) && classic.shadow == 1 && classic.relief == 0 && classic.blades == 0 && classic.conifers == 1 &&
+              classic.bushes == 1 && classic.mood == 0 && classic.masses == 0 && classic.tone_spread == 1 && classic.tufts == 1 && classic.flowers == 1 && classic.pebbles == 1 &&
               classic.grit == 1 && classic.shells == 1 && classic.twigs == 1 && classic.cobble_size == 1 && classic.cobble_round == 0 && classic.wander == 1 &&
               classic.trees == 1 && classic.rocks == 1 && classic.grasses == 1 && classic.dry_grass == 1 && classic.water_plants == 1 && classic.clump == 1,
           "the classic style turns a knob");
@@ -181,10 +218,15 @@ TEST_SUITE(style_choice) {
         const Style again = make_style(s);
         CHECK(same(again, by_seed) && by_seed.number == s && style_number(Tint{0, s}) == s && style_number(Tint{0, 7, static_cast<int64_t>(s)}) == s,
               "style %llu: made anew, it is another", static_cast<unsigned long long>(s));
-        const int axes = (1 << (static_cast<int>(by_seed.first) / 2)) | (1 << (static_cast<int>(by_seed.second) / 2)) | (1 << (static_cast<int>(by_seed.third) / 2));
-        CHECK(!by_seed.classic() && axes == 7 && by_seed.share >= 0.25 && by_seed.share <= 0.7 && by_seed.third_share <= 0.3,
-              "style %llu blends %s, %s and %s: not one of each axis", static_cast<unsigned long long>(s), archetype_name(by_seed.first), archetype_name(by_seed.second),
-              archetype_name(by_seed.third));
+        // much of one archetype, clearly one of another axis, less of a third, a little of the other two
+        const int a1 = static_cast<int>(by_seed.first) / 2, a2 = static_cast<int>(by_seed.second) / 2, a3 = static_cast<int>(by_seed.third) / 2;
+        double others = 0;
+        for (int a = 0; a < kAxes; ++a)
+            if (a != a1 && a != a2 && a != a3) others = std::max(others, std::fabs(by_seed.lean[static_cast<std::size_t>(a)]));
+        CHECK(!by_seed.classic() && a1 != a2 && a2 != a3 && a1 != a3 && std::fabs(by_seed.lean[static_cast<std::size_t>(a1)]) >= 0.75 && by_seed.share >= 0.45 &&
+                  by_seed.share <= 0.8 && by_seed.third_share >= 0.25 && by_seed.third_share <= 0.5 && others <= 0.25,
+              "style %llu blends %s, %s and %s (%.2f, %.2f), and leans %.2f on the others", static_cast<unsigned long long>(s), archetype_name(by_seed.first),
+              archetype_name(by_seed.second), archetype_name(by_seed.third), by_seed.share, by_seed.third_share, others);
         styles.push_back(by_seed);
     }
     // a map keeps its look while its seed lays it out anew: the inks of style 5 at seeds 3 and 30 differ by the seed's small shift of hue alone
@@ -237,6 +279,32 @@ TEST_SUITE(style_choice) {
         }
         CHECK(wander_lo < 0.75 && wander_hi > 1.3 && masses_lo < -0.4 && masses_hi > 0.5 && trees_lo < 0.8 && trees_hi > 1.2,
               "the knobs of forty styles: wander %.2f to %.2f, masses %.2f to %.2f, trees %.2f to %.2f", wander_lo, wander_hi, masses_lo, masses_hi, trees_lo, trees_hi);
+    }
+    // ---- every style is a look of its own: a piece of the village on 16-pixel tiles, seen as on a contact sheet
+    // (half a tile at a time), is far from the classic look in every one of forty styles. (When styles had three
+    // axes, and moved the colours less, the least of these distances was 0.0412; the median now is about 0.065.)
+    {
+        MapSpec whole;
+        CHECK(sample_map("village", 1, whole), "the village");
+        MapSpec piece = whole;
+        const int i0 = 4, j0 = 2;
+        piece.W = 11;
+        piece.H = 8;
+        piece.tile = 16;
+        piece.layers[0].ground.clear();
+        for (int j = 0; j <= piece.H; ++j)
+            for (int i = 0; i <= piece.W; ++i)
+                piece.layers[0].ground.push_back(whole.layers[0].ground[static_cast<std::size_t>(j0 + j) * static_cast<std::size_t>(whole.W + 1) + static_cast<std::size_t>(i0 + i)]);
+        piece.style = 0;
+        const std::vector<Block> plain = at_a_glance(render_map(piece), 8);
+        double least = 1;
+        for (int64_t s = 1; s <= 40; ++s) {
+            piece.style = s;
+            const double d = look_distance(at_a_glance(render_map(piece), 8), plain);
+            least = std::min(least, d);
+            CHECK(d >= 0.045, "style %lld (%s) looks too much like the classic style: %.4f from it", static_cast<long long>(s), style_name(make_style(static_cast<uint64_t>(s))).c_str(), d);
+        }
+        CHECK(least > 0.0412, "the style that looks most like the classic one is %.4f from it", least);
     }
     // how many trees stand in the groves of a coast: the same map and its things in forty styles
     {
@@ -303,7 +371,7 @@ TEST_SUITE(style_choice) {
                     const double span = rgba_to_oklab(mine.ramps[r][kTones - 1]).L - rgba_to_oklab(mine.ramps[r][0]).L;
                     // ... and moves its colour no more than a style should: within the gamut that the classic ramp keeps to
                     const OkLch c = lch_of(mine.ramps[r][kMidTone]), k = lch_of(base.ramps[r][kMidTone]);
-                    CHECK(least > 0.004 && span > 0.12 && std::fabs(c.L - k.L) < 0.06 && c.C <= k.C * 1.65 + 0.02,
+                    CHECK(least > 0.004 && span > 0.12 && std::fabs(c.L - k.L) < 0.075 && c.C <= k.C * 1.85 + 0.02,
                           "%s, style %d, %s ramp %zu: steps of %.4f, a span of %.3f; lightness %.3f (classic %.3f), chroma %.3f (classic %.3f)",
                           biomes()[static_cast<std::size_t>(b)].name, s, m.name, r, least, span, c.L, k.L, c.C, k.C);
                 }

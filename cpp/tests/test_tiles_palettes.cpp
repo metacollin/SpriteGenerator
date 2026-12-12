@@ -202,7 +202,8 @@ TEST_SUITE(palettes_inks) {
     for (const Mark& k : marks) {
         const int b = find_biome(k.biome);
         if (b < 0) continue;  // (palettes_list says so)
-        const OkLch c = to_lch(rgba_to_oklab(find_material(k.material)->inks(Tint{b, seed}).ramps[static_cast<std::size_t>(k.ramp)][kMidTone]));
+        // (in the classic style, which these were tuned with; in every style, more loosely: style_choice)
+        const OkLch c = to_lch(rgba_to_oklab(find_material(k.material)->inks(Tint{b, seed, 0}).ramps[static_cast<std::size_t>(k.ramp)][kMidTone]));
         const double hue = c.h * 360.0;
         const bool hue_ok = (k.hue_min == 0 && k.hue_max == 0) || (hue >= k.hue_min && hue <= k.hue_max);
         CHECK(c.L >= k.light_min && c.L <= k.light_max && c.C >= k.chroma_min && c.C <= k.chroma_max && hue_ok, "%s, %s: lightness %.3f, chroma %.3f, hue %.0f", k.biome,

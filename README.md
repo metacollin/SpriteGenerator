@@ -600,13 +600,23 @@ layers of a side view at twilight:
 
 A seed lays a map out, and it also chooses a style: how the artist who drew
 the tile set saw the world. Two seeds of one biome give tile sets that could
-be the work of two artists for one game: other greens and other earth,
-calmer or busier grass, more or fewer tufts, flowers and pebbles, larger or
-smaller cobbles, borders that wander more or less, thicker or sparser groves.
-A style blends archetypes from three axes: lush or dry, tidy or wild, cool
-or warm. A biome stays itself in every style (frost stays pale, autumn gold,
-the ashlands dark, snow white), most of a map stays calm, and the tiles of a
-set all have its style, so they fit together as before.
+be the work of two artists for one game. A style leans on five axes:
+
+* lush or dry: deep, rich greens and long blades, or pale yellowing greens,
+  red earth, short blades and more stones;
+* tidy or wild: calm grass, few small things, large cobbles and borders that
+  wander little, or busy grass, small rough cobbles and wandering borders;
+* cool or warm: every hue turned toward blue (more pines) or toward gold;
+* soft or bold: close tones, light shadows and faint rims, or tones far
+  apart, deep shadows and strong rims, bevels and contours;
+* muted or vivid: earthy colours, or strong ones.
+
+Each style leans much one way on one axis, clearly on a second, less on a
+third and a little on the other two, so that every style is a look of its
+own. A biome stays itself in every style (frost stays pale, autumn gold, the
+ashlands dark, snow white, lava aglow), shadows stay in two steps and tones
+in bands, most of a map stays calm, and the tiles of a set all have its
+style, so they fit together as before.
 
 A map that says `style 12` is drawn in the style of seed 12 whatever its own
 seed, so it keeps its look while a new seed lays it out anew; `style classic`
@@ -616,8 +626,9 @@ line a map has the style of its seed. `tilegen bake` and `tilegen set` take
 In C++ it is `Tint::style` (-1 the seed's, 0 classic, k the style of seed k),
 and `style_of(tint)` says what a style does (`tiles/style.hpp`). The pictures
 above are in the classic style; `style_choice` and `style_maps` check that
-the classic style is the old look to the bit, that the styles of forty seeds
-differ and stay within bounds, and that their tiles fit at every size.
+the classic style is the old look to the bit, that each of the styles of
+forty seeds is far from it on a contact sheet and stays within bounds, and
+that their tiles fit at every size.
 
 ![One map in the classic style and in the styles of eight seeds](docs/tiles/styles.png)
 

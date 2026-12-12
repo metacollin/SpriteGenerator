@@ -4,21 +4,28 @@
 // also chooses a style: how the artist who drew the tile set saw that world.
 // Two seeds of one biome then give two tile sets that could be the work of
 // two artists for one game: the same grass, earth and stone, but in greens of
-// another kind, with more or fewer small things, larger or smaller cobbles,
-// borders that wander more or less, a wood that is thicker or thinner.
+// another kind, muted or vivid, soft or bold, with more or fewer small things,
+// longer or shorter blades, larger or smaller cobbles, borders that wander
+// more or less, a wood of other trees.
 //
-// A style is a blend of archetypes, which come in opposite pairs on three
-// axes: how things grow (lush, dry), how the world is kept (tidy, wild) and
-// the light (cool, warm). A seed takes most of one archetype and some of
-// another from a different axis, so that what it blends hangs together, and
-// moves every knob a little on its own. The style of seed 0 is the classic
-// one: every knob at rest, the tiles as they were before there were styles.
+// A style is a blend of archetypes, which come in opposite pairs on five
+// axes: how things grow (lush, dry), how the world is kept (tidy, wild), the
+// light (cool, warm), the values (soft: close tones, light shadows, faint
+// rims; bold: far apart tones, deep shadows, strong rims) and the colour
+// (muted and earthy, vivid). A seed leans on every axis: much on one, clearly
+// on a second, less on a third and a little on the other two, so that every
+// style is a look of its own; then it moves every knob a little on its own.
+// The style of seed 0 is the classic one: every knob at rest, the tiles as
+// they were before there were styles.
 //
 // Everything a style says holds for a whole tile set: every tile of the set
 // has it, so the tiles still fit together. What has a lattice (planks, bricks,
-// shingles) keeps its period.
+// shingles) keeps its period. Shadows stay in two steps and every tone in
+// bands; a biome stays itself (snow white, frost pale, autumn gold, the
+// ashlands dark, lava aglow), and most of a map stays calm.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 
@@ -26,9 +33,10 @@
 
 namespace spritegen::tiles {
 
-// The archetypes, in opposite pairs: lush and dry, tidy and wild, cool and warm.
-enum class Archetype : uint8_t { lush, dry, tidy, wild, cool, warm };
-constexpr int kArchetypes = 6;
+// The archetypes, in opposite pairs, one pair to an axis.
+enum class Archetype : uint8_t { lush, dry, tidy, wild, cool, warm, soft, bold, muted, vivid };
+constexpr int kArchetypes = 10;
+constexpr int kAxes = 5;  // growth, order, light, values, colour
 const char* archetype_name(Archetype a);
 
 // What a style does to the colours of a family of stuffs, after the biome
@@ -48,9 +56,14 @@ struct Recolour {
 struct Style {
     // The seed whose style this is; 0: the classic style.
     uint64_t number = 0;
-    // What it is a blend of: mostly `first` (0.7 to 1 of it), `share` (0.25
-    // to 0.7) of `second`, and a little of `third` (up to 0.3), one from
-    // each axis.
+    // How far it leans on each axis (growth, order, light, values, colour):
+    // -1 all the way to the first archetype of the pair (lush, tidy, cool,
+    // soft, muted), 1 to the second (dry, wild, warm, bold, vivid).
+    std::array<double, kAxes> lean{};
+    // The three archetypes it leans on most: `first` (0.75 to 1 of it),
+    // `second` (`share`: 0.45 to 0.8) and `third` (`third_share`: 0.25 to
+    // 0.5), one from each of three axes. On the other two it leans 0.25 at
+    // most.
     Archetype first = Archetype::lush, second = Archetype::tidy, third = Archetype::cool;
     double share = 0, third_share = 0;
 
@@ -64,10 +77,18 @@ struct Style {
     Recolour brick;
     Recolour metal;
     Recolour rust;    // rust, copper, brass
-    Recolour dye;     // the wool of the rugs
+    Recolour dye;     // the wool of the rugs, paint
     Recolour bloom;   // flowers, the caps of toadstools, fruit
     // Every hue leans toward gold by so many degrees (toward blue, below 0).
     double mood = 0;
+
+    // ---- values: 1 (0 for the steps) is the classic look.
+    // How dark the shadows of things and buildings are: times as dark.
+    double shadow = 1;
+    // Tone steps added to rims, bevels and contours (the rims of grounds,
+    // the bevels of cobbles and boards, the outlines of crowns, hedges and
+    // boulders): -1 fainter, 1 stronger; in between, as near as it is.
+    double relief = 0;
 
     // ---- character: 1 (0 for the offsets) is the classic look.
     // The tone masses of grass, earth and the floor of a forest: below 0
@@ -77,6 +98,8 @@ struct Style {
     // cool shade, dry earth and damp, leaves in the sun and in shade): times
     // as far as in the classic look.
     double tone_spread = 1;
+    // The blades of the tufts of grass: -1 short flecks, 1 long blades.
+    double blades = 0;
     // How many there are of the small things that the grounds draw.
     double tufts = 1;    // of grass
     double flowers = 1;  // in the grass
@@ -86,7 +109,7 @@ struct Style {
     double twigs = 1;    // twigs, ferns and fallen leaves on the floor of a forest
     // Cobbles: their size (below 1 smaller and more of them, above 1 fewer
     // and larger; the tiles of each size have a few steps of it) and how
-    // round they are (-1: rough, with wobbly joints; 1: worn round).
+    // round they are (-1: rough, with wobbly joints; 1: with straight joints).
     double cobble_size = 1, cobble_round = 0;
     // How far winding borders wander: times Ground::wander.
     double wander = 1;
@@ -96,6 +119,9 @@ struct Style {
     double grasses = 1;        // tall grass and flowers
     double dry_grass = 1;
     double water_plants = 1;   // reeds and lily pads
+    // The mix of the trees, where the biome has them: pines (and bushes)
+    // against broadleaved trees, as many in all.
+    double conifers = 1, bushes = 1;
     // The leaf clumps of the crowns of trees and bushes: times their size.
     double clump = 1;
 
@@ -111,7 +137,12 @@ const Style& classic_style();
 const Style& style_of(const Tint& t);
 // The number of the style that a tint asks for: its own, or its seed's.
 uint64_t style_number(const Tint& t);
-// What a style is, in a few words: "classic", "lush, and somewhat cool".
+// What a style is, in a few words: "classic", "lush and bold", "muted,
+// somewhat cool".
 std::string style_name(const Style& s);
+// A tone step of a rim, a bevel or a contour (+1 a tone lighter, -2 two
+// darker...) as a style draws it: a step further from 0 with a strong
+// relief, a step nearer with a faint one. 0 stays 0.
+int restep(int steps, const Style& s);
 
 }  // namespace spritegen::tiles

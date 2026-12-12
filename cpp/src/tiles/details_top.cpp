@@ -6,6 +6,7 @@
 
 #include "details_internal.hpp"
 #include "spritegen/detmath.hpp"
+#include "spritegen/tiles/style.hpp"
 
 namespace spritegen::tiles::detail {
 
@@ -61,7 +62,7 @@ Grid eroded(Grid g, int times) {
 // right, in shade. Both sides darken toward the ground. In the snow, snow
 // lies on its top, all but some of the front edge, where it has slid off;
 // against the foot of a rock of some height it is banked.
-Sprite boulder(const Scale& S, FeatureRng r, int w, int d, int height, int taper, uint8_t ramp, bool in_grass, bool mossy, bool snowy = false) {
+Sprite boulder(const Scale& S, FeatureRng r, int w, int d, int height, int taper, uint8_t ramp, bool in_grass, bool mossy, const Style& style, bool snowy = false) {
     const int reach = S.px(2) + height / 2, mx = 3, my = 3;
     Sprite s(w + 2 * mx + reach + 2, d + height + 2 * my + reach / 2 + 3);
     const Grid foot = lump(w, d, r.fork(1), w >= 9 ? 3 : (w >= 6 ? 2 : 1));
@@ -118,7 +119,7 @@ Sprite boulder(const Scale& S, FeatureRng r, int w, int d, int height, int taper
             while (rock(x, y + below + 1)) ++below;
             const int rows = above + below + 1;
             const bool shade = (x - seam_x) * std::max(1, height) > lean * (y - seam_y);
-            int tone = shade ? 3 : 4;
+            int tone = kMidTone + restep(shade ? -2 : -1, style);  // (3 and 4; a style's faces: nearer the top's tone, or further from it)
             if (rows >= 2 && below < (rows + 1) / 3) --tone;
             if (!on_top(x, y - 1) && !rock(x, y - 1) && !shade && x < seam_x - w / 4) ++tone;  // the left shoulder catches some light
             s.put(x, y, Ink{ramp, static_cast<uint8_t>(tone), kBody});
@@ -750,7 +751,8 @@ const std::vector<KindRule>& kinds_top() {
 }
 
 void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed, const Scale& S) {
-    const FeatureRng base(seed, salt("details_top"));  // (the tint gives the colours only)
+    const FeatureRng base(seed, salt("details_top"));  // (the tint gives the colours, and its style the rims of the rocks)
+    const Style& style = style_of(tint);
     static const uint8_t kStones[] = {kStoneCool, kStoneWarm, kStoneSlate, kStoneCool, kStoneSand, kStoneWarm};
     const uint8_t bare = dress_bit(kBare), grassy = dress_bit(kInGrass), wet = dress_bit(kInWater), snowy = dress_bit(kInSnow);
     // (Sizes are those of 32-pixel tiles, scaled to the tiles in hand.)
@@ -765,7 +767,7 @@ void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64
         const int taper = big ? px(2) : 1;
         const bool mossy = r.chance(0.5);
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(S, out, boulder(S, r.fork(1), w, d, height, taper, kStones[i % 6], in_grass != 0, mossy && in_grass), inks, tint, "boulder", kBoulder,
+            add(S, out, boulder(S, r.fork(1), w, d, height, taper, kStones[i % 6], in_grass != 0, mossy && in_grass, style), inks, tint, "boulder", kBoulder,
                 in_grass ? grassy : bare, w / 2 + 1, false);
     }
     for (int i = 0; i < 8; ++i) {
@@ -774,7 +776,7 @@ void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64
         const int d = px(4) + r.below(px(2));
         const int height = 1 + r.below(px(2));
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(S, out, boulder(S, r.fork(1), w, d, height, 1, kStones[(i + 2) % 6], in_grass != 0, false), inks, tint, "stone", kStone, in_grass ? grassy : bare,
+            add(S, out, boulder(S, r.fork(1), w, d, height, 1, kStones[(i + 2) % 6], in_grass != 0, false, style), inks, tint, "stone", kStone, in_grass ? grassy : bare,
                 w / 2 + 1, false);
     }
     for (int i = 0; i < 9; ++i) {
@@ -834,14 +836,14 @@ void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64
         const int d = big ? px(11) + r.below(px(4)) : px(7) + r.below(px(3));
         const int height = big ? px(4) + r.below(px(3)) : px(3) + r.below(px(2));
         r.chance(0.5);  // (its moss, as above: the snow lies on it)
-        add(S, out, boulder(S, r.fork(1), w, d, height, big ? px(2) : 1, kStones[i % 6], false, false, true), inks, tint, "boulder", kBoulder, snowy, w / 2 + 1, false);
+        add(S, out, boulder(S, r.fork(1), w, d, height, big ? px(2) : 1, kStones[i % 6], false, false, style, true), inks, tint, "boulder", kBoulder, snowy, w / 2 + 1, false);
     }
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(200 + static_cast<uint64_t>(i));
         const int w = px(6) + r.below(px(5));
         const int d = px(4) + r.below(px(2));
         const int height = 1 + r.below(px(2));
-        add(S, out, boulder(S, r.fork(1), w, d, height, 1, kStones[(i + 2) % 6], false, false, true), inks, tint, "stone", kStone, snowy, w / 2 + 1, false);
+        add(S, out, boulder(S, r.fork(1), w, d, height, 1, kStones[(i + 2) % 6], false, false, style, true), inks, tint, "stone", kStone, snowy, w / 2 + 1, false);
     }
     make_trees_snow(out, inks, tint, base, S);
 }

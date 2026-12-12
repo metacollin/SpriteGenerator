@@ -13,6 +13,7 @@
 #include "buildings_internal.hpp"
 #include "spritegen/rng.hpp"
 #include "spritegen/tiles/automata.hpp"
+#include "spritegen/tiles/style.hpp"
 #include "spritegen/tiles/details.hpp"
 #include "spritegen/tiles/paint.hpp"
 
@@ -24,7 +25,10 @@ Inks building_inks(const Tint& t) {
     const Inks fr = framed_inks(t), as = ashlar_inks(t), br = brick_inks(t), pl = planks_inks(t), sh = shingles_inks(t), th = thatch_inks(t);
     Inks k;
     k.add(Ramp{});
-    const Ramp shade = ramp_of(t, Stuff::gloom, world_of(t) == 0 ? 0.22 : 0.20, 0.040, world_of(t) == 0 ? 270 : 255, 0.5);
+    // (a style darkens or lightens the shadow by its colour: its alphas stay those of every style)
+    const Style& style = style_of(t);
+    const double shade_light = (world_of(t) == 0 ? 0.22 : 0.20) - (style.classic() ? 0.0 : 0.25 * (style.shadow - 1));
+    const Ramp shade = ramp_of(t, Stuff::gloom, shade_light, 0.040, world_of(t) == 0 ? 270 : 255, 0.5);
     k.add(with_alpha(shade, 120));
     k.add(with_alpha(shade, 60));
     k.add(fr.ramps[0]);

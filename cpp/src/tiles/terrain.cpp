@@ -304,10 +304,16 @@ struct Tiler::Impl {
     Impl(std::vector<Ground> stack_, const Staging& g_, const Tint& tint_, uint64_t seed_)
         : stack(std::move(stack_)), g(g_), sc{g_.T}, tint(tint_), style(&style_of(tint_)), seed(seed_), source(g_, seed_) {
         // The style says how far winding borders wander (ground to walk on in
-        // side view keeps its calm), up to the most that the strips have room for.
+        // side view keeps its calm), up to the most that the strips have room
+        // for; and how strong the rims of grounds are, and the shadows they
+        // cast (still in two steps at most).
         if (!style->classic())
-            for (Ground& ground : stack)
+            for (Ground& ground : stack) {
                 if (!ground.straight && !ground.calm) ground.wander = std::min(4.5, ground.wander * style->wander);
+                ground.rim_lit = restep(ground.rim_lit, *style);
+                ground.rim_dark = restep(ground.rim_dark, *style);
+                if (ground.shadow > 0 && (style->relief >= 0.5 || ground.shadow >= 2)) ground.shadow = std::clamp(-restep(-ground.shadow, *style), 0, 2);
+            }
         for (const Ground& ground : stack) {
             first_ramp.push_back(static_cast<int>(inks.ramps.size()));
             for (const Ramp& r : ground.material->inks(tint).ramps) inks.add(r);
