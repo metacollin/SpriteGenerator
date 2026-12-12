@@ -111,6 +111,8 @@ add_library(spritetiles STATIC
   cpp/src/tiles/materials_side.cpp
   cpp/src/tiles/materials_top.cpp
   cpp/src/tiles/materials_woods.cpp
+  cpp/src/tiles/materials_built.cpp
+  cpp/src/tiles/materials_winter.cpp
   cpp/src/tiles/paint.cpp
   cpp/src/tiles/palettes.cpp
   cpp/src/tiles/preview.cpp
@@ -153,6 +155,7 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_tiles_more.cpp
     cpp/tests/test_tiles_details.cpp
     cpp/tests/test_tiles_woods.cpp
+    cpp/tests/test_tiles_built.cpp
     cpp/tests/test_tiles_palettes.cpp
     cpp/tests/test_tiles_sheets.cpp
     cpp/tests/test_tiles_golden.cpp
@@ -176,6 +179,7 @@ if(SPRITEGEN_BUILD_TESTS)
                 more_materials more_terrain
                 details_things details_scatter details_side details_biomes weather_materials weather_terrain
                 woods_materials woods_terrain woods_maze cave_scene
+                built_floors built_roofs built_walls built_terrain winter_grounds
                 palettes_list palettes_inks palettes_terrain
                 sheets_sets sheets_text sheets_bake golden_tiles)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})

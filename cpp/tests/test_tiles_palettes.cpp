@@ -191,6 +191,11 @@ TEST_SUITE(palettes_inks) {
         {"twilight", "water", 0, 0.36, 0.48, 0.08, 0.14, 265, 300},   // indigo
         {"lagoon", "water", 0, 0.64, 0.75, 0.09, 0.14, 190, 220},     // clear turquoise
         {"lagoon", "sand", 0, 0.86, 0.94, 0.02, 0.06, 80, 100},       // coral sand
+        {"frost", "ice", 0, 0.78, 0.83, 0.03, 0.06, 225, 245},        // blue, where its world has it green
+        {"swamp", "ice", 0, 0.68, 0.76, 0.02, 0.045, 150, 185},       // the ice of a peat pool
+        {"ashlands", "snow", 0, 0.78, 0.87, 0.00, 0.01, 0, 0},        // grey with ash
+        {"twilight", "snow", 0, 0.83, 0.90, 0.02, 0.045, 245, 280},   // blue at dusk
+        {"twilight", "ice", 0, 0.68, 0.76, 0.04, 0.07, 250, 280},     // violet
     };
     for (const Mark& k : marks) {
         const int b = find_biome(k.biome);

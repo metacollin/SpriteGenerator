@@ -111,10 +111,11 @@ TEST_SUITE(sheets_sets) {
         CHECK(stack[0].air == (info.view == View::side), "stack %s: its view and its lowest ground do not agree", info.name);
         for (const Ground& ground : stack) CHECK(has(info.note, name_of(ground)), "stack %s: its note does not name %s", info.name, name_of(ground));
     }
-    CHECK(stacks().size() == 8 && !stack_of("woods").empty(), "there are %zu stacks", stacks().size());
+    CHECK(stacks().size() == 10 && !stack_of("woods").empty() && !stack_of("town").empty() && !stack_of("winter").empty(), "there are %zu stacks", stacks().size());
     // (a name stands for the stack that the engine makes under it: the same grounds, as high)
     const std::pair<const char*, std::vector<Ground> (*)()> made[] = {{"top", top_grounds},     {"raised", raised_grounds}, {"village", village_grounds}, {"badlands", badlands_grounds},
-                                                                      {"woods", woods_grounds}, {"side", side_grounds},     {"wall", wall_grounds},       {"platform", platform_grounds}};
+                                                                      {"woods", woods_grounds}, {"town", town_grounds},     {"winter", winter_grounds},   {"side", side_grounds},
+                                                                      {"wall", wall_grounds},   {"platform", platform_grounds}};
     for (const auto& [name, make] : made) {
         const std::vector<Ground> named = stack_of(name), direct = make();
         bool same = named.size() == direct.size();
@@ -312,7 +313,7 @@ TEST_SUITE(sheets_sets) {
 
 TEST_SUITE(sheets_text) {
     // The samples: written and read back they are the same maps; and they are the maps of scenes.hpp.
-    CHECK(sample_names().size() == 8, "there are %zu samples", sample_names().size());
+    CHECK(sample_names().size() == 10, "there are %zu samples", sample_names().size());
     for (const std::string& name : sample_names()) {
         MapSpec spec;
         CHECK(sample_map(name, 3, spec), "there is no sample %s", name.c_str());
@@ -362,6 +363,13 @@ TEST_SUITE(sheets_text) {
         const TileMap maze = tile_map(spec, 0), maze_scene = maze_map(3, top);
         CHECK(spec.layers[0].stack == "woods" && maze.ground == maze_scene.ground && maze.codes.code == maze_scene.codes.code && maze.ground != woods.ground,
               "the maze as the baker lays it out is not maze_map()");
+        // the town and winter: maps of their own stacks
+        sample_map("town", 3, spec);
+        const TileMap town = tile_map(spec, 0), town_scene = town_map(3, top);
+        CHECK(spec.layers[0].stack == "town" && town.ground == town_scene.ground && town.codes.code == town_scene.codes.code, "the town as the baker lays it out is not town_map()");
+        sample_map("winter", 3, spec);
+        const TileMap cold = tile_map(spec, 0), cold_scene = winter_map(3, top);
+        CHECK(spec.layers[0].stack == "winter" && cold.ground == cold_scene.ground && cold.codes.code == cold_scene.codes.code, "the winter as the baker lays it out is not winter_map()");
         sample_map("cave", 3, spec);
         const SideMaps cave = cave_maps(3, side);
         const TileMap back = tile_map(spec, 0), ground = tile_map(spec, 1), landing = tile_map(spec, 2);

@@ -520,8 +520,11 @@ Sprite bush(FeatureRng r, int rx, int ry, bool in_grass, int berries) {
 // and sags in the middle, where they come toward the viewer; it throws a
 // shadow on the tier below. Every bough is of one tone: those on the left
 // are in the light, those on the right in shade, and a dark line runs up
-// between two of them from where they part.
-Sprite pine(FeatureRng r, int half, int height, int tiers, int stem, bool in_grass) {
+// between two of them from where they part. In the snow, snow lies on every
+// tier: white on the boughs in the light, blue on those in shade; the ends
+// of the boughs hang out from under it, and so does what lies in the shadow
+// of the tier above.
+Sprite pine(FeatureRng r, int half, int height, int tiers, int stem, bool in_grass, bool snowy = false) {
     const int mx = 5, my = 3;
     const int W = 2 * half + 2 * mx + half / 3 + 2, H = height + stem + my + 8;
     Sprite s(W, H);
@@ -590,6 +593,12 @@ Sprite pine(FeatureRng r, int half, int height, int tiers, int stem, bool in_gra
             else if ((body.open(x, y - 1) == 0 || body.open(x - 1, y) == 0) && shade.at(x, y) <= 3) tone += 1;  // the rim that faces the light
             if (body.open(x + 1, y) == 0 && shade.at(x, y) >= 3) tone -= 1;  // the rim that turns from it
             s.put(x, y, Ink{level.ramp, static_cast<uint8_t>(std::clamp(tone, 1, 8)), kTop});
+            if (!snowy || over(0, -1) || over(-1, -1) || body.open(x, y + 1) != me || body.open(x, y + 2) != me) continue;
+            const int dark = shade.at(x, y);
+            const bool dim = part.at(x, y) == 2 || over(0, -2) || over(-1, -2) || over(-2, -2);  // between two boughs, or near the shadow
+            if (dark <= 1) s.put(x, y, dim ? Ink{kSnow, 6, kTop} : Ink{kSnow, 8, kTop});
+            else if (dark == 2) s.put(x, y, dim ? Ink{kSnowShade, 7, kTop} : Ink{kSnow, 6, kTop});
+            else s.put(x, y, dim ? Ink{kSnowShade, 5, kTop} : Ink{kSnowShade, 6, kTop});
         }
     // the trunk stands in the shadow of the lowest tier
     for (int x = 0; x < W; ++x) {
@@ -776,7 +785,8 @@ void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, 
         const int stem = (big ? 10 : 7) + r.below(3);
         const int width = big ? 6 : 4;
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(out, bare_tree(r.fork(1), half, height, stem, width, in_grass != 0), inks, tint, "bare tree", kBareTree, in_grass ? grassy : bare, width + 4, false);
+            add(out, bare_tree(r.fork(1), half, height, stem, width, in_grass != 0), inks, tint, "bare tree", kBareTree, in_grass ? grassy : (bare | dress_bit(kInSnow)), width + 4,
+                false);
     }
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(2400 + static_cast<uint64_t>(i));
@@ -785,6 +795,20 @@ void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, 
         const int berries = i % 4 == 1 ? 3 + rx / 4 : 0;
         for (int in_grass = 0; in_grass < 2; ++in_grass)
             add(out, bush(r.fork(1), rx, ry, in_grass != 0, berries), inks, tint, "bush", kBush, in_grass ? grassy : bare, rx * 3 / 4, false);
+    }
+}
+
+// In the snow: the pines again, with snow on their boughs. A tree without
+// leaves stands in the snow as it stands on bare ground.
+void make_trees_snow(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base) {
+    for (int i = 0; i < 8; ++i) {
+        FeatureRng r = base.fork(2200 + static_cast<uint64_t>(i));
+        const int size = i < 2 ? 0 : (i < 6 ? 1 : 2);
+        const int half = (size == 0 ? 9 : (size == 1 ? 12 : 15)) + r.below(3);
+        const int height = half * (300 + r.below(60)) / 100;
+        const int tiers = size == 0 ? 3 : (size == 1 ? 4 : 5);
+        const int stem = 4 + r.below(3);
+        add(out, pine(r.fork(1), half, height, tiers, stem, false, true), inks, tint, "pine", kPine, dress_bit(kInSnow), std::min(24, half * 3 / 4), false);
     }
 }
 

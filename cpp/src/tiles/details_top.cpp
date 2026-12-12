@@ -58,8 +58,10 @@ Grid eroded(Grid g, int times) {
 // lump again, smaller by `taper` pixels all round and a little to one side.
 // Three planes show: the top, in the light, the larger part of the rock; the
 // side that faces left and forward, in half shade; and the side that faces
-// right, in shade. Both sides darken toward the ground.
-Sprite boulder(FeatureRng r, int w, int d, int height, int taper, uint8_t ramp, bool in_grass, bool mossy) {
+// right, in shade. Both sides darken toward the ground. In the snow, snow
+// lies on its top, all but some of the front edge, where it has slid off;
+// against the foot of a rock of some height it is banked.
+Sprite boulder(FeatureRng r, int w, int d, int height, int taper, uint8_t ramp, bool in_grass, bool mossy, bool snowy = false) {
     const int reach = 2 + height / 2, mx = 3, my = 3;
     Sprite s(w + 2 * mx + reach + 2, d + height + 2 * my + reach / 2 + 3);
     const Grid foot = lump(w, d, r.fork(1), w >= 9 ? 3 : (w >= 6 ? 2 : 1));
@@ -191,6 +193,28 @@ Sprite boulder(FeatureRng r, int w, int d, int height, int taper, uint8_t ramp, 
                 else if (!mossed(x + 1, y) || !mossed(x, y + 1)) tone = 4;
                 s.put(x, y, Ink{kMoss, static_cast<uint8_t>(tone), kCrisp});
                 if (!on_top(x, y + 1) && rock(x, y + 1) && ((x * 7 + y * 3) % 3 != 0)) s.put(x, y + 1, Ink{kMoss, 4, kCrisp});
+            }
+    }
+    if (snowy) {
+        FeatureRng rs = r.fork(7);
+        const uint64_t slid = rs.next(), banked = rs.next();
+        for (int y = 0; y < s.h(); ++y)
+            for (int x = 0; x < s.w(); ++x) {
+                if (!on_top(x, y)) continue;
+                const bool front = !on_top(x, y + 1);
+                if (front && (slid >> (2 * (x & 31)) & 3) == 0) continue;
+                const bool lit = !on_top(x - 1, y) || !on_top(x, y - 1);
+                s.put(x, y, front || !on_top(x + 1, y) ? Ink{kSnowShade, 6, kTop} : Ink{kSnow, static_cast<uint8_t>(lit ? 8 : 7), kTop});
+            }
+        if (height >= 3)
+            for (int x = 0; x < s.w(); ++x) {
+                int y = s.h() - 1;
+                while (y >= 0 && !rock(x, y)) --y;
+                if (y < 0) continue;
+                const int pick = static_cast<int>(banked >> (2 * (x & 31)) & 3);
+                const int up = pick == 0 ? 0 : (pick == 3 ? 2 : 1);
+                for (int k = 0; k < up; ++k)
+                    if (rock(x, y - k) && !on_top(x, y - k)) s.put(x, y - k, Ink{kSnow, static_cast<uint8_t>(k == up - 1 ? 8 : 7), kOn});
             }
     }
     cast(s, base, reach);
@@ -689,23 +713,23 @@ void blades_before(Sprite& s, FeatureRng r, int x0, int x1, int count) {
 const std::vector<KindRule>& kinds_top() {
     static const std::vector<KindRule> rules = {
         // name, on, inside_min, inside_max, per_mille, drift, drift_low, order, hangs, thick
-        {"boulder", "grass dirt sand cracked forest", 9, 0, 50, 0, 800, 9},
-        {"stone", "grass dirt sand cracked forest", 4, 0, 50, 0, 740, 5},
+        {"boulder", "grass dirt sand cracked forest snow", 9, 0, 50, 0, 800, 9},
+        {"stone", "grass dirt sand cracked forest snow", 4, 0, 50, 0, 740, 5},
         {"tall grass", "grass", 5, 0, 700, 1, 720, 4},
-        {"dry grass", "dirt sand cracked", 5, 0, 250, 2, 720, 4},
+        {"dry grass", "dirt sand cracked snow", 5, 0, 250, 2, 720, 4},
         {"flowers", "grass", 9, 0, 200, 3, 780, 6},
         {"lily pads", "water", 8, 40, 160, 4, 480, 3},
         {"reeds", "water", 3, 6, 700, 5, 560, 7},
         {"puddle", "dirt", 10, 0, 25, 6, 720, 8},
-        {"leaves", "grass cobble planks forest", 6, 0, 60, 7, 780, 1},
+        {"leaves", "grass cobble planks forest mosaic glazed ashlar", 6, 0, 60, 7, 780, 1},
         {"mushrooms", "grass forest", 5, 0, 60, 8, 800, 2},
         // Trees stand in groves, and thick on the floor of a forest; where one stands, nothing small stands behind it.
         // The three kinds of them are of one order: where they mix, each gets room by its numbers. They come last
         // in this table: a candidate is a small thing first, as it was before there were trees, and how many trees
         // a biome has does not move its flowers.
         {"tree", "grass forest", 8, 0, 260, 9, 780, 13, 0, "forest"},
-        {"pine", "grass forest", 8, 0, 60, 10, 820, 13, 0, "forest"},
-        {"bare tree", "grass cracked forest", 8, 0, 25, 11, 840, 13, 0, "forest"},
+        {"pine", "grass forest snow", 8, 0, 60, 10, 820, 13, 0, "forest"},
+        {"bare tree", "grass cracked forest snow", 8, 0, 25, 11, 840, 13, 0, "forest"},
         {"bush", "grass forest", 6, 0, 90, 12, 780, 10, 0, "forest"},
     };
     return rules;
@@ -714,7 +738,7 @@ const std::vector<KindRule>& kinds_top() {
 void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed) {
     const FeatureRng base(seed, salt("details_top"));  // (the tint gives the colours only)
     static const uint8_t kStones[] = {kStoneCool, kStoneWarm, kStoneSlate, kStoneCool, kStoneSand, kStoneWarm};
-    const uint8_t bare = dress_bit(kBare), grassy = dress_bit(kInGrass), wet = dress_bit(kInWater);
+    const uint8_t bare = dress_bit(kBare), grassy = dress_bit(kInGrass), wet = dress_bit(kInWater), snowy = dress_bit(kInSnow);
     // boulders: each shape for bare ground and with grass before its foot
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(100 + static_cast<uint64_t>(i));
@@ -746,7 +770,7 @@ void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64
         FeatureRng r = base.fork(400 + static_cast<uint64_t>(i));
         const int a = 4 + r.below(3);
         const int height = 8 + r.below(5);
-        add(out, tall_grass(r.fork(1), a, height, true, i % 2 == 1), inks, tint, "dry grass", kDryGrass, bare, a, false);
+        add(out, tall_grass(r.fork(1), a, height, true, i % 2 == 1), inks, tint, "dry grass", kDryGrass, bare | snowy, a, false);  // (it stands through the snow)
     }
     for (int i = 0; i < 10; ++i) {
         FeatureRng r = base.fork(500 + static_cast<uint64_t>(i));
@@ -784,6 +808,25 @@ void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64
         add(out, mushrooms(r.fork(1), count, i % 2 ? kCattail : kCapRed), inks, tint, "mushrooms", kMushrooms, grassy | bare, 3 + count, false);
     }
     make_trees_top(out, inks, tint, base);
+    // In the snow: the same rocks with snow on them. (They come last: the
+    // things above keep their places in the set.)
+    for (int i = 0; i < 8; ++i) {
+        FeatureRng r = base.fork(100 + static_cast<uint64_t>(i));
+        const bool big = i >= 5;
+        const int w = big ? 20 + r.below(7) : 12 + r.below(6);
+        const int d = big ? 11 + r.below(4) : 7 + r.below(3);
+        const int height = big ? 4 + r.below(3) : 3 + r.below(2);
+        r.chance(0.5);  // (its moss, as above: the snow lies on it)
+        add(out, boulder(r.fork(1), w, d, height, big ? 2 : 1, kStones[i % 6], false, false, true), inks, tint, "boulder", kBoulder, snowy, w / 2 + 1, false);
+    }
+    for (int i = 0; i < 8; ++i) {
+        FeatureRng r = base.fork(200 + static_cast<uint64_t>(i));
+        const int w = 6 + r.below(5);
+        const int d = 4 + r.below(2);
+        const int height = 1 + r.below(2);
+        add(out, boulder(r.fork(1), w, d, height, 1, kStones[(i + 2) % 6], false, false, true), inks, tint, "stone", kStone, snowy, w / 2 + 1, false);
+    }
+    make_trees_snow(out, inks, tint, base);
 }
 
 }  // namespace spritegen::tiles::detail

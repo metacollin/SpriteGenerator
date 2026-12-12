@@ -32,6 +32,7 @@ enum Ramps : uint8_t {
     kNeedle, kNeedleLit,                          // pines: their boughs, and the tips of the boughs
     kBark, kBarkPine, kBarkPale,                  // trunks: of broadleaved trees, of pines, of dead wood
     kFruit,                                       // what hangs in a tree
+    kSnow, kSnowShade,                            // snow that lies on a thing: in the light, and turned from it
     kRampCount
 };
 
@@ -44,6 +45,7 @@ enum Dress : uint8_t {
     kBare,     // earth, sand: nothing before its foot
     kInGrass,  // blades of grass stand before its foot
     kInWater,  // a ripple around its foot
+    kInSnow,   // snow lies on it, and is banked against its foot
     kDressCount
 };
 
@@ -105,6 +107,7 @@ void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64
 void make_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed);
 // ... and the tall ones among them: trees and bushes (details_trees.cpp).
 void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base);
+void make_trees_snow(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base);  // those that stand in the snow
 void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base);
 
 // Blades of grass before the foot of a thing that stands in it: each rises

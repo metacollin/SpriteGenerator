@@ -141,6 +141,8 @@ Rows compute_rows() {
     sample_rows(out, "badlands", 1, {0, 3});
     sample_rows(out, "woods", 1, {0, 3});
     sample_rows(out, "maze", 1, {0});
+    sample_rows(out, "town", 1, {0, 3});
+    sample_rows(out, "winter", 1, {0});
     sample_rows(out, "side", 1, {0});
     sample_rows(out, "cave", 1, {0});
     // ---- patches of every stack in other biomes and other weather. (The inks
@@ -156,6 +158,10 @@ Rows compute_rows() {
     patch_rows(out, "badlands", "savanna", 1, 5);
     patch_rows(out, "woods", "autumn", 1, 8);
     patch_rows(out, "woods", "frost", 0, 8);
+    patch_rows(out, "town", "twilight", 2, 9);
+    patch_rows(out, "town", "autumn", 0, 9);
+    patch_rows(out, "winter", "frost", 0, 9);
+    patch_rows(out, "winter", "ashlands", 0, 9);
     patch_rows(out, "side", "temperate", 0, 6);
     patch_rows(out, "side", "temperate", 2, 6);
     patch_rows(out, "side", "twilight", 1, 6);

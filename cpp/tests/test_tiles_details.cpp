@@ -163,7 +163,9 @@ std::vector<TopCase> top_cases() {
             {"badlands", badlands_grounds(), badlands_map},
             {"raised", raised_grounds(), [](uint64_t seed, const Staging& g) { return raised_map(seed, g); }},
             {"woods", woods_grounds(), woods_map, true},
-            {"maze", woods_grounds(), maze_map}};
+            {"maze", woods_grounds(), maze_map},
+            {"town", town_grounds(), town_map},
+            {"winter", winter_grounds(), winter_map}};
 }
 
 bool is_tree(const Detail& d) { return d.kind == "tree" || d.kind == "pine" || d.kind == "bare tree"; }
@@ -179,7 +181,7 @@ TileMap patchwork(int W, int H, const Staging& g, uint64_t seed, int n) {
 
 bool built(const Ground& g) {
     const std::string_view name = g.material ? g.material->name : "";
-    return name == "cobble" || name == "planks" || name == "brick" || name == "wall";
+    return name == "cobble" || name == "planks" || name == "brick" || name == "wall" || name == "mosaic" || name == "glazed" || name == "shingles" || name == "ashlar";
 }
 
 }  // namespace
@@ -191,12 +193,13 @@ TEST_SUITE(details_things) {
         bool flat;
         uint8_t suits;  // of all the things of the kind together
     };
+    const uint8_t snow = kOnSnow;
     const std::vector<Expect> top = {
-        {"boulder", Hold::stands, false, kOnBare | kOnGrass}, {"stone", Hold::stands, false, kOnBare | kOnGrass}, {"tall grass", Hold::stands, false, kOnGrass},
-        {"dry grass", Hold::stands, false, kOnBare},          {"flowers", Hold::stands, false, kOnGrass},         {"lily pads", Hold::stands, true, kOnWater},
-        {"reeds", Hold::stands, false, kOnWater},             {"puddle", Hold::stands, true, kOnBare},            {"leaves", Hold::stands, true, kOnBare | kOnGrass | kOnWater},
+        {"boulder", Hold::stands, false, kOnBare | kOnGrass | snow}, {"stone", Hold::stands, false, kOnBare | kOnGrass | snow}, {"tall grass", Hold::stands, false, kOnGrass},
+        {"dry grass", Hold::stands, false, kOnBare | snow},          {"flowers", Hold::stands, false, kOnGrass},                {"lily pads", Hold::stands, true, kOnWater},
+        {"reeds", Hold::stands, false, kOnWater},                    {"puddle", Hold::stands, true, kOnBare},                   {"leaves", Hold::stands, true, kOnBare | kOnGrass | kOnWater},
         {"mushrooms", Hold::stands, false, kOnBare | kOnGrass},
-        {"tree", Hold::stands, false, kOnBare | kOnGrass},    {"pine", Hold::stands, false, kOnBare | kOnGrass},  {"bare tree", Hold::stands, false, kOnBare | kOnGrass},
+        {"tree", Hold::stands, false, kOnBare | kOnGrass},           {"pine", Hold::stands, false, kOnBare | kOnGrass | snow},  {"bare tree", Hold::stands, false, kOnBare | kOnGrass | snow},
         {"bush", Hold::stands, false, kOnBare | kOnGrass},
     };
     const std::vector<Expect> side = {
@@ -407,11 +410,12 @@ struct TopRule {
 };
 const std::vector<TopRule>& top_rules() {
     static const std::vector<TopRule> rules = {
-        {"boulder", "grass dirt sand cracked forest", 9, 0}, {"stone", "grass dirt sand cracked forest", 4, 0}, {"tall grass", "grass", 5, 0},
-        {"dry grass", "dirt sand cracked", 5, 0},            {"flowers", "grass", 9, 0},                        {"lily pads", "water", 8, 40},
-        {"reeds", "water", 3, 6},                            {"puddle", "dirt", 10, 0},                         {"leaves", "grass cobble planks forest", 6, 0},
-        {"mushrooms", "grass forest", 5, 0},                 {"tree", "grass forest", 8, 0},                    {"pine", "grass forest", 8, 0},
-        {"bare tree", "grass cracked forest", 8, 0},         {"bush", "grass forest", 6, 0},
+        {"boulder", "grass dirt sand cracked forest snow", 9, 0}, {"stone", "grass dirt sand cracked forest snow", 4, 0}, {"tall grass", "grass", 5, 0},
+        {"dry grass", "dirt sand cracked snow", 5, 0},            {"flowers", "grass", 9, 0},                             {"lily pads", "water", 8, 40},
+        {"reeds", "water", 3, 6},                                 {"puddle", "dirt", 10, 0},
+        {"leaves", "grass cobble planks forest mosaic glazed ashlar", 6, 0},
+        {"mushrooms", "grass forest", 5, 0},                      {"tree", "grass forest", 8, 0},                         {"pine", "grass forest snow", 8, 0},
+        {"bare tree", "grass cracked forest snow", 8, 0},         {"bush", "grass forest", 6, 0},
     };
     return rules;
 }
@@ -439,7 +443,7 @@ void check_top_placement(const char* what, const DetailSet& set, const std::vect
             continue;
         }
         // it is drawn for the ground it stands on
-        undressed += !(d.suits & (material == "grass" ? kOnGrass : (material == "water" ? kOnWater : kOnBare)));
+        undressed += !(d.suits & (material == "grass" ? kOnGrass : (material == "water" ? kOnWater : (material == "snow" ? kOnSnow : kOnBare))));
         // its foot is `inside_min` pixels inside its ground at least: counting the pixels along the border as
         // the first, all within inside_min - 1 of it are of its ground
         too_near += !all_one(grounds, stack, p.x, p.y, rule->inside_min - 1);
@@ -1009,7 +1013,8 @@ TEST_SUITE(weather_terrain) {
             int built;
         };
         const Stack stacks[] = {{"top", top_grounds(), 2},       {"raised", raised_grounds(), 2}, {"village", village_grounds(), 2}, {"badlands", badlands_grounds(), 1},
-                                {"side", side_grounds(), 1},     {"wall", wall_grounds(), 1},     {"platform", platform_grounds(), 0}};
+                                {"town", town_grounds(), 5},     {"winter", winter_grounds(), 1}, {"woods", woods_grounds(), 1},     {"side", side_grounds(), 1},
+                                {"wall", wall_grounds(), 1},     {"platform", platform_grounds(), 0}};
         for (const Stack& s : stacks)
             for (const int level : {0, 1, 2, 5, -3}) {
                 const std::vector<Ground> old = weathered(s.stack, level);
@@ -1027,16 +1032,18 @@ TEST_SUITE(weather_terrain) {
     // ---- weathered stacks fit together from tiles, in both views and worlds, at both levels
     {
         struct Case {
-            int kind;  // 0 top, 1 village, 2 side, 3 the wall in the background
+            int kind;  // 0 top, 1 village, 2 side, 3 the wall in the background, 4 the town
             int W, H, codes, level, biome;
             uint64_t seed;
         };
         const Case cases[] = {{0, 6, 5, 3, 1, 0, 61}, {0, 5, 4, 2, 2, 1, 62}, {1, 6, 5, 3, 2, 0, 63}, {1, 5, 4, 1, 1, 1, 64},
-                              {2, 5, 4, 6, 1, 0, 65}, {2, 5, 4, 6, 2, 1, 66}, {3, 4, 3, 6, 2, 0, 67}, {3, 4, 3, 2, 1, 1, 68}};
+                              {2, 5, 4, 6, 1, 0, 65}, {2, 5, 4, 6, 2, 1, 66}, {3, 4, 3, 6, 2, 0, 67}, {3, 4, 3, 2, 1, 1, 68},
+                              {4, 12, 5, 3, 2, 0, 69}, {4, 12, 4, 1, 1, 1, 70}};
         for (const Case& c : cases) {
             Staging g;
             g.codes = c.codes;
-            const std::vector<Ground> plain = c.kind == 0 ? top_grounds() : (c.kind == 1 ? village_grounds() : (c.kind == 2 ? side_grounds() : wall_grounds()));
+            const std::vector<Ground> plain =
+                c.kind == 0 ? top_grounds() : (c.kind == 1 ? village_grounds() : (c.kind == 2 ? side_grounds() : (c.kind == 3 ? wall_grounds() : town_grounds())));
             const std::vector<Ground> stack = weathered(plain, c.level);
             TileMap m = patchwork(c.W, c.H, g, c.seed, static_cast<int>(stack.size()));
             if (c.kind >= 2) m.at(0, 0) = 0;  // (open air at a corner)

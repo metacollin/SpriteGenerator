@@ -442,6 +442,9 @@ void run_gallery(const Options& o) {
         const Baked cave = bake(sample("cave", seed, "temperate"));
         report("cave.png", sky_under(cave, cave.picture(0)), "a cave in side view, over its sky");
     }
+    // Built grounds, and winter: a walled town, a frozen pond.
+    report("town.png", bake(sample("town", seed, "temperate")).picture(0), "a walled town: a rampart, roofs of shingles, a square of mosaic, glazed tiles");
+    report("winter.png", bake(sample("winter", seed, "pine coast")).picture(0), "winter on the pine coast: a frozen pond, snow, pines under snow");
     // The water in motion: a piece of the coast, all frames of the loop.
     {
         std::vector<Image> frames;

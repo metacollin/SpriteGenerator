@@ -65,6 +65,7 @@ enum : uint8_t {
     kOnBare = 1,   // earth, sand, stone, the floor of a forest: nothing before its foot
     kOnGrass = 2,  // blades of grass stand before its foot
     kOnWater = 4,  // it floats, or stands in the water
+    kOnSnow = 8,   // snow lies on it, and is banked against its foot
 };
 
 // How a thing is held.

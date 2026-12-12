@@ -70,6 +70,12 @@ enum class Face : uint8_t {
     board,  // the edge of a deck: a board in shadow
     wall,   // the wall that a roof stands on: any material, in the shadow of the eaves along its top
     hedge,  // the front of a hedge: the leaves of its material `cut`, in shade, darker toward the ground
+    // The front of a wall of its material `cut`, which lights and shades it
+    // itself (see Where::front): only its foot and its end are darkened.
+    // Where the material leaves a pixel without colour the face is not
+    // drawn, and what lies behind it shows: the walk of a rampart, between
+    // its battlements.
+    masonry,
 };
 
 // One layer of a stack. Where two grounds meet, the higher one (later in the
@@ -120,8 +126,9 @@ struct Ground {
     // Blades of grass hang over the top of a cut and stand in front of its
     // foot. The shadow of raised ground falls down and to the right, in
     // place of `shadow`. A cut is one through the material `cut`, a wall is
-    // built of it, and a hedge shows it from the front; a board is drawn in
-    // ramp `face_ramp` of the ground's own inks.
+    // built of it, and a hedge and masonry show it from the front (in the
+    // design of the ground, if it has several); a board is drawn in ramp
+    // `face_ramp` of the ground's own inks.
     int raised = 0;
     Face face = Face::cut;
     const Material* cut = nullptr;
@@ -223,6 +230,13 @@ std::vector<Ground> badlands_grounds();
 // it: see details.hpp), 3 grass, 4 cobbles, 5 a hedge: clipped leaves that
 // stand higher, with a front of leaves in shade.
 std::vector<Ground> woods_grounds();
+// A walled town: 0 water, 1 dirt, 2 grass, 3 cobbles, 4 a mosaic, 5 glazed
+// tiles (the designs of both, and of the roofs, are the seed's), 6 a
+// rampart of dressed stone with battlements, 7 a roof of shingles on a
+// half-timbered wall.
+std::vector<Ground> town_grounds();
+// Winter: 0 water, 1 ice, 2 dirt, 3 grass, 4 snow, 5 cobbles.
+std::vector<Ground> winter_grounds();
 // What a ground is called: its label, or the name of its material.
 const char* name_of(const Ground& ground);
 

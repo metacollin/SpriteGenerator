@@ -69,19 +69,22 @@ struct Where {
     // For a material that moves: the frame of its loop, from 0 to
     // Material::frames - 1.
     int frame = 0;
-    // For a material that comes in several designs (the carpet): which one.
-    // Any number will do.
+    // For a material that comes in several designs (the carpet, the mosaic,
+    // the glazed tiles, the shingles): which one. Any number will do (see
+    // Material::designs).
     uint64_t design = 0;
-    // For a built material (cobbles, planks, brick, the wall): how the
-    // weather has dealt with it. 0: as it was laid. 1: worn: moss in the
-    // damp places, a crack here and there, boards gone grey. 2: left to
-    // itself for years: moss over half of it, grass in the joints. (A level
-    // beyond these counts as the nearest of them.)
+    // For a built material (cobbles, planks, brick, the wall, the mosaic, the
+    // glazed tiles, shingles, dressed stone): how the weather has dealt with
+    // it. 0: as it was laid. 1: worn: moss in the damp places, a crack here
+    // and there, boards gone grey. 2: left to itself for years: moss over
+    // half of it, grass in the joints. (A level beyond these counts as the
+    // nearest of them.)
     int weather = 0;
     // True where the material is drawn as the face of raised ground (see
     // Ground::cut in terrain.hpp): seen from the front, in its own shade. A
     // material that looks different then draws that (the hedge: its leaves,
-    // darker and in fewer tones); to the others it is all one.
+    // darker and in fewer tones; dressed stone: its courses); to the others
+    // it is all one.
     bool front = false;
 };
 
@@ -129,6 +132,54 @@ extern const int kCarpetDesigns;
 std::string carpet_design(int design);
 Inks carpet_inks(const Tint& t);  // ramps: 0 red, 1 yellow, 2 undyed wool, 3 blue, 4 green
 Canvas draw_carpet(Layout& layout, const Where& where = {});
+
+// A floor of small stones, two pixels to a stone, in panels a tile wide; each
+// panel has a corner of the map in its middle, a line of dark stones around
+// it, and a figure inside it that a sandpile draws: grains dropped on the
+// middle of a table topple into a rosette, or the table holds the identity of
+// its sandpile group, a quilt of squares. The grains left in a cell are the
+// colour of its stone. It comes in kMosaicDesigns designs (see Where::design);
+// mosaic_design says what one of them shows: "rosettes of 140 to 260 grains".
+extern const int kMosaicDesigns;
+std::string mosaic_design(int design);
+Inks mosaic_inks(const Tint& t);  // ramps: 0 the bed, 1 marble, 2 black, 3 red, 4 ochre, 5 blue glass, 6 moss
+Canvas draw_mosaic(Layout& layout, const Where& where = {});
+// A floor of glazed tiles, two to a tile of the map each way. The figure on a
+// tile is grown by a Life-like rule in which a cell lives by the parity of its
+// neighbours (Replicator, B1357/S1357, and its kin on four neighbours), run
+// for a few steps from a few cells: such a rule copies what it starts from
+// in all directions, and what it has after three or six steps is an
+// ornament with all the symmetries of the square. It comes in
+// kGlazedDesigns designs; glazed_design says which rule draws one of them:
+// "B13/S024V from a ring, 3 steps; chequered with plain clay".
+extern const int kGlazedDesigns;
+std::string glazed_design(int design);
+Inks glazed_inks(const Tint& t);  // ramps: 0 the joints, 1 cream, 2 cobalt, 3 clay, 4 green, 5 ochre, 6 moss
+Canvas draw_glazed(Layout& layout, const Where& where = {});
+// A roof of shingles, in designs: split wood, slate, clay tiles, pantiles;
+// on two of them some shingles are of another colour, as an automaton says
+// (see materials_built.cpp).
+extern const int kShingleDesigns;
+std::string shingles_design(int design);
+Inks shingles_inks(const Tint& t);  // ramps: wood (0 the dark, 1 to 3 shakes), slate (4 the dark, 5 to 7, 8 red), clay (9 the dark, 10 to 12, 13 green and 14 yellow glaze), 15 moss
+Canvas draw_shingles(Layout& layout, const Where& where = {});
+// Dressed stone. Design 0: a floor of flags. Design 1: a rampart, with
+// battlements where it ends; drawn as a front (Where::front) it is a wall in
+// courses, and the gaps between its battlements have no colour.
+extern const int kAshlarDesigns;
+std::string ashlar_design(int design);
+Inks ashlar_inks(const Tint& t);  // ramps: 0 the joints, 1 stone, 2 a paler block, 3 a warmer one, 4 moss, 5 no colour, 6 stone in the shade of a front
+Canvas draw_ashlar(Layout& layout, const Where& where = {});
+// The half-timbered wall of a house: beams and plaster, with windows. Made
+// to be the wall under a roof.
+Inks framed_inks(const Tint& t);  // ramps: 0 plaster, 1 beams, 2 window panes
+Canvas draw_framed(Layout& layout, const Where& where = {});
+// Winter grounds: snow in drifts, and the ice of a pond with rime and cracks
+// on it.
+Inks snow_inks(const Tint& t);  // ramps: 0 snow, 1 snow in shade, 2 twigs
+Canvas draw_snow(Layout& layout, const Where& where = {});
+Inks ice_inks(const Tint& t);  // ramps: 0 ice, 1 rime, 2 ice over deeper water
+Canvas draw_ice(Layout& layout, const Where& where = {});
 
 // The greens of trees, bushes and hedges. Ramps: 0 foliage in plain light,
 // 1 in the sun, 2 in shade; 3 the boughs of pines, 4 their tips.
@@ -178,11 +229,16 @@ struct Material {
     bool open = false;
     // How many frames its loop has: 1 if it does not move.
     int frames = 1;
+    // How many designs it comes in (see Where::design; a number beyond them
+    // counts around), and a line about each: null if there is one only.
+    int designs = 1;
+    std::string (*design)(int) = nullptr;
 };
 
 // All materials, and one by name; null if there is none of that name.
 // Top-down: "grass", "dirt", "sand", "water", "cobble", "planks", "cracked",
-// "lava", "thatch", "carpet", "forest", "hedge".
+// "lava", "thatch", "carpet", "forest", "hedge", "mosaic", "glazed",
+// "shingles", "ashlar", "framed", "snow", "ice".
 // Side view: "air", "soil", "deep", "rock", "brick", "wall", "platform".
 const std::vector<Material>& materials();
 const Material* find_material(std::string_view name);

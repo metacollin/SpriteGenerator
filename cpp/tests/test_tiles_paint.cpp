@@ -481,7 +481,7 @@ TEST_SUITE(tiles_draw) {
 }
 
 TEST_SUITE(tiles_materials) {
-    CHECK(materials().size() == 20 && find_material("cobble") && find_material("cobble")->pieces && !find_material("grass")->pieces &&
+    CHECK(materials().size() == 27 && find_material("cobble") && find_material("cobble")->pieces && !find_material("grass")->pieces &&
               find_material("rock") && find_material("rock")->pieces && find_material("air") && find_material("air")->open &&
               find_material("platform")->open && !find_material("soil")->open && find_material("lava") && find_material("cracked") &&
               find_material("thatch") && find_material("carpet") && !find_material("carpets") && find_material("forest") && find_material("hedge") &&

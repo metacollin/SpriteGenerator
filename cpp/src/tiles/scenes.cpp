@@ -412,6 +412,71 @@ TileMap maze_map(uint64_t seed, const Staging& g) {
     return m;
 }
 
+TileMap town_map(uint64_t seed, const Staging& g) {
+    enum : uint8_t { kWater, kDirt, kGrass, kCobble, kMosaic, kGlazed, kRampart, kRoof };
+    TileMap m(20, 15, g, seed);
+    FeatureRng r(seed, salt("town_map"));
+    const auto box = [&](int x0, int y0, int x1, int y1, uint8_t v) {
+        for (int j = std::max(0, y0); j <= std::min(m.H, y1); ++j)
+            for (int i = std::max(0, x0); i <= std::min(m.W, x1); ++i) m.at(i, j) = v;
+    };
+    const auto ring = [&](int x0, int y0, int x1, int y1, uint8_t v) {
+        box(x0, y0, x1, y0, v);
+        box(x0, y1, x1, y1, v);
+        box(x0, y0, x0, y1, v);
+        box(x1, y0, x1, y1, v);
+    };
+    // Outside: grass, the moat, and the rampart with its gate. Inside: cobbles.
+    box(0, 0, m.W, m.H, kGrass);
+    ring(1, 1, 19, 14, kWater);
+    ring(3, 3, 17, 12, kRampart);
+    box(4, 4, 16, 11, kCobble);
+    const int gate = 9 + r.below(3);
+    box(gate, 12, gate, 12, kCobble);
+    // the road: out through the gate, over the moat and away, bending a little
+    const int bend = r.chance(0.5) ? 1 : -1;
+    box(gate, 13, gate, 14, kDirt);
+    box(gate + bend, 15, gate + bend, 15, kDirt);
+    box(std::min(gate, gate + bend), 14, std::max(gate, gate + bend), 14, kDirt);
+    // The square, of mosaic, on the street from the gate; houses round it, one
+    // street in from the rampart; the largest has a court of glazed tiles.
+    const int sq = gate - 1;
+    box(sq, 7, sq + 2, 9, kMosaic);
+    const int aw = 2 + r.below(2), cw = 1 + r.below(2);
+    box(5, 5, 5 + aw, 6, kRoof);                // a house in the north-west
+    box(5, 8, 5 + cw, 10, kRoof);               // ... in the south-west
+    box(gate + 3, 5, 15, 6 + r.below(2), kRoof);  // the largest, in the north-east,
+    box(gate + 4, 9, 15, 10, kGlazed);          // and its court
+    box(sq, 5, sq + 1 + r.below(2), 5, kRoof);  // a narrow one behind the square
+    fit_codes(m, town_grounds(), g);
+    return m;
+}
+
+TileMap winter_map(uint64_t seed, const Staging& g) {
+    enum : uint8_t { kWater, kIce, kDirt, kGrass, kSnow, kCobble };
+    TileMap m(18, 12, g, seed);
+    FeatureRng r(seed, salt("winter_map"));
+    const double px = 5.5 + r.range(-0.6, 0.6), py = 7.4 + r.range(-0.5, 0.5);  // the pond
+    const double prx = 4.2 + r.range(-0.3, 0.3), pry = 3.3 + r.range(-0.3, 0.3);
+    const double ox = px - 0.5 + r.range(-0.6, 0.6), oy = py + r.range(-0.4, 0.4);  // the water that is still open
+    const double gx = 14.2 + r.range(-0.6, 0.6), gy = 2.0 + r.range(-0.4, 0.4);  // the grass that shows
+    const double lane = 14.8 + r.range(-0.6, 0.6);
+    const std::vector<std::pair<double, double>> path = {{lane, -1.0}, {lane + r.range(-0.8, 0.8), 6.0}, {lane + r.range(-1.0, 1.0), 13.0}};
+    const int px0 = static_cast<int>(lane) - 1 + r.below(2), py0 = 8 + r.below(2);  // the paving
+    for (int j = 0; j <= m.H; ++j)
+        for (int i = 0; i <= m.W; ++i) {
+            uint8_t t = kSnow;
+            if (in_ellipse(i, j, gx, gy, 3.2, 2.2) < 1.0) t = kGrass;
+            if (in_ellipse(i, j, px, py, prx, pry) < 1.0) t = kIce;
+            if (in_ellipse(i, j, ox, oy, 1.6, 1.2) < 1.0) t = kWater;
+            if (path_distance(i, j, path) < 0.6) t = kDirt;
+            if (i >= px0 && i <= px0 + 2 && j >= py0 && j <= py0 + 1) t = kCobble;
+            m.at(i, j) = t;
+        }
+    fit_codes(m, winter_grounds(), g);
+    return m;
+}
+
 std::vector<LayerDef> top_stack() {
     std::vector<LayerDef> st(6);
     st[0].mat = kWater;

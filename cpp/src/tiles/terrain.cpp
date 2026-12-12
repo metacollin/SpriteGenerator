@@ -21,7 +21,7 @@ int top_of(uint8_t bits) {
 double smoothstep(double t) { return t <= 0 ? 0.0 : (t >= 1 ? 1.0 : t * t * (3 - 2 * t)); }
 
 // A face that shows a material of its own: Ground::cut.
-bool shows_cut(Face face) { return face == Face::cut || face == Face::wall || face == Face::hedge; }
+bool shows_cut(Face face) { return face == Face::cut || face == Face::wall || face == Face::hedge || face == Face::masonry; }
 
 // How far (a, b) lies outside the quarter of the plane where both are
 // negative, when a quarter of an ellipse with half-axes ra and rb rounds the
@@ -324,6 +324,13 @@ struct Tiler::Impl {
 
     uint64_t layout_key(int ground) const { return salt(stack[static_cast<std::size_t>(ground)].material->name); }
 
+    // Which design a ground shows. (Left to the seed, two grounds of one
+    // material that follow each other in the stack differ.)
+    uint64_t design_of(int ground) const {
+        const int design = stack[static_cast<std::size_t>(ground)].design;
+        return design >= 0 ? static_cast<uint64_t>(design) : (mix64(seed ^ 0x64657369676EULL) >> 8) + static_cast<uint64_t>(ground);
+    }
+
     // ------------------------------------------------- where grounds lie --
 
     Crossing crossing(int ta, int tb, int ca, int cb, bool vertical) const {
@@ -624,9 +631,7 @@ struct Tiler::Impl {
             where.cover = &cover;
             if (any_air) where.air = &air;
             where.frame = frame % stack[static_cast<std::size_t>(k)].material->frames;
-            const int design = stack[static_cast<std::size_t>(k)].design;
-            // (left to the seed, two grounds of one material that follow each other in the stack differ)
-            where.design = design >= 0 ? static_cast<uint64_t>(design) : (mix64(seed ^ 0x64657369676EULL) >> 8) + static_cast<uint64_t>(k);
+            where.design = design_of(k);
             where.weather = stack[static_cast<std::size_t>(k)].weather;
             drawn[static_cast<std::size_t>(k)] = stack[static_cast<std::size_t>(k)].material->draw(*laid.layout[static_cast<std::size_t>(k)], where);
         }
@@ -771,6 +776,7 @@ struct Tiler::Impl {
             if (laid.cut[static_cast<std::size_t>(k)]) {
                 Where where;
                 where.front = true;
+                where.design = design_of(k);
                 cut[static_cast<std::size_t>(k)] = stack[static_cast<std::size_t>(k)].cut->draw(*laid.cut[static_cast<std::size_t>(k)], where);
             }
         struct Hang {
@@ -885,6 +891,17 @@ struct Tiler::Impl {
                     int tone = 0;
                     if (d == height) tone = -2;
                     else if (2 * d > height + 1 || d == skip + 1) tone = -1;
+                    if (ends && d < height) tone -= 1;
+                    ink.tone = Canvas::moved(ink.tone, tone);
+                } else if (ground.face == Face::masonry) {
+                    ink = cut[f.ground].px[i];
+                    ink.ramp = static_cast<uint8_t>(ink.ramp + face_ramp[f.ground]);
+                    // without colour: what lies behind the face shows
+                    if ((inks.colour(ink) >> 24) == 0) continue;
+                    // blades of the ground below stand before its foot
+                    if (f.border < 0 && stack[top.v[i]].teeth && d >= height - 1 && blade(x, y + height - d + 1) && (d == height || (chance.open(x, y) & 1))) continue;
+                    // dark where it stands on the ground, and where it ends
+                    int tone = d == height ? -1 : 0;
                     if (ends && d < height) tone -= 1;
                     ink.tone = Canvas::moved(ink.tone, tone);
                 } else if (ground.face == Face::front) {
@@ -1006,7 +1023,8 @@ std::vector<Ground> weathered(std::vector<Ground> stack, int level) {
     for (Ground& g : stack) {
         if (!g.material) continue;
         const std::string_view name = g.material->name;
-        if (name == "cobble" || name == "planks" || name == "brick" || name == "wall") g.weather = std::clamp(level, 0, 2);
+        if (name == "cobble" || name == "planks" || name == "brick" || name == "wall" || name == "mosaic" || name == "glazed" || name == "shingles" || name == "ashlar")
+            g.weather = std::clamp(level, 0, 2);
     }
     return stack;
 }
@@ -1118,6 +1136,78 @@ std::vector<Ground> woods_grounds() {
     s[5].raised = 9;
     s[5].face = Face::hedge;
     s[5].cut = find_material("hedge");
+    return s;
+}
+
+std::vector<Ground> town_grounds() {
+    std::vector<Ground> s(8);
+    s[0].material = find_material("water");
+    s[0].water = true;
+    s[0].foam_ramp = 2;
+    s[0].shallow_ramp = 3;
+    s[0].wander = 3.0;
+    s[1].material = find_material("dirt");
+    s[1].wander = 3.2;
+    s[1].rim_dark = -1;
+    s[1].damp = -1;
+    s[2].material = find_material("grass");
+    s[2].wander = 3.6;
+    s[2].teeth = true;
+    s[2].rim_lit = -1;
+    s[2].rim_dark = -2;
+    s[2].shadow = 1;
+    s[3].material = find_material("cobble");
+    s[3].straight = true;
+    s[4].material = find_material("mosaic");
+    s[4].straight = true;
+    s[4].rim_dark = -1;
+    s[5].material = find_material("glazed");
+    s[5].straight = true;
+    s[5].rim_dark = -1;
+    s[6].material = find_material("ashlar");
+    s[6].label = "rampart";
+    s[6].design = 1;
+    s[6].straight = true;
+    s[6].raised = 9;
+    s[6].face = Face::masonry;
+    s[6].cut = find_material("ashlar");
+    s[7].material = find_material("shingles");
+    s[7].label = "roof";
+    s[7].straight = true;
+    s[7].raised = 9;
+    s[7].face = Face::wall;
+    s[7].cut = find_material("framed");
+    return s;
+}
+
+std::vector<Ground> winter_grounds() {
+    std::vector<Ground> s(6);
+    s[0].material = find_material("water");
+    s[0].water = true;
+    s[0].foam_ramp = 2;
+    s[0].shallow_ramp = 3;
+    s[0].wander = 3.0;
+    s[1].material = find_material("ice");
+    s[1].wander = 3.0;
+    s[1].rim_lit = 1;
+    s[1].rim_dark = -1;
+    s[2].material = find_material("dirt");
+    s[2].wander = 3.2;
+    s[2].rim_dark = -1;
+    s[2].damp = -1;
+    s[3].material = find_material("grass");
+    s[3].wander = 3.6;
+    s[3].teeth = true;
+    s[3].rim_lit = -1;
+    s[3].rim_dark = -2;
+    s[3].shadow = 1;
+    s[4].material = find_material("snow");
+    s[4].wander = 3.4;
+    s[4].rim_lit = 1;
+    s[4].rim_dark = -1;
+    s[4].shadow = 1;
+    s[5].material = find_material("cobble");
+    s[5].straight = true;
     return s;
 }
 

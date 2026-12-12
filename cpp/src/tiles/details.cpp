@@ -96,6 +96,9 @@ Inks inks(View view, const Tint& t) {
     k.ramps[kBarkPine] = cold ? ramp_of(t, Stuff::wood, 0.430, 0.065, 35 + gj) : ramp_of(t, Stuff::wood, 0.440, 0.070, 42 + gj);
     k.ramps[kBarkPale] = ramp_of(t, Stuff::wood, 0.600, 0.030, 70 + gj);
     k.ramps[kFruit] = ramp_of(t, Stuff::bloom, 0.580, 0.190, 25 + gj);
+    const Inks snow = snow_inks(t);
+    k.ramps[kSnow] = snow.ramps[0];
+    k.ramps[kSnowShade] = snow.ramps[1];
     return k;
 }
 
@@ -398,7 +401,7 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
                 if (x < 0 || y < 0 || x >= w || y >= h) continue;
                 const std::string_view on = material(x, y);
                 const int deep = depth.v[static_cast<std::size_t>(y) * w + x];
-                const detail::Dress dress = on == "grass" ? detail::kInGrass : (on == "water" ? detail::kInWater : detail::kBare);
+                const detail::Dress dress = on == "grass" ? detail::kInGrass : (on == "water" ? detail::kInWater : (on == "snow" ? detail::kInSnow : detail::kBare));
                 const int64_t lot = static_cast<int64_t>((hash >> 8) % 1000) * 1024 * 1024;
                 int64_t sum = 0;
                 for (std::size_t k = 0; k < rules.size(); ++k) {

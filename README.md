@@ -378,11 +378,13 @@ cmake -S . -B build && ctest --test-dir build   # now also runs godot_sprites / 
 ## Tile sets
 
 `tilegen` makes pixel-art tiles that connect: grounds for top-down maps
-(water, sand, dirt, grass, the floor of a forest, cobbles, planks, cracked
-earth, lava, rugs, thatch, hedges) and for side views (soil with turf, rock,
-brick, platforms, a background wall, the rock at the back of a cave), with
-things to scatter over them, from flowers to trees, in nine palettes. Tiles
-are 32 x 32 pixels in full colour, with anti-aliased edges where that helps.
+(water, sand, dirt, grass, the floor of a forest, snow, ice, cobbles, planks,
+cracked earth, lava, rugs, a mosaic, glazed tiles, roofs of thatch and of
+shingles, hedges, a rampart of dressed stone) and for side views (soil with
+turf, rock, brick, platforms, a background wall, the rock at the back of a
+cave), with things to scatter over them, from flowers to trees, in nine
+palettes. Tiles are 32 x 32 pixels in full colour, with anti-aliased edges
+where that helps.
 
 ![A top-down map: a pond, a path, a cobbled square and a plank floor on grass](docs/tiles/coast.png)
 
@@ -418,7 +420,7 @@ Two kinds of output are meant for use in a game:
   on that map.
 
 The other commands (`top`, `side`, `more`, `dress`, `palettes`, `woods`,
-`hero`, `lab`) write sheets to judge the look by.
+`built`, `hero`, `lab`) write sheets to judge the look by.
 
 ### What connects, and how
 
@@ -434,6 +436,8 @@ the stack covers the lower ones along a border of its own shape.
 | `village` | top-down | water, dirt, grass, cobble, planks, rug, second rug, roof (thatch) |
 | `badlands` | top-down | lava, dirt, cracked earth, cobble, mesa (raised) |
 | `woods` | top-down | water, dirt, forest (the floor of a forest), grass, cobble, hedge (it stands nine pixels high, on a front of its own leaves) |
+| `town` | top-down | water, dirt, grass, cobble, mosaic, glazed (tiles), rampart (dressed stone with battlements, raised), roof (shingles on a half-timbered wall, raised) |
+| `winter` | top-down | water, ice, dirt, grass, snow, cobble |
 | `side` | side | air, soil (with turf on top), deep soil, rock, brick |
 | `wall` | side | air, a background wall, cavern (the rock at the back of a cave) |
 | `platform` | side | air, a wooden platform |
@@ -455,11 +459,12 @@ grass does not repeat every 32 pixels.
 **Motion.** Water and lava loop in 8 frames of 120 ms each. A tile moves if
 one of its grounds does.
 
-**Things.** The detail layer has 277 pictures with alpha, placed by the
+**Things.** The detail layer has 301 pictures with alpha, placed by the
 terrain: boulders, stones, tall and dry grass, flowers, lily pads, reeds,
 puddles, leaves, mushrooms, bushes and three kinds of trees top-down; tufts,
 flowers, toadstools, stones, vines, creepers, roots, hanging moss, dripstone,
-bushes and the same trees in side view.
+bushes and the same trees in side view. Rocks and pines that stand in the
+snow have snow on them.
 
 **Trees.** A crown is not shaded as a ball: it is a bunch of leaf clusters,
 each in one flat tone, lit from the upper left, with shade between the
@@ -482,14 +487,32 @@ hill: the back of the cave is a layer of its own, behind the terrain.
 
 ![A cave in side view, with dripstone](docs/tiles/cave.png)
 
+**Built grounds.** The stack `town` is a walled town. A rampart is raised
+ground with battlements: along its north side one sees the tops and backs of
+its merlons, along its south side their fronts, and between them the walk
+behind. Roofs of shingles (split wood, slate, clay, pantiles; some with
+coloured shingles in patterns) stand on half-timbered walls with windows. A
+square of mosaic is laid in panels with a figure in each, and glazed tiles
+have figures of their own. Every built ground comes in several designs; the
+seed picks one.
+
+![A walled town](docs/tiles/town.png)
+
+**Winter.** Snow lies in two whites with mounds that throw blue shadows; ice
+is two blues with patches of rime and hairline cracks, and open water can lie
+in its middle.
+
+![Winter on the pine coast: a frozen pond](docs/tiles/winter.png)
+
 **Biomes.** A biome is a palette and a set of habits (how much there is of
 each kind of thing): temperate, pine coast, autumn, frost, savanna, swamp,
 ashlands, twilight, lagoon. The shapes stay the same.
 
 ![One map in the nine biomes](docs/tiles/biomes.png)
 
-**Weather.** Built grounds (cobbles, planks, brick, thatch) come as laid,
-worn or old: `--weather 0`, `1` or `2`.
+**Weather.** Built grounds (cobbles, planks, brick, the mosaic, glazed
+tiles, shingles, dressed stone) come as laid, worn or old: `--weather 0`, `1`
+or `2`. Stones go missing, tiles crack, shingles fall, moss comes.
 
 The stack `village` in autumn, `badlands` in the ashlands, and the three
 layers of a side view at twilight:
@@ -705,10 +728,14 @@ Four rules hold for every material:
 | diffusion-limited aggregation | particles that drift down and stick | the limbs of bare trees |
 | Life-like, growing | Coral B3/S45678 | the patches of moss on the floor of a forest |
 | Life-like, maze | Mazectric B3/S1234 | the hedges of the sample maze; a search then cuts the fewest hedges that join every walk to the gate |
+| Life-like, parity | Replicator B1357/S1357; its kin on four neighbours, B13/S024V | the figures of glazed tiles: run from one cell or a few on a small table, they leave figures with every symmetry of the square |
+| Life-like, Diamoeba | B35678/S5678 | the patches of rime on ice |
+| abelian sandpile | grains dropped on the middle, or the identity of the sandpile group | the figures of the mosaic |
+| elementary, additive | rule 90 (and the same sums modulo 4), read down the courses of a roof | the coloured shingles of two roofs |
+| rotor-router walk | particles that turn every arrow they leave | the mounds in the snow (the heap is nearly a disc) |
 
 `tilegen lab` writes labelled sheets of these and of the rules not used yet
-(Life without Death, Diamoeba, Day & Night, Replicator, sandpiles,
-rotor-router walks, turmites).
+(Life without Death, Day & Night, turmites).
 
 Rich matching follows the corner tiles of Lagae and Dutré. The layout near
 a corner of a tile depends on that corner's code alone, the layout along an

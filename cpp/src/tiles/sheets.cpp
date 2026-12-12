@@ -23,8 +23,9 @@ struct StackEntry {
 };
 const StackEntry kStacks[] = {
     {"top", View::top, top_grounds},           {"raised", View::top, raised_grounds}, {"village", View::top, village_grounds},
-    {"badlands", View::top, badlands_grounds}, {"woods", View::top, woods_grounds},   {"side", View::side, side_grounds},
-    {"wall", View::side, wall_grounds},        {"platform", View::side, platform_grounds},
+    {"badlands", View::top, badlands_grounds}, {"woods", View::top, woods_grounds},   {"town", View::top, town_grounds},
+    {"winter", View::top, winter_grounds},     {"side", View::side, side_grounds},    {"wall", View::side, wall_grounds},
+    {"platform", View::side, platform_grounds},
 };
 
 const StackEntry* find_stack(std::string_view name) {
@@ -410,7 +411,7 @@ std::string write_map(const MapSpec& spec) {
 }
 
 const std::vector<std::string>& sample_names() {
-    static const std::vector<std::string> names = {"coast", "raised", "village", "badlands", "woods", "maze", "side", "cave"};
+    static const std::vector<std::string> names = {"coast", "raised", "village", "badlands", "woods", "maze", "town", "winter", "side", "cave"};
     return names;
 }
 
@@ -438,6 +439,8 @@ bool sample_map(std::string_view name, uint64_t seed, MapSpec& spec) {
     else if (name == "badlands") layer("badlands", badlands_map(seed, g));
     else if (name == "woods") layer("woods", woods_map(seed, g));
     else if (name == "maze") layer("woods", maze_map(seed, g));
+    else if (name == "town") layer("town", town_map(seed, g));
+    else if (name == "winter") layer("winter", winter_map(seed, g));
     else return false;
     return true;
 }

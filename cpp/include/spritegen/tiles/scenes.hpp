@@ -66,6 +66,15 @@ TileMap woods_map(uint64_t seed, const Staging& g);
 // the map; a hedge is put around it, a way is cut from the gate to a paved
 // court with a pool in the middle, and a path leads to the gate.
 TileMap maze_map(uint64_t seed, const Staging& g);
+// A walled town for town_grounds(): a rampart with a gate in its south side,
+// a moat around it and a road over the moat to the gate. Inside, cobbled
+// streets, a square of mosaic, a court of glazed tiles before the largest
+// house, and houses under roofs of shingles.
+TileMap town_map(uint64_t seed, const Staging& g);
+// Winter for winter_grounds(): a pond frozen over, with open water in its
+// middle, in a field of snow; a patch where the grass shows through, a path
+// and a little paving.
+TileMap winter_map(uint64_t seed, const Staging& g);
 
 // Side-view sample map: rolling ground with a chasm, rock below and an
 // outcrop, a floating island, a brick ruin with a doorway in front of a

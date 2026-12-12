@@ -33,6 +33,8 @@ enum class Stuff {
     glow,    // lava
     gloom,   // the wall in the background
     leaf,    // the foliage of trees, bushes and hedges: it turns with the seasons, and falls
+    snow,    // snow that lies, and rime
+    ice,
     count
 };
 
