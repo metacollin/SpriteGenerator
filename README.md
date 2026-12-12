@@ -388,7 +388,8 @@ to scatter over them, from flowers to trees, in nine palettes. Buildings
 stand on the ground at the scale of the tiles (houses, town walls, the halls
 of works, the modules of a station), each designed whole from the rectangle
 a map gives it. Tiles are 32 x 32 pixels in full colour, with anti-aliased
-edges where that helps.
+edges where that helps; the top-down grounds and their things can also be
+drawn on tiles of 24 or 16 pixels (see [Tile sizes](#tile-sizes)).
 
 ![A top-down map: a pond, a path, a cobbled square and a plank floor on grass](docs/tiles/coast.png)
 
@@ -410,6 +411,8 @@ mkdir out
 ./build/tilegen bake --scene woods --biome frost --out out
 # a town: its houses are cut into tiles of a layer of their own
 ./build/tilegen bake --scene town --out out
+# the village on tiles of 16 pixels
+./build/tilegen bake --scene village --tile 16 --out out
 # a map of your own, in another biome
 ./build/tilegen bake --map docs/tiles/pond.txt --biome autumn --out out
 # rebuild every map from the written files, with code of its own
@@ -428,6 +431,42 @@ Two kinds of output are meant for use in a game:
 The other commands (`top`, `side`, `more`, `dress`, `palettes`, `woods`,
 `built`, `machine`, `buildings`, `hero`, `lab`) write sheets to judge the
 look by.
+
+### Tile sizes
+
+Tiles are 32 pixels square unless you ask for 24 or 16: `--tile 16` for
+`tilegen set` and `tilegen bake`, or a line `tile 16` in a map. A tile is
+about a metre whatever its size, so a house is as many tiles wide at 16
+pixels as at 32. What changes is how many pixels everything has, and
+everything is drawn again for that, not shrunk: at 16 pixels a cobble is a
+stone of six or seven pixels with a joint of one, a tuft is two or three
+blades, a row of planks four pixels high, a flower a pixel or two.
+
+* The staging scales with the tile: the band a tile knows of its neighbours
+  is a quarter of the tile (8, 6 or 4 pixels), and the drawing rules keep
+  their reach within it, so the tiles of every size fit together. Tiles of
+  16 pixels are not anti-aliased, as tiles that small are drawn by hand;
+  those of 24 lightly (runs of three pixels only).
+* The lengths of the drawing rules are tuned for 32 pixels and scaled (rims,
+  shadows, the shallows and the foam, the bands of wet earth, the faces of
+  raised ground), or chosen for each size where a scaled one would not do:
+  motifs (flowers, pebbles, twigs, cracks), lattices (planks, shingles,
+  flags, the panels of a mosaic, the plates of the machine age repeat with
+  the tile at every size), the battlements of a rampart, the windows of a
+  timbered wall.
+* Small things shrink less than the tile: the stones of the cobbles, the
+  clumps of a crown, the spacing of tufts and flowers. A small tile is not
+  a speckle of single pixels.
+* Water's wave repeats every tile sideways and every half tile down at every
+  size, lava's every tile; the lights of a deck still come round in eight
+  frames.
+* The things of the detail layer are drawn for the size of the tiles of
+  their map, and scattered as thickly to a tile.
+* Not yet: buildings and the side view are drawn for 32-pixel tiles only so
+  far; they follow.
+
+32-pixel tiles are drawn as they were before the setting came, pixel for
+pixel. The checks run at all three sizes.
 
 ### What connects, and how
 

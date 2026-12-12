@@ -72,7 +72,7 @@ void spec_rows(Rows& out, const std::string& name, const MapSpec& spec, std::ini
         const std::string layer = spec.layers.size() > 1 ? name + "." + spec.layers[l].stack : name;
         for (const int f : frames) out.push_back({"tiles/" + layer + tail + "/f" + std::to_string(f), add(kStart, tiler.assemble(m, f))});
         if (static_cast<int>(l) != main_layer(spec)) continue;
-        const DetailSet set(spec.view, tint, spec.seed);
+        const DetailSet set(spec.view, tint, spec.seed, g.T);
         uint64_t h = kStart;
         for (const Placed& p : set.scatter(tiler.grounds(m), stack, spec.seed)) h = add(add(add(h, p.detail), p.x), p.y);
         out.push_back({"scatter/" + name + tail, h});
@@ -337,6 +337,23 @@ Rows compute_rows() {
             sample_map(name, seed, spec);
             out.push_back({"text/" + name + "/s" + std::to_string(seed), add(kStart, write_map(spec))});
         }
+    // ---- smaller tiles: the sample maps at 16 and 24 pixels, and the things of both views
+    for (const int T : {16, 24}) {
+        const std::string size = "t" + std::to_string(T) + "/";
+        for (const char* scene : {"coast", "raised", "village", "badlands", "woods", "town", "winter", "works", "station", "walled", "side", "cave"}) {
+            MapSpec spec;
+            if (!sample_map(scene, 1, spec)) continue;
+            spec.tile = T;
+            const bool moves = std::string(scene) == "coast" || std::string(scene) == "works" || std::string(scene) == "station";
+            spec_rows(out, size + scene, spec, moves ? std::initializer_list<int>{0, 3} : std::initializer_list<int>{0});
+        }
+        for (const View view : {View::top, View::side}) {
+            const DetailSet set(view, Tint{0, 1}, 1, T);
+            uint64_t h = kStart;
+            for (const Detail& d : set.details()) h = add(add(add(h, d.image), d.foot_x), d.foot_y);
+            out.push_back({size + "things/" + (view == View::top ? "top" : "side"), h});
+        }
+    }
     return out;
 }
 
