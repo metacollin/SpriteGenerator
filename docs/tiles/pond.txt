@@ -1,0 +1,14 @@
+# A pond with a sandy shore, a path and a corner of cobbles, on grass.
+view top
+biome temperate
+seed 3
+weather 1
+layer top
+44444444444
+44422224444
+44221122444
+42211112244
+42211112234
+44222222334
+44443333355
+44443344555

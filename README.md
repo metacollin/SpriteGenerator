@@ -6,6 +6,10 @@ The original is a Godot 3 project (`project.godot`, `Generator/`, `GUI/`). This
 repository also contains a C++20 port in `cpp/`, built with CMake, which
 produces sprites in batch from the command line on many cores.
 
+The C++ part also holds a second generator, for the ground the sprites walk
+on: [tile sets](#tile-sets) that connect, top-down and in side view, with
+their layout decided by cellular automata.
+
 ## C++ port
 
 ### Build
@@ -370,3 +374,388 @@ cmake -S . -B build && ctest --test-dir build   # now also runs godot_sprites / 
   a sample evaluates fewer than two primitives on average. `--preset game`
   (six clips, 48 frames) takes about 13 ms per creature on one thread, and
   `--preset game-hd` about 240 ms.
+
+## Tile sets
+
+`tilegen` makes pixel-art tiles that connect: grounds for top-down maps
+(water, sand, dirt, grass, cobbles, planks, cracked earth, lava, rugs, thatch)
+and for side views (soil with turf, rock, brick, platforms, a background
+wall), with small things to scatter over them, in nine palettes. Tiles are
+32 x 32 pixels in full colour, with anti-aliased edges where that helps.
+
+![A top-down map: a pond, a path, a cobbled square and a plank floor on grass](docs/tiles/coast.png)
+
+![The water and its foam in motion](docs/tiles/coast_water.png)
+
+Every picture in this section is written by `tilegen gallery --out docs/tiles`
+and shown at its own size.
+
+### Quick start
+
+```sh
+cmake -S . -B build && cmake --build build -j
+mkdir out
+# a classic set of the seven top-down grounds, with a tileset for Tiled
+./build/tilegen set --stack top --out out
+# a sample map, baked: sheets, tables, a map for Tiled
+./build/tilegen bake --scene coast --out out
+# a map of your own, in another biome
+./build/tilegen bake --map docs/tiles/pond.txt --biome autumn --out out
+# rebuild every map from the written files, with code of its own
+python3 cpp/tests/verify/check_tiles.py out
+./build/tilegen --help
+```
+
+Two kinds of output are meant for use in a game:
+
+* A **static set** (`tilegen set`) is one sheet with every tile of the pairs
+  of grounds you name. A tile is found by a formula.
+* A **baked map** (`tilegen bake`) is the tiles that one map needs, each
+  once, with a table of which tile lies where, and the small things of that
+  map.
+
+The other commands (`top`, `side`, `more`, `dress`, `palettes`, `hero`, `lab`)
+write sheets to judge the look by.
+
+### What connects, and how
+
+A map gives every **corner** of its tiles a ground. A tile shows the four
+grounds at its corners, so two grounds give 16 tiles (the layout that Tiled
+calls a corner terrain set). Grounds lie in a **stack**: a ground higher in
+the stack covers the lower ones along a border of its own shape.
+
+| stack | view | grounds, from the lowest |
+| --- | --- | --- |
+| `top` | top-down | deep water, water, sand, dirt, grass, cobble, planks |
+| `raised` | top-down | the same, and a plateau: grass that stands above the rest and shows a face to the south |
+| `village` | top-down | water, dirt, grass, cobble, planks, rug, second rug, roof (thatch) |
+| `badlands` | top-down | lava, dirt, cracked earth, cobble, mesa (raised) |
+| `side` | side | air, soil (with turf on top), deep soil, rock, brick |
+| `wall` | side | air, a background wall |
+| `platform` | side | air, a wooden platform |
+
+A side view is drawn in layers: the wall, then the terrain, then the
+platforms. The tiles of a side view are transparent where the air is.
+
+**Classic and rich matching.** In a classic set every border crosses the
+edge of a tile in the middle of that edge. Any two tiles fit, but coasts come
+out as steps. With rich matching every corner of the map also has a **code**
+(one of four by default, one of six in side view). The code says where the
+borders around that corner cross the edges of the tiles, and which stones or
+tufts lie across them. Tiles fit where they share a corner and its code, so
+coasts wind, cobbles are whole across the edges of tiles, and a patch of
+grass does not repeat every 32 pixels.
+
+![One map, classic and with rich matching](docs/tiles/matching.png)
+
+**Motion.** Water and lava loop in 8 frames of 120 ms each. A tile moves if
+one of its grounds does.
+
+**Things.** The detail layer has 171 small pictures with alpha, placed by the
+terrain: boulders, stones, tall and dry grass, flowers, lily pads, reeds,
+puddles, leaves and mushrooms top-down; tufts, flowers, toadstools, stones,
+vines, creepers, roots and hanging moss in side view.
+
+**Biomes.** A biome is a palette and a set of habits (how much there is of
+each small thing): temperate, pine coast, autumn, frost, savanna, swamp,
+ashlands, twilight, lagoon. The shapes stay the same.
+
+![One map in the nine biomes](docs/tiles/biomes.png)
+
+**Weather.** Built grounds (cobbles, planks, brick, thatch) come as laid,
+worn or old: `--weather 0`, `1` or `2`.
+
+The stack `village` in autumn, `badlands` in the ashlands, and the three
+layers of a side view at twilight:
+
+![A village in autumn](docs/tiles/village_autumn.png)
+
+![Badlands in the ashlands](docs/tiles/badlands_ashlands.png)
+
+![A side view at twilight](docs/tiles/side_twilight.png)
+
+### Static sets
+
+```sh
+# every pair of the stack
+./build/tilegen set --stack top --out out
+# two pairs, each with two interiors
+./build/tilegen set --stack village --pairs grass/cobble,cobble/planks --variants 2 --out out
+# a rich set
+./build/tilegen set --stack top --codes 2 --pairs sand/grass,water/sand --out out
+```
+
+![A classic set: sand and grass, dirt and grass, grass and cobble, cobble and planks](docs/tiles/classic_set.png)
+
+Files: `<name>.png` (the sheet), `<name>.json`, for classic sets
+`<name>.tsx`, and `<name>_sample.png` with `<name>_sample.json` (small maps to
+check your own lookup against).
+
+The sheet is made of **units**: rows of 16 tiles for two grounds. Tile number
+
+    NE + 2 SE + 4 SW + 8 NW          (1 where the corner is the higher ground of the two)
+
+of a unit has the higher ground at the corners counted in. A pair of grounds
+in one variant is a **block** of units, one for every combination of codes at
+the four corners, and all of those again for every frame:
+
+    combination = ((code NW * codes + code NE) * codes + code SW) * codes + code SE
+    unit        = block.unit + (frame % block.frames) * codes^4 + combination
+    column      = 16 * (unit % span) + number
+    row         = unit / span                 (whole numbers)
+
+The JSON lists the blocks (`low`, `high`, `variant`, `unit`, `frames`) and has
+`tile`, `columns`, `rows`, `span`, `codes`, `variants`, `frame_ms`, the names
+of the grounds and how many frames each ground has. A tile of one ground
+alone is number 0 or 15 of any block with that ground. `set_cell()` in
+`cpp/tests/verify/check_tiles.py` is the lookup in about 20 lines of Python.
+
+* **Classic sets** (`--codes 1`, the default) have one unit per pair and
+  frame. The `.tsx` holds a terrain set named "grounds" with one colour per
+  ground, and the animations: open it in [Tiled](https://www.mapeditor.org/)
+  and paint with the terrain brush.
+* **Rich sets** (`--codes 2` or `3`) have `codes^4` units per pair and frame:
+  256 tiles for a pair with two codes. Your game gives every corner of its
+  map a code (a hash of the corner's position will do) and a variant per
+  tile, and looks the tile up. `tilegen` stops at 16384 tiles in a set, so
+  name the pairs you need.
+* `--variants N` adds blocks with other interiors (1 to 4).
+* A static set has tiles for two grounds. Where three or four grounds meet
+  in one tile, bake the map.
+
+### Baked maps
+
+A map is a text file. Each character is a corner of the tiles, so a map of
+10 x 7 tiles has 8 rows of 11 characters:
+
+```
+# A pond with a sandy shore, a path and a corner of cobbles, on grass.
+view top
+biome temperate
+seed 3
+weather 1
+layer top
+44444444444
+44422224444
+44221122444
+42211112244
+42211112234
+44222222334
+44443333355
+44443344555
+```
+
+`view` is `top` or `side`. `layer` names a stack, and its rows follow: a
+digit is the number of a ground in that stack, a dot is ground 0. A side view
+can have several layers of one size, drawn in the order given. Other keys:
+`details` (how much of the detail layer: 0 for none, 1 as tuned) and `codes`.
+On the command line `--biome`, `--seed`, `--weather`, `--codes` and
+`--details` go before what the file says. `tilegen bake --scene NAME` bakes a
+sample map (`coast`, `raised`, `village`, `badlands`, `side`) and writes it
+as text too, as a starting point.
+
+![A baked map, the sheet of its tiles and the sheet of its things](docs/tiles/baked.png)
+
+`tilegen bake` chooses the codes (so that coasts wind), makes the tiles and
+scatters the things. For a map named `pond` it writes:
+
+| file | what |
+| --- | --- |
+| `pond.json` | the tables (below) |
+| `pond_<layer>.png` | per layer: every tile the map needs, once; then the other frames of the tiles that move |
+| `pond_<layer>.tsx` | that sheet as a tileset for Tiled, with the animations |
+| `pond_things.png` | the things the map uses, each once |
+| `pond_map.png` | the whole map, frame 0 |
+| `pond_anim.png` | the loop as an animated PNG, if anything moves |
+| `pond_sky.png` | a side view over the sky of its biome |
+| `pond.tmx`, `pond_things_layer.png` | the map for Tiled: the layers of tiles, and all the things as one picture layer |
+
+To draw the map from the JSON:
+
+```
+for each layer n = 0, 1, ... in order:
+    for each place (i, j):
+        k = layer.map[j * width + i]
+        if k = -1: go on with the next place               # nothing to draw
+        entry  = layer.tiles[k]
+        cell   = entry.cells[frame % length(entry.cells)]
+        column = cell % layer.columns
+        row    = cell / layer.columns                      # whole numbers
+        draw the tile in that column and row of layer.image at (i * tile, j * tile)
+    if things.after_layer = n:
+        for each [thing, x, y] in things.placed:           # in this order
+            kind = things.kinds[thing]
+            draw the rectangle (kind.x, kind.y, kind.w, kind.h) of things.image
+                at (x - kind.foot_x, y - kind.foot_y)
+```
+
+A tile that shows nothing (the open air of a side view) is not on the sheet:
+its places hold -1 in the table and no tile in the Tiled map. The things are
+listed in drawing order: what lies flat first, then what stands, from the
+back of the map to the front. To put a character among them, draw it before
+the first standing thing whose foot is lower on the screen. Each tile also
+lists the `grounds` and `codes` at its corners (NW, NE, SW, SE), for a game
+that wants to know what is walked on.
+
+### Use from C++
+
+The library is the CMake target `spritetiles`; `spritegen/tiles.hpp` includes
+all of it.
+
+```cpp
+#include "spritegen/png.hpp"
+#include "spritegen/tiles.hpp"
+
+using namespace spritegen;
+using namespace spritegen::tiles;
+
+int main() {
+    // Tiles on demand. A map says which ground lies at every corner of its tiles.
+    const Staging staging;                // 32-pixel tiles, four codes per corner
+    // 0 deep water, 1 water, 2 sand, 3 dirt, 4 grass, 5 cobble, 6 planks
+    const std::vector<Ground> stack = top_grounds();
+    const uint64_t seed = 7;
+    TileMap map(12, 8, staging, seed);    // codes and variants come from the seed
+    for (int j = 0; j <= map.H; ++j)
+        for (int i = 0; i <= map.W; ++i) map.at(i, j) = 4;   // grass
+    for (int j = 2; j <= 6; ++j)
+        for (int i = 2; i <= 8; ++i) map.at(i, j) = 2;       // sand
+    for (int j = 3; j <= 5; ++j)
+        for (int i = 3; i <= 7; ++i) map.at(i, j) = 1;       // water in it
+    fit_codes(map, stack, staging);       // borders lean into their turns
+
+    const Tint tint{find_biome("autumn"), seed};
+    Tiler tiler(stack, staging, tint, seed);
+    // One tile, frame 0. A tile is made when first asked for, then kept.
+    const Image one = tiler.tile(tile_id(map, 2, 2), 0);
+    Image picture = tiler.assemble(map, 0);   // the whole map from its tiles
+
+    const DetailSet things(View::top, tint, seed);
+    things.draw(picture, things.scatter(tiler.grounds(map), stack, seed));
+    write_png("map.png", picture);
+
+    // A baked map: the tiles one map needs, each once, and the tables.
+    MapSpec spec;
+    std::string error;
+    if (!sample_map("village", seed, spec) || !check_map(spec, error)) return 1;
+    const Baked baked = bake(spec);
+    write_png("village_tiles.png", baked.layers[0].sheet);
+    return one.width == staging.T && baked.cell(0, 0, 0) >= 0 ? 0 : 1;
+}
+```
+
+`tiles/terrain.hpp` has the tiler, `tiles/details.hpp` the things,
+`tiles/sheets.hpp` static sets (`StaticSet`), baked maps (`bake`), the text
+format (`read_map`, `write_map`) and the writers of the JSON and Tiled files.
+The same seed, biome and map give the same pixels from a gcc and a clang
+build (the golden table checks it): the engine uses whole numbers and its
+own math functions where rounding could differ between machines.
+
+### How the tiles are made
+
+Four rules hold for every material:
+
+1. **Automata decide the layout; fixed drawing rules render it.** The raw
+   output of an automaton is never shown as texture. It says where a stone
+   lies or where a tone changes, and a drawing rule draws the stone.
+2. **Three scales**: large masses of tone, elements of medium size (stones,
+   boards, tufts), small accents.
+3. **Banded, not blended**: planes of one tone with rims, shadows in two
+   steps, no smooth gradients.
+4. **Calm tiles dominate**; busy features are sparse.
+
+| automaton | in Wolfram's or the usual notation | what it lays out |
+| --- | --- | --- |
+| majority rules | Vote B5678/S45678, Anneal B4678/S35678 | masses of tone and drifts in every natural ground; stains of weather on built ones |
+| activator and inhibitor | Young's automaton (two radii) | the swell of water and its lines of light, ripples in sand, lenses in soil, clumps of turf, dye batches of rugs |
+| growth race | Eden growth from many seeds | cobbles, boulders, plates of cracked earth, the crust of lava |
+| probabilistic, one-dimensional | streaks | the grain of every board, single straws in thatch |
+| elementary, chaotic | rule 30 | thatch: the frayed lower edge of every bundle |
+| elementary and three-colour totalistic | rules 90, 150, 126; codes 420, 1038, 177, 912 | the borders and fields of rugs |
+| cyclic | a cyclic automaton, one frame per state | the glow of lava |
+| Eden growth | from one seed | moss on boulders |
+
+`tilegen lab` writes labelled sheets of these and of the rules not used yet
+(maze rules, Coral, Life without Death, Diamoeba, Day & Night, Replicator,
+sandpiles, rotor-router walks, turmites, diffusion-limited aggregation).
+
+Rich matching follows the corner tiles of Lagae and Dutré. The layout near
+a corner of a tile depends on that corner's code alone, the layout along an
+edge on the two codes at its ends, and the interior on all four codes and the
+tile's variant. Whatever crosses an edge is therefore the same in both tiles
+that share it.
+
+### Checks, and what is not checked
+
+* The tests compare every map put together from tiles with the same map
+  drawn in one piece, pixel for pixel (`terrain_seams`, `side_seams` and
+  others), for classic and rich matching.
+* `sheets_sets`, `sheets_bake` and `sheets_text` do the same for static sets
+  and baked maps: a map from the sheet and the formula, or from the baked
+  tables, is the map the tiler draws, in several frames of the loop.
+* `golden_tiles` holds hashes of the inks of every biome, of the sample maps,
+  the things and the written files. gcc and clang give the same hashes. The
+  look is still worked on, so a round of look work writes this table anew
+  and says why.
+* `cpp/tests/verify/check_tiles.py DIR` reads the PNG, JSON, `.tsx` and
+  `.tmx` files that `tilegen` wrote and rebuilds every map from them in
+  Python. It must come out equal to the picture that `tilegen` wrote.
+
+Limits:
+
+* The `.tsx` and `.tmx` files follow the
+  [TMX reference](https://doc.mapeditor.org/en/stable/reference/tmx-map-format/)
+  and the terrain set has the form of Tiled's own example files. They are
+  checked by `check_tiles.py`, not by Tiled itself.
+* In the map for Tiled the things are one picture. Where two things overlap,
+  a pixel can differ by one step of rounding from the baked picture.
+* With rich matching nearly every place of a map has a tile of its own (the
+  sample coast: 288 tiles for 308 places, 122 with `codes 1`), so the sheet
+  of a baked map grows with the map. For a large map, bake with `codes 1`,
+  use a static set, or make the tiles at run time with the library.
+* 16-pixel tiles can be made (`Staging::T`), but the materials are tuned for
+  32 pixels.
+
+### Background
+
+Methods for connectable tiles that this work looked at, with the sources:
+
+* **Layouts for tile sets.** Corner sets (16 tiles for two grounds), edge
+  sets, the 47-tile blob set and dual grids are ways to cut one drawing of a
+  border into tiles.
+  [cr31's Wang and blob tile pages](https://www.boristhebrave.com/permanent/24/06/cr31/stagecast/wang/intro.html),
+  [Boris the Brave: Classification of Tilesets](https://www.boristhebrave.com/2021/11/14/classification-of-tilesets/),
+  [Excalibur.js: dual tilemap autotiling](https://excaliburjs.com/blog/Dual%20Tilemap%20Autotiling%20Technique),
+  [jess::codes on dual grids](https://www.youtube.com/watch?v=jEWFSv3ivTg),
+  [Tiled: terrains](https://doc.mapeditor.org/en/stable/manual/terrain/),
+  [Godot: using TileSets](https://docs.godotengine.org/en/stable/tutorials/2d/using_tilesets.html),
+  [Mora: Procedural Pixel Art Tilemaps](https://dev.to/jhmciberman/procedural-pixel-art-tilemaps-57e2).
+* **Tools that make tiles by procedure.**
+  [Donitz: Procedural Tileset Generator](https://donitz.itch.io/procedural-tileset-generator),
+  [Tilemancer](https://led.itch.io/tilemancer),
+  [originlessgamer: Procedural Tile Generator](https://originlessgamer.itch.io/procedural-tile-generator).
+* **Research.** Wang tiles and corner tiles make textures that do not repeat
+  from a small set of tiles; the codes at the corners here come from that
+  line of work.
+  [Cohen et al. 2003, Wang Tiles for Image and Texture Generation](https://graphics.uni-konstanz.de/publikationen/Cohen2003WangTilesImage/Cohen2003WangTilesImage.pdf),
+  [Lagae and Dutré 2006, An Alternative for Wang Tiles: Colored Edges versus Colored Corners](https://doi.org/10.1145/1183287.1183296),
+  [Derouet-Jourdan et al. 2017, wall patterns with Wang tiles](https://arxiv.org/abs/1706.03950),
+  [WaveFunctionCollapse](https://github.com/mxgmn/WaveFunctionCollapse),
+  [Lai and Tai 2008, Transition Texture Synthesis](https://link.springer.com/article/10.1007/s11390-008-9130-2),
+  [GameTileNet 2025](https://arxiv.org/abs/2507.02941).
+* **Generative models.** Diffusion models can be made to produce tiles that
+  repeat or that match a given border, and there are hosted tools that draw
+  whole tile sets.
+  [Tiled Diffusion (CVPR 2025)](https://arxiv.org/abs/2412.15185),
+  [Content-aware Tile Generation (SIGGRAPH Asia 2024)](https://arxiv.org/abs/2409.14184),
+  [PixelLab: Create Tileset](https://www.pixellab.ai/docs/tools/create-tileset),
+  [Retro Diffusion tileset generator](https://retrodiffusion.ai/ai-tileset-generator),
+  [Solstice tileset LoRA](https://huggingface.co/ThalisAI/solstice-tileset-lora).
+* **Craft.** The drawing rules follow what pixel artists write about their
+  own work.
+  [Slynyrd Pixelblog 1: colour palettes](https://www.slynyrd.com/blog/2018/1/10/pixelblog-1-color-palettes),
+  [Pixelblog 20: top-down tiles](https://www.slynyrd.com/blog/2019/8/27/pixelblog-20-top-down-tiles),
+  [Pixelblog 28: side-view tiles](https://www.slynyrd.com/blog/2020/5/21/pixelblog-28-side-view-tiles),
+  [Pixelblog 43: top-down tiles, part 2](https://www.slynyrd.com/blog/2023/3/26/pixelblog-43-top-down-tiles-part-2),
+  [cure's pixel art tutorial](https://pixeljoint.com/forum/forum_posts.asp?TID=11299),
+  [NESdev: Drawing terrain](https://www.nesdev.org/wiki/Drawing_terrain).
