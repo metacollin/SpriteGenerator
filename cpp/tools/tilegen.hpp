@@ -14,6 +14,7 @@ struct Options {
     std::string out = "tiles_out";
     uint64_t seed = 1;
     bool seed_given = false;
+    int64_t style = -1;       // set and bake: 0 classic, k >= 1 the style of seed k; -1: not given (the seed's)
     int codes = 0;      // 0: as the command has it
     std::string biome;  // empty: not given
     // set and bake

@@ -3,12 +3,14 @@
 #include "spritegen/tiles/details.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <string_view>
 
 #include "details_internal.hpp"
 #include "materials_internal.hpp"
 #include "spritegen/detmath.hpp"
+#include "spritegen/tiles/style.hpp"
 
 namespace spritegen::tiles {
 
@@ -247,6 +249,18 @@ int share(const KindRule& rule, int low, uint64_t seed, int wx, int wy, int P) {
     return v <= low ? 0 : std::min(1024, (v - low) * 32);
 }
 
+// How many more of a kind a style wants, by the family of things it is of:
+// trees and bushes, boulders and stones, tall grass and flowers, dry grass,
+// reeds and lily pads. (The others: as many as the biome has.)
+double style_times(const Style& st, std::string_view kind) {
+    if (kind == "tree" || kind == "pine" || kind == "bare tree" || kind == "bush") return st.trees;
+    if (kind == "boulder" || kind == "stone") return st.rocks;
+    if (kind == "tall grass" || kind == "flowers" || kind == "tuft") return st.grasses;
+    if (kind == "dry grass") return st.dry_grass;
+    if (kind == "reeds" || kind == "lily pads") return st.water_plants;
+    return 1.0;
+}
+
 bool listed(const char* list, std::string_view name) {
     const std::string_view all(list);
     std::size_t at = 0;
@@ -351,12 +365,23 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
     // lengths for the size of the tiles
     const Scale& S = impl_->S;
     const int cell = S.px(kCell), drift_cell = S.px(kDriftCell), depth_cap = S.px(kDepthCap);
-    // how much of each kind the biome has, and how far its drifts reach
-    std::vector<int> per_mille(rules.size()), low(rules.size());
+    // How much of each kind the biome has, and how far its drifts reach. A
+    // style that wants more of a kind makes its drifts thicker, and one that
+    // wants fewer makes them thinner and puts them in fewer places: so most
+    // of a map stays calm in every style. Where a kind stands thick (trees on
+    // the floor of a forest) it is there in full measure. (A kind that has no
+    // drifts: as many more or fewer as the style wants.)
+    const Style& style = style_of(impl_->tint);
+    std::vector<int> per_mille(rules.size()), low(rules.size()), thick_mille(rules.size());
     for (std::size_t k = 0; k < rules.size(); ++k) {
         const Plenty plenty = plenty_of(impl_->tint, rules[k].name);
-        per_mille[k] = std::min(1000, static_cast<int>(rules[k].per_mille * plenty.times + 0.5));
+        const double times = style_times(style, rules[k].name);
+        const double thicker = times == 1.0 || rules[k].drift < 0 ? times : detmath::exp2(0.5 * detmath::log2(times));
+        per_mille[k] = std::min(1000, static_cast<int>(rules[k].per_mille * plenty.times * thicker + 0.5));
+        thick_mille[k] = times == 1.0 ? std::min(1000, per_mille[k] * kThickTimes)
+                                      : std::min(1000, static_cast<int>(rules[k].per_mille * plenty.times * times * kThickTimes + 0.5));
         low[k] = rules[k].drift_low - plenty.wider;
+        if (times < 1.0 && rules[k].drift >= 0) low[k] += static_cast<int>(std::lround(-80 * detmath::log2(times)));
     }
     std::vector<Candidate> all;
 
@@ -416,7 +441,7 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
                     const std::vector<int>& choice = of[k * detail::kDressCount + dress];
                     if (choice.empty()) continue;
                     const bool thick = listed(rule.thick, on);
-                    const int most = thick ? std::min(1000, per_mille[k] * kThickTimes) : per_mille[k];
+                    const int most = thick ? thick_mille[k] : per_mille[k];
                     sum += static_cast<int64_t>(most) * scale * share(rule, thick ? low[k] - kThickWider : low[k], seed, wx, wy, drift_cell);
                     if (lot >= sum) continue;
                     const int which = choice[static_cast<std::size_t>((hash >> 24) % choice.size())];

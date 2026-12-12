@@ -90,12 +90,12 @@ Inks grass_inks(const Tint& t) {
     Inks k;
     if (world_of(t) == 0) {  // temperate
         k.add(ramp_of(t, Stuff::grass, 0.660, 0.150, 136 + j));
-        k.add(ramp_of(t, Stuff::grass, 0.690, 0.156, 129 + j));  // sunlit: lighter and yellower
-        k.add(ramp_of(t, Stuff::grass, 0.632, 0.138, 144 + j));  // cool: darker and bluer
+        k.add(ramp_of(t, Stuff::grass, spread(t, 0.660, 0.690), spread(t, 0.150, 0.156), spread(t, 136, 129) + j));  // sunlit: lighter and yellower
+        k.add(ramp_of(t, Stuff::grass, spread(t, 0.660, 0.632), spread(t, 0.150, 0.138), spread(t, 136, 144) + j));  // cool: darker and bluer
     } else {  // pine coast
         k.add(ramp_of(t, Stuff::grass, 0.610, 0.115, 153 + j));
-        k.add(ramp_of(t, Stuff::grass, 0.640, 0.122, 145 + j));
-        k.add(ramp_of(t, Stuff::grass, 0.582, 0.104, 162 + j));
+        k.add(ramp_of(t, Stuff::grass, spread(t, 0.610, 0.640), spread(t, 0.115, 0.122), spread(t, 153, 145) + j));
+        k.add(ramp_of(t, Stuff::grass, spread(t, 0.610, 0.582), spread(t, 0.115, 0.104), spread(t, 153, 162) + j));
     }
     k.add(ramp_of(t, Stuff::white, 0.93, 0.030, 95));
     k.add(ramp_of(t, Stuff::bloom, 0.84, 0.160, 88));
@@ -108,10 +108,11 @@ Canvas draw_grass(Layout& L, const Where& where) {
     const int w = L.w(), h = L.h();
     const Read at{L.wrap()};
     const Cover covered{where.cover, L.wrap()};
+    const Style& style = style_in(where);
     // Large scale: two fields of blobs make three tones. Where both are on the
     // grass is sunlit, where both are off it is in cool shade.
     const LifeRule vote = life_rule("B5678/S45678");
-    const Grid a = L.blobs(1, vote, 0.5, 10), b = L.blobs(2, vote, 0.5, 10);
+    const Grid a = masses(L, 1, 0.5, style), b = masses(L, 2, 0.5, style);
     Grid level(w, h);
     for (std::size_t i = 0; i < level.v.size(); ++i) level.v[i] = static_cast<uint8_t>(a.v[i] + b.v[i]);
     // Blades of a lighter mass reach up into the darker one behind it.
@@ -123,13 +124,13 @@ Canvas draw_grass(Layout& L, const Where& where) {
 
     // Medium scale: tufts, gathered in drifts so that stretches of grass stay
     // calm. (Smaller tiles: smaller tufts, as many to a tile.)
-    const Grid drift = L.blobs(4, vote, 0.44, 8);
+    const Grid drift = L.blobs(4, vote, drifts(0.44, style.tufts), 8);
     const int half = S.pick(2, 2, 3), foot = S.pick(3, 4, 5);
     const int len[3] = {S.pick(2, 3, 3), S.pick(2, 3, 4), S.pick(3, 4, 5)};
     for (const Spot& s : L.spots(5, S.sparse(6.0), 2 * half + 1, foot + 1)) {
         if (!covered(s.x + half, s.y + foot)) continue;  // its root is not on grass
         const bool in_drift = at(drift, s.x + half, s.y + foot - 1) != 0;
-        if (!in_drift && (s.id & 15) > 1) continue;
+        if (!kept(s.id, in_drift ? 16 : 2, 16, style.tufts, s.id >> 48)) continue;
         const int size = static_cast<int>((s.id >> 8) % 10);
         if (size < 3) tuft(c, s, 2, len[0], half, foot);
         else if (size < 8 || s.rank == 0) tuft(c, s, 3, len[1], half, foot);
@@ -138,12 +139,12 @@ Canvas draw_grass(Layout& L, const Where& where) {
     // Accents: flowers, a few together in small patches, one kind per patch,
     // and patches only here and there: most of the grass has none. (A flower
     // may stand in front of a tuft.)
-    const Grid meadow = L.blobs(10, vote, 0.42, 10);
+    const Grid meadow = L.blobs(10, vote, drifts(0.42, style.flowers), 10);
     const Grid kind_field = L.blobs(8, vote, 0.5, 10);
     const Motif* flowers = S.pick(kFlowers16, kFlowers24, kFlowers);
     const int fw = S.pick(2, 3, 3), fh = S.pick(2, 3, 4);
     for (const Spot& s : L.spots(9, 4.2, fw, fh)) {
-        if (s.rank == 0 || at(meadow, s.x + fw / 2, s.y + fh / 2) == 0 || (s.id >> 24) % 4 == 0) continue;
+        if (s.rank == 0 || at(meadow, s.x + fw / 2, s.y + fh / 2) == 0 || !kept((s.id >> 24) + 3, 3, 4, style.flowers, s.id >> 48)) continue;
         bool on_grass = true;
         for (int dy = 0; dy < fh; ++dy)
             for (int dx = 0; dx < fw; ++dx) on_grass = on_grass && covered(s.x + dx, s.y + dy);
@@ -163,14 +164,14 @@ Inks foliage_inks(const Tint& t) {
     Inks k;
     if (world_of(t) == 0) {  // temperate: darker, fuller and bluer than its lawn, so that a crown stands off it
         k.add(ramp_of(t, Stuff::leaf, 0.510, 0.130, 148 + j));
-        k.add(ramp_of(t, Stuff::leaf, 0.595, 0.165, 134 + j));  // in the sun: lighter and yellower
-        k.add(ramp_of(t, Stuff::leaf, 0.440, 0.105, 160 + j));  // in shade: darker and bluer
+        k.add(ramp_of(t, Stuff::leaf, spread(t, 0.510, 0.595), spread(t, 0.130, 0.165), spread(t, 148, 134) + j));  // in the sun: lighter and yellower
+        k.add(ramp_of(t, Stuff::leaf, spread(t, 0.510, 0.440), spread(t, 0.130, 0.105), spread(t, 148, 160) + j));  // in shade: darker and bluer
         k.add(ramp_of(t, Stuff::moss, 0.430, 0.085, 164 + j));
         k.add(ramp_of(t, Stuff::moss, 0.520, 0.100, 152 + j));
     } else {  // pine coast
         k.add(ramp_of(t, Stuff::leaf, 0.480, 0.105, 162 + j));
-        k.add(ramp_of(t, Stuff::leaf, 0.550, 0.120, 150 + j));
-        k.add(ramp_of(t, Stuff::leaf, 0.415, 0.088, 174 + j));
+        k.add(ramp_of(t, Stuff::leaf, spread(t, 0.480, 0.550), spread(t, 0.105, 0.120), spread(t, 162, 150) + j));
+        k.add(ramp_of(t, Stuff::leaf, spread(t, 0.480, 0.415), spread(t, 0.105, 0.088), spread(t, 162, 174) + j));
         k.add(ramp_of(t, Stuff::moss, 0.400, 0.078, 178 + j));
         k.add(ramp_of(t, Stuff::moss, 0.490, 0.090, 166 + j));
     }
@@ -234,8 +235,22 @@ Inks cobble_inks(const Tint& t) {
     return k;
 }
 
-Stones cobble_pieces(Layout& L) {
+namespace cobble {
+// How much larger the stones are drawn in a style that asks for `size`. A
+// staged layout lays its seeds on a lattice of whole stones to a tile, so the
+// tiles of each size have a few steps only: on 32-pixel tiles three stones
+// to a row (classic), four, or two; on 24-pixel tiles two (classic) or three;
+// on 16-pixel tiles, two to a row and no other number, they keep their size.
+double scale_of(const Scale& S, double size) {
+    if (S.T >= 32) return size < 0.9 ? 0.72 : (size > 1.12 ? 1.2 : 1.0);
+    if (S.T >= 24) return size < 0.9 ? 0.75 : 1.0;
+    return 1.0;
+}
+}  // namespace cobble
+
+Stones cobble_pieces(Layout& L, const Where& where) {
     const Scale S = L.scale();
+    const Style& style = style_in(where);
     SeedParams sp;
     // (stones shrink less than the tiles do: a small stone is no stone at all)
     sp.min_dist = S.sparse(8.0);
@@ -244,6 +259,15 @@ Stones cobble_pieces(Layout& L) {
     RaceParams rp;
     rp.jitter = 500;
     rp.joints = false;
+    if (!style.classic()) {
+        // A style makes them smaller or larger, and rounder (the joints run
+        // straighter between them) or rougher.
+        const double f = cobble::scale_of(S, style.cobble_size);
+        sp.min_dist *= f;
+        sp.max_dist *= f;
+        sp.clear *= f;
+        rp.jitter = static_cast<int>(500 - 300 * style.cobble_round + 0.5);
+    }
     return L.stones(1, sp, rp);
 }
 
@@ -251,7 +275,7 @@ Canvas draw_cobble(Layout& L, const Where& where) {
     using namespace cobble;
     const int w = L.w(), h = L.h();
     const bool wrap = L.wrap();
-    const Stones st = cobble_pieces(L);
+    const Stones st = cobble_pieces(L, where);
     // Weather: moss in the joints and over the rims of the stones, and
     // stains. On old paving the thick moss leaves only the middles of the
     // stones bare.
@@ -559,44 +583,45 @@ Inks dirt_inks(const Tint& t) {
     Inks k;
     if (world_of(t) == 0) {
         k.add(ramp_of(t, Stuff::earth, 0.560, 0.075, 55 + j, 0.85));
-        k.add(ramp_of(t, Stuff::earth, 0.600, 0.078, 62 + j, 0.85));  // dry: lighter and yellower
-        k.add(ramp_of(t, Stuff::earth, 0.520, 0.070, 48 + j, 0.85));  // damp: darker and redder
+        k.add(ramp_of(t, Stuff::earth, spread(t, 0.560, 0.600), spread(t, 0.075, 0.078), spread(t, 55, 62) + j, 0.85));  // dry: lighter and yellower
+        k.add(ramp_of(t, Stuff::earth, spread(t, 0.560, 0.520), spread(t, 0.075, 0.070), spread(t, 55, 48) + j, 0.85));  // damp: darker and redder
         k.add(ramp_of(t, Stuff::stone, 0.640, 0.030, 70 + j));        // pebbles
     } else {
         k.add(ramp_of(t, Stuff::earth, 0.500, 0.060, 42 + j, 0.85));
-        k.add(ramp_of(t, Stuff::earth, 0.540, 0.064, 50 + j, 0.85));
-        k.add(ramp_of(t, Stuff::earth, 0.460, 0.056, 34 + j, 0.85));
+        k.add(ramp_of(t, Stuff::earth, spread(t, 0.500, 0.540), spread(t, 0.060, 0.064), spread(t, 42, 50) + j, 0.85));
+        k.add(ramp_of(t, Stuff::earth, spread(t, 0.500, 0.460), spread(t, 0.060, 0.056), spread(t, 42, 34) + j, 0.85));
         k.add(ramp_of(t, Stuff::stone, 0.600, 0.028, 250 + j));
     }
     return k;
 }
 
-Canvas draw_dirt(Layout& L, const Where&) {
+Canvas draw_dirt(Layout& L, const Where& where) {
     using namespace dirt;
     const int w = L.w(), h = L.h();
     const Read at{L.wrap()};
+    const Style& style = style_in(where);
     // Large scale: dry and damp patches around the plain earth.
     const LifeRule vote = life_rule("B5678/S45678");
-    const Grid a = L.blobs(1, vote, 0.5, 10), b = L.blobs(2, vote, 0.5, 10);
+    const Grid a = masses(L, 1, 0.5, style), b = masses(L, 2, 0.5, style);
     static const uint8_t kMassRamp[3] = {kDamp, kEarth, kDry};
     Canvas c(w, h, Ink{}, L.wrap());
     for (std::size_t i = 0; i < c.px.size(); ++i) c.px[i] = Ink{kMassRamp[a.v[i] + b.v[i]], kMidTone, kGround};
     // Small scale: grit, thick in some places and thin in others.
-    const Grid gritty = L.blobs(3, vote, 0.47, 8);
+    const Grid gritty = L.blobs(3, vote, drifts(0.47, style.grit), 8);
     for (const Spot& s : L.spots(4, 3.4, 3, 2)) {
         const bool thick = at(gritty, s.x + 1, s.y) != 0;
-        if ((s.id & 15) >= (thick ? 8u : 2u)) continue;
+        if (!kept(s.id, thick ? 8 : 2, 16, style.grit, s.id >> 48)) continue;
         stamp(c, kGrit[(s.id >> 8) % (sizeof kGrit / sizeof kGrit[0])], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
     }
     // Medium scale: pebbles, a few together where the ground is stony, and
     // hardly any elsewhere. (Smaller tiles: smaller pebbles, as many to a tile.)
     const Scale S = L.scale();
-    const Grid stony = L.blobs(5, vote, 0.44, 10);
+    const Grid stony = L.blobs(5, vote, drifts(0.44, style.pebbles), 10);
     const Motif* pebbles = S.pick(kPebbles16, kPebbles24, kPebbles);
     const int pw = S.pick(3, 4, 4), ph = S.pick(3, 3, 4);
     for (const Spot& s : L.spots(6, S.d(6.0), pw, ph)) {
         const bool bed = at(stony, s.x + pw / 2, s.y + ph / 2) != 0;
-        if (s.rank == 0 || (s.id & 31) >= (bed ? 22u : 1u)) continue;
+        if (s.rank == 0 || !kept(s.id, bed ? 22 : 1, 32, style.pebbles, s.id >> 48)) continue;
         const int size = static_cast<int>((s.id >> 8) % 12);
         const int which = size < 1 ? 0 : (size < 3 ? 1 : (size < 6 ? 2 : (size < 8 ? 3 : (size < 10 ? 4 : 5))));
         stamp(c, pebbles[which], s.x, s.y, false, mark);
@@ -649,22 +674,23 @@ Inks sand_inks(const Tint& t) {
     Inks k;
     if (world_of(t) == 0) {
         k.add(ramp_of(t, Stuff::sand, 0.840, 0.075, 88 + j, 0.75));
-        k.add(ramp_of(t, Stuff::sand, 0.870, 0.062, 92 + j, 0.75));  // bleached
+        k.add(ramp_of(t, Stuff::sand, spread(t, 0.840, 0.870), spread(t, 0.075, 0.062), spread(t, 88, 92) + j, 0.75));  // bleached
         k.add(ramp_of(t, Stuff::white, 0.900, 0.035, 60));            // shells
         k.add(ramp_of(t, Stuff::stone, 0.660, 0.025, 255));           // stones
     } else {
         k.add(ramp_of(t, Stuff::sand, 0.800, 0.065, 78 + j, 0.75));
-        k.add(ramp_of(t, Stuff::sand, 0.830, 0.054, 84 + j, 0.75));
+        k.add(ramp_of(t, Stuff::sand, spread(t, 0.800, 0.830), spread(t, 0.065, 0.054), spread(t, 78, 84) + j, 0.75));
         k.add(ramp_of(t, Stuff::white, 0.900, 0.030, 40));
         k.add(ramp_of(t, Stuff::stone, 0.600, 0.030, 280));
     }
     return k;
 }
 
-Canvas draw_sand(Layout& L, const Where&) {
+Canvas draw_sand(Layout& L, const Where& where) {
     using namespace sand;
     const int w = L.w(), h = L.h();
     const Read at{L.wrap()};
+    const Style& style = style_in(where);
     const LifeRule vote = life_rule("B5678/S45678");
     // Large scale: bleached patches.
     const Grid pale = L.blobs(1, vote, 0.48, 10);
@@ -696,14 +722,14 @@ Canvas draw_sand(Layout& L, const Where&) {
         for (int x = 0; x < w; ++x) c.set(x, y, Ink{static_cast<uint8_t>(on(pale, x, y) ? kPale : kPlain), static_cast<uint8_t>(kMidTone + line(x, y)), kGround});
     // Small scale: grains.
     for (const Spot& s : L.spots(4, 3.6, 2, 2)) {
-        if ((s.id & 15) >= 4u) continue;
+        if (!kept(s.id, 4, 16, style.grit, s.id >> 48)) continue;
         stamp(c, kGrains[(s.id >> 8) % (sizeof kGrains / sizeof kGrains[0])], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
     }
     // ... and now and then a shell or a stone.
     const Motif* things = S.small() ? kThings16 : kThings;
     const int tw = S.small() ? 2 : 3;
     for (const Spot& s : L.spots(5, S.d(9.0), tw, tw)) {
-        if (s.rank == 0 || (s.id & 7) >= 3u) continue;
+        if (s.rank == 0 || !kept(s.id, 3, 8, style.shells, s.id >> 48)) continue;
         stamp(c, things[(s.id >> 8) % (sizeof kThings / sizeof kThings[0])], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
     }
     return c;

@@ -216,18 +216,23 @@ TEST_SUITE(terrain_fit) {
 
 TEST_SUITE(terrain_pieces) {
     // Cobbles on grass: every stone shows whole or not at all. (The tiler lays
-    // a ground out with the staged layout of its seed and the ground's name.)
+    // a ground out with the staged layout of its seed and the ground's name,
+    // in the style of its tint: here the classic one, whose stones are of the
+    // size the counts below were made for. Stones in other styles: style_maps.)
     const std::vector<Ground> stack = top_grounds();
     Staging g;
     const uint64_t seed = 41;
     TileMap m(5, 4, g, seed);
     for (int j = 0; j <= m.H; ++j)
         for (int i = 0; i <= m.W; ++i) m.at(i, j) = hashed(seed, i / 2, j / 2) < 0.5 ? 4 : 5;
-    Tiler tiler(stack, g, Tint{0, seed}, seed);
+    const Tint tint{0, seed, 0};
+    Tiler tiler(stack, g, tint, seed);
     const Grid gr = tiler.grounds(m);
     StagedSource source(g, seed);
     StagedLayout layout(source, salt("cobble"), m.codes);
-    const Stones st = cobble_pieces(layout);
+    Where where;
+    where.style = &style_of(tint);
+    const Stones st = cobble_pieces(layout, where);
     CHECK(st.labels.w == gr.w + 2 * g.band && st.labels.h == gr.h + 2 * g.band, "the layout covers the map and its margin");
     std::vector<int> shown(st.id.size(), 0), hidden(st.id.size(), 0);
     long cobble = 0;

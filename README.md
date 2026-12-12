@@ -596,6 +596,31 @@ layers of a side view at twilight:
 
 ![A side view at twilight](docs/tiles/side_twilight.png)
 
+### Styles
+
+A seed lays a map out, and it also chooses a style: how the artist who drew
+the tile set saw the world. Two seeds of one biome give tile sets that could
+be the work of two artists for one game: other greens and other earth,
+calmer or busier grass, more or fewer tufts, flowers and pebbles, larger or
+smaller cobbles, borders that wander more or less, thicker or sparser groves.
+A style blends archetypes from three axes: lush or dry, tidy or wild, cool
+or warm. A biome stays itself in every style (frost stays pale, autumn gold,
+the ashlands dark, snow white), most of a map stays calm, and the tiles of a
+set all have its style, so they fit together as before.
+
+A map that says `style 12` is drawn in the style of seed 12 whatever its own
+seed, so it keeps its look while a new seed lays it out anew; `style classic`
+is the look from before there were styles (the style of seed 0). Without the
+line a map has the style of its seed. `tilegen bake` and `tilegen set` take
+`--style 12` or `--style classic`, and the JSON of a baked map says its style.
+In C++ it is `Tint::style` (-1 the seed's, 0 classic, k the style of seed k),
+and `style_of(tint)` says what a style does (`tiles/style.hpp`). The pictures
+above are in the classic style; `style_choice` and `style_maps` check that
+the classic style is the old look to the bit, that the styles of forty seeds
+differ and stay within bounds, and that their tiles fit at every size.
+
+![One map in the classic style and in the styles of eight seeds](docs/tiles/styles.png)
+
 ### Buildings
 
 Ground is made of tiles that fit together at their corners. A building is

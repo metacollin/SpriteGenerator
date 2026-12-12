@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <memory>
 
@@ -196,6 +197,8 @@ Image StaticSet::sheet() const {
 
 // ========================================================== maps as text ==
 
+Tint tint_of(const MapSpec& spec) { return Tint{std::max(0, find_biome(spec.biome)), spec.seed, spec.style}; }
+
 Staging staging_of(const MapSpec& spec) {
     Staging g = staging_for(is_tile_size(spec.tile) ? spec.tile : 32);
     // In side view level ground keeps to a third of the codes: six leave it two to choose from.
@@ -231,6 +234,7 @@ bool check_map(const MapSpec& spec, std::string& error) {
         for (const Biome& b : biomes()) known += (known.empty() ? "" : ", ") + std::string(b.name);
         return fail("no biome called '" + spec.biome + "' (there are: " + known + ")");
     }
+    if (spec.style < -1) return fail("a style is classic (0), a number above 0, or the seed's (-1)");
     if (spec.weather < 0 || spec.weather > 2) return fail("weather goes from 0 to 2");
     if (spec.codes < 0 || spec.codes > 16) return fail("codes go from 1 to 16");
     if (!(spec.details >= 0 && spec.details <= 4)) return fail("details go from 0 to 4");
@@ -438,6 +442,11 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
         } else if (key == "seed") {
             if (!read_number(value, number)) return fail("the seed is a whole number");
             spec.seed = number;
+        } else if (key == "style") {
+            // (0 is the classic style too, as in a Tint)
+            if (value == "classic") spec.style = 0;
+            else if (read_number(value, number) && number <= static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) spec.style = static_cast<int64_t>(number);
+            else return fail("the style is classic or a whole number above 0 (the style of that seed)");
         } else if (key == "tile") {
             if (!read_number(value, number) || !is_tile_size(static_cast<int>(number))) return fail("tiles are 16, 24 or 32 pixels");
             spec.tile = static_cast<int>(number);
@@ -468,7 +477,7 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
             spec.layers.push_back({std::string(value), {}});
             seen.push_back({line_no, 0, e->make().size()});
         } else {
-            return fail("'" + std::string(key) + "' is not something a map says (view, tile, biome, seed, weather, codes, details, layer, building)");
+            return fail("'" + std::string(key) + "' is not something a map says (view, tile, biome, seed, style, weather, codes, details, layer, building)");
         }
     }
     if (spec.layers.empty()) {
@@ -505,6 +514,8 @@ std::string write_map(const MapSpec& spec) {
     if (spec.tile != 32) out += "tile " + std::to_string(spec.tile) + "\n";
     out += "biome " + spec.biome + "\n";
     out += "seed " + std::to_string(spec.seed) + "\n";
+    if (spec.style == 0) out += "style classic\n";
+    else if (spec.style > 0) out += "style " + std::to_string(spec.style) + "\n";
     out += "weather " + std::to_string(spec.weather) + "\n";
     if (spec.codes > 0) out += "codes " + std::to_string(spec.codes) + "\n";
     out += "details " + shortest(spec.details) + "\n";
@@ -602,7 +613,7 @@ std::vector<Placed> things_of(const MapSpec& spec, const DetailSet& set, Tiler& 
 
 Image render_map(const MapSpec& spec, int frame) {
     const Staging g = staging_of(spec);
-    const Tint tint{std::max(0, find_biome(spec.biome)), spec.seed};
+    const Tint tint = tint_of(spec);
     const int main = spec.details > 0 ? main_layer(spec) : -1;
     Image img;
     img.resize(spec.W * g.T, spec.H * g.T);
@@ -632,12 +643,13 @@ Baked bake(const MapSpec& spec) {
     b.H = spec.H;
     b.biome = spec.biome;
     b.seed = spec.seed;
+    b.style = spec.style;
     b.weather = spec.weather;
     const Staging g = staging_of(spec);
     b.T = g.T;
     b.codes = g.codes;
     const int T = g.T;
-    const Tint tint{std::max(0, find_biome(spec.biome)), spec.seed};
+    const Tint tint = tint_of(spec);
     const int main = spec.details > 0 ? main_layer(spec) : -1;
     for (std::size_t l = 0; l < spec.layers.size(); ++l) {
         const std::vector<Ground> stack = weathered(stack_of(spec.layers[l].stack), spec.weather);

@@ -26,11 +26,18 @@ namespace spritegen::tiles {
 constexpr int kBaseReach = 5;
 constexpr int kCrispReach = 8;
 
+struct Style;  // style.hpp
+
 // What a material's inks are built from: the world's palette (its biome: one
-// of biomes(), counted from 0) and a seed that shifts the hues a little.
+// of biomes(), counted from 0), a seed that shifts the hues a little, and a
+// style (see style.hpp), which moves the colours of every family of stuffs
+// and says how the grounds and the things are drawn.
 struct Tint {
     int biome = 0;
     uint64_t seed = 1;
+    // -1: the style of the seed; 0: the classic style; k >= 1: the style of
+    // seed k (so that a map can keep a look while its seed lays it out anew).
+    int64_t style = -1;
 };
 
 // A palette that a world can be painted in. The first two are the worlds
@@ -86,6 +93,9 @@ struct Where {
     // darker and in fewer tones; dressed stone: its courses); to the others
     // it is all one.
     bool front = false;
+    // The style of the tile set (see style.hpp): how large the cobbles are,
+    // how many tufts the grass has... Null: the classic style.
+    const Style* style = nullptr;
 };
 
 // top-down
@@ -107,7 +117,8 @@ Canvas draw_water(Layout& layout, const Where& where = {});
 Inks cobble_inks(const Tint& t);
 Canvas draw_cobble(Layout& layout, const Where& where = {});
 // The stones of the cobbles: which stone every pixel belongs to (no joints).
-Stones cobble_pieces(Layout& layout);
+// Of the Where only the style counts: it says how large they are.
+Stones cobble_pieces(Layout& layout, const Where& where = {});
 Inks planks_inks(const Tint& t);
 Canvas draw_planks(Layout& layout, const Where& where = {});
 // Dry clay, shrunk into plates.
@@ -245,7 +256,7 @@ Canvas draw_deep(Layout& layout, const Where& where = {});
 Inks rock_inks(const Tint& t);
 Canvas draw_rock(Layout& layout, const Where& where = {});
 // The boulders of the rock: which boulder every pixel belongs to.
-Stones rock_pieces(Layout& layout);
+Stones rock_pieces(Layout& layout, const Where& where = {});
 Inks brick_inks(const Tint& t);
 Canvas draw_brick(Layout& layout, const Where& where = {});  // with a cornice where the air is above it
 Inks wall_inks(const Tint& t);
@@ -260,8 +271,9 @@ struct Material {
     Inks (*inks)(const Tint&);
     Canvas (*draw)(Layout&, const Where&);
     // For a material that is made of pieces and shows whole pieces only
-    // (cobbles): the piece of every pixel. Null for the others.
-    Stones (*pieces)(Layout&);
+    // (cobbles): the piece of every pixel, in the style of the Where. Null
+    // for the others.
+    Stones (*pieces)(Layout&, const Where&);
     // The material's lattice, if it has one (boards, bricks): the picture
     // repeats its structure every so many pixels, counted from the world's
     // origin. 1 for materials without a lattice.

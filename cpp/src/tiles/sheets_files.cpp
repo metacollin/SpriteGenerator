@@ -9,6 +9,7 @@
 
 #include "spritegen/sheet.hpp"
 #include "spritegen/tiles/sheets.hpp"
+#include "spritegen/tiles/style.hpp"
 
 namespace spritegen::tiles {
 
@@ -121,6 +122,9 @@ std::string set_json(const StaticSet& set, const SetInfo& info) {
     s += "  \"stack\": " + quoted(info.stack) + ",\n";
     s += "  \"biome\": " + quoted(info.biome) + ",\n";
     s += "  \"seed\": " + std::to_string(info.seed) + ",\n";
+    // (a set in the classic style says nothing of it, as sets did before there were styles)
+    const uint64_t style = style_number(Tint{0, info.seed, info.style});
+    if (style != 0) s += "  \"style\": " + std::to_string(style) + ",\n";
     s += "  \"weather\": " + num(info.weather) + ",\n";
     s += "  \"grounds\": " + names(grounds) + ",\n";
     s += "  \"ground_frames\": " + numbers(loops) + ",\n";
@@ -200,6 +204,9 @@ std::string baked_json(const Baked& b, const std::string& base) {
     s += "  \"frame_ms\": " + num(kFrameMs) + ",\n";
     s += "  \"biome\": " + quoted(b.biome) + ",\n";
     s += "  \"seed\": " + std::to_string(b.seed) + ",\n";
+    // (a map in the classic style says nothing of it, as maps did before there were styles)
+    const uint64_t style = style_number(Tint{0, b.seed, b.style});
+    if (style != 0) s += "  \"style\": " + std::to_string(style) + ",\n";
     s += "  \"weather\": " + num(b.weather) + ",\n";
     s += "  \"codes\": " + num(b.codes) + ",\n";
     s += "  \"corners\": \"NW, NE, SW, SE\",\n";

@@ -17,6 +17,10 @@
 //   set/...                           static sets: sheet, JSON, Tiled tileset
 //   baked/...                         baked maps: sheets, tables and the files for Tiled
 //   text/<map>/...                    the sample maps written as text
+//   styled/..., */styled.<map>/...    the same in styles (see style.hpp): the inks and the things of a few
+//                                     styles, sample maps in the styles of their seeds, a baked map
+// Every row but the styled ones is made in the classic style (style 0), so that
+// a round of styles shows that it left the classic look alone.
 #include <cinttypes>
 #include <initializer_list>
 #include <map>
@@ -63,7 +67,7 @@ using Rows = std::vector<std::pair<std::string, uint64_t>>;
 // the things go on its main layer.
 void spec_rows(Rows& out, const std::string& name, const MapSpec& spec, std::initializer_list<int> frames) {
     const Staging g = staging_of(spec);
-    const Tint tint{find_biome(spec.biome), spec.seed};
+    const Tint tint = tint_of(spec);
     const std::string tail = "/" + spec.biome + "/w" + std::to_string(spec.weather) + "/s" + std::to_string(spec.seed);
     for (std::size_t l = 0; l < spec.layers.size(); ++l) {
         const std::vector<Ground> stack = weathered(stack_of(spec.layers[l].stack), spec.weather);
@@ -83,10 +87,12 @@ void spec_rows(Rows& out, const std::string& name, const MapSpec& spec, std::ini
                            add(kStart, draw_buildings(spec.buildings, spec.W, spec.H, tint, spec.seed, spec.weather, f, spec.tile))});
 }
 
-// A sample map, whole.
+// A sample map, whole, in the classic style.
 void sample_rows(Rows& out, const char* scene, uint64_t seed, std::initializer_list<int> frames) {
     MapSpec spec;
-    if (sample_map(scene, seed, spec)) spec_rows(out, scene, spec, frames);
+    if (!sample_map(scene, seed, spec)) return;
+    spec.style = 0;
+    spec_rows(out, scene, spec, frames);
 }
 
 // A small map of patches of all grounds of a stack: what a biome or the
@@ -98,6 +104,7 @@ void patch_rows(Rows& out, const char* stack_name, const char* biome, int weathe
     spec.biome = biome;
     spec.weather = weather;
     spec.seed = seed;
+    spec.style = 0;
     spec.W = 6;
     spec.H = 4;
     FeatureRng r(seed, salt(stack_name));
@@ -134,7 +141,7 @@ Rows compute_rows() {
     for (std::size_t b = 0; b < biomes().size(); ++b) {
         uint64_t h = kStart;
         for (const Material& m : materials())
-            for (const Ramp& ramp : m.inks(Tint{static_cast<int>(b), 1}).ramps)
+            for (const Ramp& ramp : m.inks(Tint{static_cast<int>(b), 1, 0}).ramps)
                 for (const uint32_t tone : ramp) h = add(h, static_cast<long long>(tone));
         out.push_back({std::string("inks/") + biomes()[b].name, h});
     }
@@ -192,8 +199,8 @@ Rows compute_rows() {
             b.wall = k.wall, b.roof = k.roof, b.shape = k.shape, b.storeys = k.storeys, b.smoke = 1;
             const std::string name = "houses/" + std::to_string(k.wall) + std::to_string(k.roof) + std::to_string(k.shape) + std::to_string(k.storeys) + "/" + k.biome +
                                      "/w" + std::to_string(k.weather);
-            out.push_back({name + "/f0", add(kStart, draw_building(b, Tint{find_biome(k.biome), 3}, 3, k.weather, 0))});
-            out.push_back({name + "/f5", add(kStart, draw_building(b, Tint{find_biome(k.biome), 3}, 3, k.weather, 5))});
+            out.push_back({name + "/f0", add(kStart, draw_building(b, Tint{find_biome(k.biome), 3, 0}, 3, k.weather, 0))});
+            out.push_back({name + "/f5", add(kStart, draw_building(b, Tint{find_biome(k.biome), 3, 0}, 3, k.weather, 5))});
             uint64_t h = kStart;
             for (const BuildingOpening& o : building_openings(b, 3)) h = add(add(add(add(add(h, o.door), o.x0), o.y0), o.x1), o.y1);
             out.push_back({name + "/openings", h});
@@ -216,8 +223,8 @@ Rows compute_rows() {
             b.wall = k.wall, b.roof = k.roof, b.shape = k.shape, b.storeys = k.storeys;
             if (std::string_view(k.kind) == "hall") b.smoke = 1;
             const std::string name = std::string(k.kind) + "s/" + std::to_string(k.w) + "x" + std::to_string(k.h) + "/" + k.biome + "/w" + std::to_string(k.weather);
-            out.push_back({name + "/f0", add(kStart, draw_building(b, Tint{find_biome(k.biome), 4}, 4, k.weather, 0))});
-            out.push_back({name + "/f5", add(kStart, draw_building(b, Tint{find_biome(k.biome), 4}, 4, k.weather, 5))});
+            out.push_back({name + "/f0", add(kStart, draw_building(b, Tint{find_biome(k.biome), 4, 0}, 4, k.weather, 0))});
+            out.push_back({name + "/f5", add(kStart, draw_building(b, Tint{find_biome(k.biome), 4, 0}, 4, k.weather, 5))});
             uint64_t h = kStart;
             for (const BuildingOpening& o : building_openings(b, 4)) h = add(add(add(add(add(h, o.door), o.x0), o.y0), o.x1), o.y1);
             for (const Box& r : building_ground(b, 4)) h = add(add(add(add(h, r.x0), r.y0), r.x1), r.y1);
@@ -227,7 +234,7 @@ Rows compute_rows() {
     // ---- the things of every biome
     for (const View view : {View::top, View::side})
         for (std::size_t b = 0; b < biomes().size(); ++b) {
-            const DetailSet set(view, Tint{static_cast<int>(b), 1}, 1);
+            const DetailSet set(view, Tint{static_cast<int>(b), 1, 0}, 1);
             uint64_t h = kStart;
             for (const Detail& d : set.details()) {
                 h = add(add(h, d.kind), d.image);
@@ -243,9 +250,10 @@ Rows compute_rows() {
         SetInfo info;
         info.image = "set.png";
         info.biome = "temperate";
+        info.style = 0;
         for (const char* name : {"top", "woods", "side"}) {
             const std::vector<Ground> stack = stack_of(name);
-            Tiler tiler(stack, classic, Tint{0, 1}, 1);
+            Tiler tiler(stack, classic, Tint{0, 1, 0}, 1);
             const StaticSet set(tiler, stack);
             const Image sheet = set.sheet();
             info.stack = name;
@@ -256,7 +264,7 @@ Rows compute_rows() {
         Staging rich;
         rich.codes = 2;
         const std::vector<Ground> stack = weathered(stack_of("village"), 2);
-        Tiler tiler(stack, rich, Tint{find_biome("autumn"), 5}, 5);
+        Tiler tiler(stack, rich, Tint{find_biome("autumn"), 5, 0}, 5);
         SetOptions so;
         so.pairs = {{1, 2}, {2, 3}, {3, 4}};  // dirt/grass, grass/cobbles, cobbles/planks
         so.variants = 2;
@@ -275,6 +283,7 @@ Rows compute_rows() {
             "view top\n"
             "biome ashlands\n"
             "seed 4\n"
+            "style classic\n"
             "codes 3\n"
             "weather 2\n"
             "details 2\n"
@@ -290,6 +299,7 @@ Rows compute_rows() {
             "view side\n"
             "biome twilight\n"
             "seed 9\n"
+            "style classic\n"
             "weather 1\n"
             "details 2\n"
             "layer wall\n"
@@ -313,6 +323,7 @@ Rows compute_rows() {
         const char* const kPond =
             "view top\n"
             "seed 3\n"
+            "style classic\n"
             "weather 1\n"
             "layer top\n"
             "4444444\n"
@@ -344,15 +355,62 @@ Rows compute_rows() {
             MapSpec spec;
             if (!sample_map(scene, 1, spec)) continue;
             spec.tile = T;
+            spec.style = 0;
             const bool moves = std::string(scene) == "coast" || std::string(scene) == "works" || std::string(scene) == "station";
             spec_rows(out, size + scene, spec, moves ? std::initializer_list<int>{0, 3} : std::initializer_list<int>{0});
         }
         for (const View view : {View::top, View::side}) {
-            const DetailSet set(view, Tint{0, 1}, 1, T);
+            const DetailSet set(view, Tint{0, 1, 0}, 1, T);
             uint64_t h = kStart;
             for (const Detail& d : set.details()) h = add(add(add(h, d.image), d.foot_x), d.foot_y);
             out.push_back({size + "things/" + (view == View::top ? "top" : "side"), h});
         }
+    }
+    // ---- styles (every row above is in the classic style): the inks of three styles, the coast, the village and
+    // the woods in the styles of their seeds, the woods on 16-pixel tiles, the things of a style, a baked map
+    for (const int64_t style : {int64_t{1}, int64_t{2}, int64_t{3}}) {
+        uint64_t h = kStart;
+        for (const Material& m : materials())
+            for (const Ramp& ramp : m.inks(Tint{0, 1, style}).ramps)
+                for (const uint32_t tone : ramp) h = add(h, static_cast<long long>(tone));
+        out.push_back({"styled/inks/temperate/style" + std::to_string(style), h});
+    }
+    for (const uint64_t seed : {1ULL, 2ULL, 3ULL})
+        for (const char* scene : {"coast", "village", "woods"}) {
+            MapSpec spec;
+            if (sample_map(scene, seed, spec)) spec_rows(out, std::string("styled.") + scene, spec, {0});
+        }
+    {
+        MapSpec spec;
+        if (sample_map("woods", 2, spec)) {
+            spec.tile = 16;
+            spec_rows(out, "t16/styled.woods", spec, {0});
+        }
+    }
+    for (const View view : {View::top, View::side}) {
+        const DetailSet set(view, Tint{0, 1, 3}, 1);
+        uint64_t h = kStart;
+        for (const Detail& d : set.details()) h = add(add(add(h, d.image), d.foot_x), d.foot_y);
+        out.push_back({std::string("styled/things/") + (view == View::top ? "top" : "side") + "/style3", h});
+    }
+    {
+        const char* const kStyledPond =
+            "view top\n"
+            "seed 3\n"
+            "style 7\n"
+            "weather 1\n"
+            "layer top\n"
+            "4444444\n"
+            "4422244\n"
+            "4211024\n"
+            "4221224\n"
+            "4433355\n"
+            "4436655\n";
+        MapSpec spec;
+        std::string error;
+        const bool ok = read_map(kStyledPond, spec, error);
+        CHECK(ok, "the styled pond does not read: %s", error.c_str());
+        if (ok) out.push_back({"styled/baked/pond", baked_hash(bake(spec))});
     }
     return out;
 }

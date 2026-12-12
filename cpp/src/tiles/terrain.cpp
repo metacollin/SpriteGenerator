@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "spritegen/tiles/core.hpp"
+#include "spritegen/tiles/style.hpp"
 
 namespace spritegen::tiles {
 
@@ -288,6 +289,7 @@ struct Tiler::Impl {
     Staging g;
     Scale sc;                    // lengths of the grounds are given for 32-pixel tiles
     Tint tint;
+    const Style* style;          // of the tile set: every tile has it
     uint64_t seed = 1;
     StagedSource source;
     Inks inks;                   // the ramps of all grounds, one after the other
@@ -300,7 +302,12 @@ struct Tiler::Impl {
     std::map<uint64_t, Grid> strips, interiors;
 
     Impl(std::vector<Ground> stack_, const Staging& g_, const Tint& tint_, uint64_t seed_)
-        : stack(std::move(stack_)), g(g_), sc{g_.T}, tint(tint_), seed(seed_), source(g_, seed_) {
+        : stack(std::move(stack_)), g(g_), sc{g_.T}, tint(tint_), style(&style_of(tint_)), seed(seed_), source(g_, seed_) {
+        // The style says how far winding borders wander (ground to walk on in
+        // side view keeps its calm), up to the most that the strips have room for.
+        if (!style->classic())
+            for (Ground& ground : stack)
+                if (!ground.straight && !ground.calm) ground.wander = std::min(4.5, ground.wander * style->wander);
         for (const Ground& ground : stack) {
             first_ramp.push_back(static_cast<int>(inks.ramps.size()));
             for (const Ramp& r : ground.material->inks(tint).ramps) inks.add(r);
@@ -532,7 +539,9 @@ struct Tiler::Impl {
         // border cuts it.)
         for (int k = 0; k < n; ++k) {
             if (!used(k) || !stack[static_cast<std::size_t>(k)].material->pieces) continue;
-            const Stones st = stack[static_cast<std::size_t>(k)].material->pieces(*out.layout[static_cast<std::size_t>(k)]);
+            Where where;
+            where.style = style;
+            const Stones st = stack[static_cast<std::size_t>(k)].material->pieces(*out.layout[static_cast<std::size_t>(k)], where);
             const Grid before = lying;
             const uint8_t bit = static_cast<uint8_t>(1u << k);
             for (std::size_t i = 0; i < lying.v.size(); ++i) {
@@ -644,6 +653,7 @@ struct Tiler::Impl {
             where.frame = frame % stack[static_cast<std::size_t>(k)].material->frames;
             where.design = design_of(k);
             where.weather = stack[static_cast<std::size_t>(k)].weather;
+            where.style = style;
             drawn[static_cast<std::size_t>(k)] = stack[static_cast<std::size_t>(k)].material->draw(*laid.layout[static_cast<std::size_t>(k)], where);
         }
         Canvas c(w, h, Ink{}, false);
@@ -794,6 +804,7 @@ struct Tiler::Impl {
                 Where where;
                 where.front = true;
                 where.design = design_of(k);
+                where.style = style;
                 cut[static_cast<std::size_t>(k)] = stack[static_cast<std::size_t>(k)].cut->draw(*laid.cut[static_cast<std::size_t>(k)], where);
             }
         struct Hang {

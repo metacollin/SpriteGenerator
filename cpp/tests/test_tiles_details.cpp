@@ -334,11 +334,12 @@ TEST_SUITE(details_things) {
             }
         }
 
-    // ---- the seed shapes the things, the tint colours them
+    // ---- the seed shapes the things, the tint colours them (and the style of the tint sizes the clumps of the
+    // crowns: the cold world has the same style, that of seed 21)
     for (int v = 0; v < 2; ++v) {
         const View view = v ? View::side : View::top;
         // (a caller's tint has the seed of its world as a rule: the two must not cancel each other)
-        const DetailSet first(view, Tint{0, 21}, 21), again(view, Tint{0, 21}, 21), next(view, Tint{0, 22}, 22), cold(view, Tint{1, 99}, 21);
+        const DetailSet first(view, Tint{0, 21}, 21), again(view, Tint{0, 21}, 21), next(view, Tint{0, 22}, 22), cold(view, Tint{1, 99, 21}, 21);
         const std::size_t n = first.details().size();
         CHECK(n > 0 && again.details().size() == n && next.details().size() == n && cold.details().size() == n, "view %d: sets of %zu, %zu, %zu and %zu things", v, n,
               again.details().size(), next.details().size(), cold.details().size());
@@ -796,6 +797,8 @@ TEST_SUITE(details_side) {
 }
 
 TEST_SUITE(details_biomes) {
+    // (in the classic style, whose habits the biomes were tuned with: a style is shared by a biome and its world,
+    // and that most of a map stays calm in every style and biome is checked in test_tiles_style.cpp)
     const Staging g;
     Staging tall;
     tall.codes = 6;
@@ -803,10 +806,10 @@ TEST_SUITE(details_biomes) {
     const std::vector<Biome>& all = biomes();
     // the ground under every pixel of two maps (it is the same in every biome: see palettes_terrain)
     const TopCase coast = top_cases()[0], village = top_cases()[1];
-    const Grid coast_grounds = Tiler(coast.stack, g, Tint{0, seed}, seed).grounds(coast.map(seed, g));
-    const Grid village_grounds = Tiler(village.stack, g, Tint{0, seed}, seed).grounds(village.map(seed, g));
+    const Grid coast_grounds = Tiler(coast.stack, g, Tint{0, seed, 0}, seed).grounds(coast.map(seed, g));
+    const Grid village_grounds = Tiler(village.stack, g, Tint{0, seed, 0}, seed).grounds(village.map(seed, g));
     const std::vector<Ground> side_stack = side_grounds();
-    const Grid side_ground = Tiler(side_stack, tall, Tint{0, seed}, seed).grounds(side_maps(seed, tall).terrain);
+    const Grid side_ground = Tiler(side_stack, tall, Tint{0, seed, 0}, seed).grounds(side_maps(seed, tall).terrain);
 
     // how many of each kind there are on the two maps together, and in the side view
     struct Counts {
@@ -820,7 +823,7 @@ TEST_SUITE(details_biomes) {
     std::set<std::string> seen;
     for (std::size_t b = 2; b < all.size(); ++b) {
         const char* const name = all[b].name;
-        const Tint tint{static_cast<int>(b), seed}, world{all[b].world, seed};
+        const Tint tint{static_cast<int>(b), seed, 0}, world{all[b].world, seed, 0};
         const DetailSet top(View::top, tint, seed), side(View::side, tint, seed);
         const DetailSet world_top(View::top, world, seed), world_side(View::side, world, seed);
 
@@ -886,8 +889,8 @@ TEST_SUITE(details_biomes) {
     // ---- the two worlds have of everything as it was tuned, whatever the biomes do: a tint beyond the list is the
     // nearest biome, things and habits
     {
-        const DetailSet first(View::top, Tint{0, seed}, seed), below(View::top, Tint{-4, seed}, seed);
-        const DetailSet last(View::top, Tint{static_cast<int>(all.size()) - 1, seed}, seed), beyond(View::top, Tint{static_cast<int>(all.size()) + 7, seed}, seed);
+        const DetailSet first(View::top, Tint{0, seed, 0}, seed), below(View::top, Tint{-4, seed, 0}, seed);
+        const DetailSet last(View::top, Tint{static_cast<int>(all.size()) - 1, seed, 0}, seed), beyond(View::top, Tint{static_cast<int>(all.size()) + 7, seed, 0}, seed);
         const Likeness low = likeness(first, below), high = likeness(last, beyond);
         CHECK(low.reshaped == 0 && low.recoloured == 0 && high.reshaped == 0 && high.recoloured == 0, "a biome beyond the list has things of its own: %d, %d, %d, %d",
               low.reshaped, low.recoloured, high.reshaped, high.recoloured);
@@ -895,8 +898,8 @@ TEST_SUITE(details_biomes) {
                   same_list(last.scatter(coast_grounds, coast.stack, seed), beyond.scatter(coast_grounds, coast.stack, seed)),
               "a biome beyond the list has habits of its own");
         // ... and of trees: leaves in the one, needles on the pine coast
-        const DetailSet coast_set(View::top, Tint{1, seed}, seed);
-        const Counts lawns = dressed(first, DetailSet(View::side, Tint{0, seed}, seed)), pines = dressed(coast_set, DetailSet(View::side, Tint{1, seed}, seed));
+        const DetailSet coast_set(View::top, Tint{1, seed, 0}, seed);
+        const Counts lawns = dressed(first, DetailSet(View::side, Tint{0, seed, 0}, seed)), pines = dressed(coast_set, DetailSet(View::side, Tint{1, seed, 0}, seed));
         CHECK(on_maps(first, lawns, "tree") > 2 * on_maps(first, lawns, "pine") && on_maps(first, lawns, "pine") > 0, "temperate: %d trees and %d pines",
               on_maps(first, lawns, "tree"), on_maps(first, lawns, "pine"));
         CHECK(on_maps(coast_set, pines, "pine") > on_maps(coast_set, pines, "tree") && on_maps(coast_set, pines, "tree") > 0, "pine coast: %d pines and %d trees",

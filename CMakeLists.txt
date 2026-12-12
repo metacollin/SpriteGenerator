@@ -126,6 +126,7 @@ add_library(spritetiles STATIC
   cpp/src/tiles/sheets.cpp
   cpp/src/tiles/sheets_files.cpp
   cpp/src/tiles/staged.cpp
+  cpp/src/tiles/style.cpp
   cpp/src/tiles/terrain.cpp
 )
 target_link_libraries(spritetiles PUBLIC spritegen)
@@ -169,6 +170,7 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_tiles_sizes.cpp
     cpp/tests/test_tiles_sizes_side.cpp
     cpp/tests/test_tiles_sizes_buildings.cpp
+    cpp/tests/test_tiles_style.cpp
     cpp/tests/test_tiles_golden.cpp
   )
   target_link_libraries(spritegen_tests PRIVATE spritegen spritetiles Threads::Threads)
@@ -195,7 +197,8 @@ if(SPRITEGEN_BUILD_TESTS)
                 buildings_choices buildings_draw buildings_motion buildings_weather buildings_kinds buildings_walled buildings_bake
                 palettes_list palettes_inks palettes_terrain
                 sheets_sets sheets_text sheets_bake
-                sizes_staging sizes_seams sizes_phases sizes_things sizes_maps sizes_side sizes_buildings buildings_perspective golden_tiles)
+                sizes_staging sizes_seams sizes_phases sizes_things sizes_maps sizes_side sizes_buildings buildings_perspective
+                style_choice style_maps golden_tiles)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
 

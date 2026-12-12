@@ -96,7 +96,8 @@ struct Ground {
     int weather = 0;
     // The border against lower ground: straight along the middle of the tiles
     // (built things), or winding, with bays and bulges of up to this many
-    // pixels on top of its course (0 to 4).
+    // pixels on top of its course (0 to 4; the style of the tiler's tint
+    // scales it, up to 4.5, but not that of a calm ground: see style.hpp).
     bool straight = false;
     double wander = 2.0;
     bool teeth = false;    // single blades reach over the border
@@ -187,8 +188,9 @@ class Tiler {
 public:
     // The stack may hold up to 8 grounds. Each is laid out by the staged
     // layout of this staging and seed whose material key is the salt() of its
-    // material's name: what a caller builds in the same way (the stones of the
-    // cobbles, say) lies where the tiler draws it.
+    // material's name, and drawn in the style of the tint (see Where::style):
+    // what a caller builds in the same way and in that style (the stones of
+    // the cobbles, say) lies where the tiler draws it.
     Tiler(std::vector<Ground> stack, const Staging& g, const Tint& tint, uint64_t seed);
     ~Tiler();
     Tiler(const Tiler&) = delete;

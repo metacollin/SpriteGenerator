@@ -92,13 +92,14 @@ Canvas draw_forest(Layout& L, const Where& where) {
     const int w = L.w(), h = L.h();
     const Read at{L.wrap()};
     const Cover covered{where.cover, L.wrap()};
+    const Style& style = style_in(where);
     // Large scale: the litter lies lighter where a little light gets through
     // and darker in the hollows (two fields of blobs: three tones, the
     // lightest in few places); and the green of the patches, grown by Coral
     // (B3/S45678): most of the noise it starts from dies in the first steps,
     // and what is left grows arms.
     const LifeRule vote = life_rule("B5678/S45678");
-    const Grid a = L.blobs(1, vote, 0.5, 10), b = L.blobs(2, vote, 0.43, 10);
+    const Grid a = masses(L, 1, 0.5, style), b = masses(L, 2, 0.43, style);
     const Grid green = L.blobs(3, life_rule("B3/S45678"), 0.405, 40);
     Canvas c(w, h, Ink{}, L.wrap());
     for (int y = 0; y < h; ++y)
@@ -115,7 +116,7 @@ Canvas draw_forest(Layout& L, const Where& where) {
         }
     // Small scale: grit.
     for (const Spot& s : L.spots(4, 3.6, 2, 2)) {
-        if ((s.id & 15) >= 2u) continue;
+        if (!kept(s.id, 2, 16, style.grit, s.id >> 48)) continue;
         stamp(c, kGrit[(s.id >> 8) % (sizeof kGrit / sizeof kGrit[0])], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
     }
     // Flecks of sun, a few together where the crowns let it through.
@@ -127,23 +128,23 @@ Canvas draw_forest(Layout& L, const Where& where) {
     // Medium scale: last autumn's leaves, in drifts; twigs; ferns in the moss.
     // (Smaller tiles: smaller twigs and ferns, as many to a tile.)
     const Scale S = L.scale();
-    const Grid drift = L.blobs(7, vote, 0.41, 8);
+    const Grid drift = L.blobs(7, vote, drifts(0.41, style.twigs), 8);
     for (const Spot& s : L.spots(8, S.sparse(4.4), 3, 2)) {
         if (!covered(s.x + 1, s.y + 1) || at(green, s.x + 1, s.y + 1)) continue;  // (none on the moss)
         const bool thick = at(drift, s.x + 1, s.y + 1) != 0;
-        if ((s.id & 15) >= (thick ? 11u : 1u)) continue;
+        if (!kept(s.id, thick ? 11 : 1, 16, style.twigs, s.id >> 48)) continue;
         stamp(c, kLeaves[(s.id >> 8) % (sizeof kLeaves / sizeof kLeaves[0])], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
     }
     const int mid = S.small() ? 1 : 2;  // the middle column of a twig or a fern
     for (const Spot& s : L.spots(9, S.d(10.0), S.small() ? 3 : 5, S.small() ? 2 : 3)) {
-        if (s.rank == 0 || !covered(s.x + mid, s.y + 1) || (s.id & 3) == 0) continue;
+        if (s.rank == 0 || !covered(s.x + mid, s.y + 1) || !kept(s.id + 3, 3, 4, style.twigs, s.id >> 48)) continue;
         stamp(c, (S.small() ? kTwigs16 : kTwigs)[(s.id >> 8) % (sizeof kTwigs / sizeof kTwigs[0])], s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
     }
     for (const Spot& s : L.spots(10, S.d(7.0), S.small() ? 3 : 5, S.small() ? 2 : 4)) {
         const Motif& m = (S.small() ? kFerns16 : kFerns)[(s.id >> 8) % (sizeof kFerns / sizeof kFerns[0])];
         const int fx = s.x + mid, fy = s.y + m.h - 1;  // where it roots
         if (s.rank == 0 || !covered(fx, fy)) continue;
-        if ((s.id & 15) >= (at(green, fx, fy) ? 9u : 1u)) continue;
+        if (!kept(s.id, at(green, fx, fy) ? 9 : 1, 16, style.twigs, s.id >> 48)) continue;
         stamp(c, m, s.x, s.y, ((s.id >> 16) & 1) != 0, mark);
     }
     return c;

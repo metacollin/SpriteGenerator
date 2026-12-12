@@ -457,7 +457,7 @@ Inks rock_inks(const Tint& t) {
     return k;
 }
 
-Stones rock_pieces(Layout& L) {
+Stones rock_pieces(Layout& L, const Where&) {
     // (as many boulders to a tile at every size: four)
     const Scale S = L.scale();
     SeedParams sp;
@@ -482,7 +482,7 @@ Canvas draw_rock(Layout& L, const Where& where) {
     // has cracked there. The others have come loose. Each of them is cut in
     // planes (its top catches the light, its underside and right flank are in
     // shade) and has a gap around it, except where it still hangs on.
-    const Stones st = rock_pieces(L);
+    const Stones st = rock_pieces(L, where);
     const Labels& piece = st.labels;
     const auto label = [&](int x, int y) -> uint16_t {
         if (!wrap && !piece.inside(x, y)) return Labels::kWall;

@@ -86,6 +86,7 @@ void usage(FILE* f) {
                  "             --span N         units of 16 tiles in a row of the sheet (chosen by the size of the sheet if left out)\n"
                  "             --weather N      how old the built grounds are: 0 (the default) to 2\n"
                  "             --tile N         pixels to a tile: 16, 24 or 32 (the default); all is drawn for that size\n"
+                 "             --style S        classic, or a number N: the style of seed N (the seed's own if left out)\n"
                  "  bake     a baked map: per layer a sheet with every tile the map needs, a JSON with the table of\n"
                  "           which lies where and the detail layer, a picture of the map, and a map for Tiled (.tmx)\n"
                  "             --scene NAME     a sample map: coast, raised, village, badlands, woods, maze, town, winter,\n"
@@ -94,6 +95,7 @@ void usage(FILE* f) {
                  "             --map FILE       a map as text (what --scene writes shows the format)\n"
                  "             --weather N, --codes N, --details X (how much of the detail layer; 0: none),\n"
                  "             --tile N (16, 24 or 32 pixels to a tile; a map may say so too),\n"
+                 "             --style S (classic, or N: the style of seed N; a map may say so too),\n"
                  "             --seed N, --biome NAME: these go before what the map says\n"
                  "  set and bake name their files after what they make; --name BASE gives another name\n"
                  "  gallery  the pictures of the README\n"
@@ -229,6 +231,14 @@ Options parse(int argc, char** argv) {
             o.seed_given = true;
         }
         else if (a == "--codes") o.codes = number(1, 16);
+        else if (a == "--style") {
+            const std::string v = value();
+            char* end = nullptr;
+            const unsigned long long n = v == "classic" ? 0 : std::strtoull(v.c_str(), &end, 10);
+            if (v != "classic" && (v.empty() || v[0] < '0' || v[0] > '9' || *end != 0 || n == 0 || n > 9000000000000000000ULL))
+                die("--style takes classic or a whole number above 0 (the style of that seed)");
+            o.style = static_cast<int64_t>(n);
+        }
         else if (a == "--name") o.name = value();
         else if (a == "--stack") o.stack = value();
         else if (a == "--pairs") o.pairs = value();

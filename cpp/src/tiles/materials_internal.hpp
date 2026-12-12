@@ -6,10 +6,13 @@
 #include <cstdint>
 #include <string_view>
 
+#include "spritegen/detmath.hpp"
 #include "spritegen/rng.hpp"
 #include "spritegen/tiles/automata.hpp"
+#include "spritegen/tiles/layout.hpp"
 #include "spritegen/tiles/materials.hpp"
 #include "spritegen/tiles/paint.hpp"
+#include "spritegen/tiles/style.hpp"
 
 namespace spritegen::tiles {
 
@@ -63,6 +66,51 @@ Plenty plenty_of(const Tint& t, std::string_view kind);
 // asks under the same name.
 inline double hue_jitter(const Tint& t, const char* name, double degrees) {
     return FeatureRng(t.seed, salt(name)).range(-degrees, degrees);
+}
+
+// ----------------------------------------------------------------- style --
+//
+// What the drawing reads of a style (see style.hpp). With the classic style
+// every rule below is the rule as it was, to the bit.
+
+// The style a material is drawn in.
+inline const Style& style_in(const Where& w) { return w.style ? *w.style : classic_style(); }
+
+// Where a ramp of a mass of tone lies (sunlit grass, damp earth: a lightness,
+// a chroma, a hue), `value`, that lies at `base` in the main ramp of its
+// ground: as far from it as the style of the tint says (see
+// Style::tone_spread).
+inline double spread(const Tint& t, double base, double value) {
+    const double k = style_of(t).tone_spread;
+    return k == 1.0 ? value : base + (value - base) * k;
+}
+
+// Is a spot kept, of which a classic rule keeps `keep` of every `of` (a power
+// of two) by bits of its id, `(low & (of - 1)) < keep`, when the style wants
+// `times` as many of the kind? `fine` holds 8 more random bits, independent
+// of `low`, for the shares in between. With times 1 it is the classic rule.
+inline bool kept(uint64_t low, int keep, int of, double times, uint64_t fine) {
+    const int64_t at = static_cast<int64_t>(low & static_cast<uint64_t>(of - 1));
+    if (times == 1.0) return at < keep;
+    return at * 256 + static_cast<int64_t>(fine & 255) < static_cast<int64_t>(keep * 256.0 * times + 0.5);
+}
+
+// The density of a field of blobs (a majority rule) that gathers a kind of
+// small thing in drifts, for a style that wants `times` as many of it: the
+// drifts spread as the density rises toward one half.
+inline double drifts(double density, double times) {
+    if (times == 1.0) return density;
+    return std::clamp(density + 0.035 * std::clamp(detmath::log2(times), -1.5, 1.5), 0.36, 0.52);
+}
+
+// A field of the masses of tone of a ground (grass, earth, the floor of a
+// forest): in the classic style a majority vote of ten steps; in another an
+// annealing rule, run longer for larger and calmer masses (up to 40 steps)
+// and shorter for smaller and busier ones (down to six).
+inline Grid masses(Layout& L, uint64_t key, double density, const Style& st) {
+    if (st.masses == 0) return L.blobs(key, life_rule("B5678/S45678"), density, 10);
+    const double steps = st.masses > 0 ? 12 + 28 * st.masses : 12 + 6 * st.masses;
+    return L.blobs(key, life_rule("B4678/S35678"), density, static_cast<int>(steps + 0.5));
 }
 
 // Reads a grid of a layout: around the torus, or 0 beyond the edge of an open one.

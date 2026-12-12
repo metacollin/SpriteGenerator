@@ -44,6 +44,8 @@
 //     tile 16                  pixels to a tile: 16, 24 or 32 (if left out)
 //     biome autumn             one of biomes(); temperate if left out
 //     seed 7
+//     style 12                 the style of seed 12 (see style.hpp), or
+//                              `style classic`; that of the seed if left out
 //     weather 1                how old the built grounds are: 0 to 2
 //     details 1                how much of the detail layer: 0 none, 1 as tuned
 //     layer top                a stack (see stacks()); then its rows:
@@ -166,6 +168,9 @@ struct MapSpec {
     int tile = 32;         // pixels to a tile: 16, 24 or 32 (see staging_for)
     std::string biome = "temperate";
     uint64_t seed = 1;
+    // -1: the style of the seed; 0: the classic style; k >= 1: the style of
+    // seed k (see Tint::style).
+    int64_t style = -1;
     int weather = 0;       // 0 to 2
     int codes = 0;         // values a corner code can take; 0: four top-down, six in side view
     double details = 1.0;  // density of the detail layer; 0: none
@@ -190,10 +195,11 @@ bool sample_map(std::string_view name, uint64_t seed, MapSpec& spec);
 // this staging (staging_for(spec.tile), with the codes of the map); a layer's corners get their codes from hashes of the seed,
 // fitted to the borders of its grounds (fit_codes); its tiler is
 // Tiler(weathered(stack_of(layer.stack), spec.weather), staging_of(spec),
-// Tint{biome, spec.seed}, spec.seed). The detail layer is scattered over the
-// grounds of the main layer: the only one of a top-down map, the first of
-// stack "side" in side view.
+// tint_of(spec), spec.seed). The detail layer is scattered over the grounds of
+// the main layer: the only one of a top-down map, the first of stack "side"
+// in side view.
 Staging staging_of(const MapSpec& spec);
+Tint tint_of(const MapSpec& spec);  // {biome, spec.seed, spec.style}
 TileMap tile_map(const MapSpec& spec, std::size_t layer);
 int main_layer(const MapSpec& spec);  // -1 if there is none
 
@@ -235,6 +241,7 @@ struct Baked {
     int frames = 1;    // the loop of the whole map: the longest loop of a tile in it (1: nothing moves)
     std::string biome;
     uint64_t seed = 1;
+    int64_t style = -1;  // as the map said (see MapSpec::style)
     int weather = 0, codes = 0;
     std::vector<BakedLayer> layers;  // in drawing order: the ground, then the buildings, if there are any
     std::vector<Building> buildings;   // with all their choices made (see settled())
@@ -269,6 +276,7 @@ struct SetInfo {
     std::string stack;  // its name
     std::string biome;
     uint64_t seed = 1;
+    int64_t style = -1;  // as the set's tint has it (see Tint::style)
     int weather = 0;
 };
 // What a game needs to know of a static set, as JSON: the size of the tiles,
@@ -283,7 +291,9 @@ std::string set_tsx(const StaticSet& set, const Image& sheet, const SetInfo& inf
 // The files of a baked map are named after a base: the sheet of a layer is
 // <base>_<layer>.png, its Tiled tileset <base>_<layer>.tsx, the sheet of
 // things <base>_things.png, and all the things on one picture
-// <base>_things_layer.png.
+// <base>_things_layer.png. The JSON says which style the map is drawn in
+// (`"style"`: the number of the seed whose style it is) unless it is the
+// classic one, which has no such line.
 std::string baked_json(const Baked& b, const std::string& base);
 std::string baked_tsx(const Baked& b, std::size_t layer, const std::string& base);
 // The map for Tiled: its tile layers, and the detail layer as one picture

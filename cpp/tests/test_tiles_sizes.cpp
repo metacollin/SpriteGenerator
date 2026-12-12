@@ -167,10 +167,11 @@ TEST_SUITE(sizes_things) {
         if (m.count) m.area /= m.count;
         return m;
     };
-    const DetailSet big(View::top, Tint{0, 5}, 5, 32);
-    CHECK(big.tile() == 32 && DetailSet(View::top, Tint{0, 5}, 5).tile() == 32, "detail sets are for 32-pixel tiles unless told");
+    // (in the classic style: the counts below are those it was tuned with; the styles are checked at every size in test_tiles_style.cpp)
+    const DetailSet big(View::top, Tint{0, 5, 0}, 5, 32);
+    CHECK(big.tile() == 32 && DetailSet(View::top, Tint{0, 5, 0}, 5).tile() == 32, "detail sets are for 32-pixel tiles unless told");
     for (const int T : {16, 24}) {
-        const DetailSet set(View::top, Tint{0, 5}, 5, T);
+        const DetailSet set(View::top, Tint{0, 5, 0}, 5, T);
         CHECK(set.tile() == T, "the set knows its size");
         CHECK(set.details().size() == big.details().size(), "%d: %zu things, %zu at 32", T, set.details().size(), big.details().size());
         const double want = (T / 32.0) * (T / 32.0);
@@ -184,7 +185,7 @@ TEST_SUITE(sizes_things) {
         const Staging g = staging_for(T), g32 = staging_for(32);
         const std::vector<Ground> stack = woods_grounds();
         TileMap m = country(10, 8, g, 77, static_cast<int>(stack.size())), m32 = country(10, 8, g32, 77, static_cast<int>(stack.size()));
-        Tiler tiler(stack, g, Tint{0, 77}, 77), tiler32(stack, g32, Tint{0, 77}, 77);
+        Tiler tiler(stack, g, Tint{0, 77, 0}, 77), tiler32(stack, g32, Tint{0, 77, 0}, 77);
         const std::vector<Placed> placed = set.scatter(tiler.grounds(m), stack, 77), placed32 = big.scatter(tiler32.grounds(m32), stack, 77);
         CHECK(placed.size() * 10 >= placed32.size() * 7 && placed.size() * 7 <= placed32.size() * 10, "%d: %zu things on the map, %zu at 32", T, placed.size(),
               placed32.size());

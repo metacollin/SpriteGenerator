@@ -140,10 +140,12 @@ TEST_SUITE(palettes_inks) {
         const Inks lava = lava_inks(tint), lava_world = lava_inks(world);
         CHECK(lava.ramps.size() == 3 && lava.ramps[1] == lava_world.ramps[1] && lava.ramps[2] == lava_world.ramps[2], "%s: the lava does not glow as in its world", name);
 
-        // ---- the seed still shifts the hues a little, and no more than that
-        const double shift = apart(key_colour(kKeys[0], tint), key_colour(kKeys[0], Tint{b, seed + 1}));
+        // ---- in the classic style the seed still shifts the hues a little, and no more than that (what the
+        // style of a seed does is checked in test_tiles_style.cpp)
+        const Tint classic{b, seed, 0};
+        const double shift = apart(key_colour(kKeys[0], classic), key_colour(kKeys[0], Tint{b, seed + 1, 0}));
         double most = shift;
-        for (uint64_t s = 2; s <= 9; ++s) most = std::max(most, apart(key_colour(kKeys[0], tint), key_colour(kKeys[0], Tint{b, seed + s})));
+        for (uint64_t s = 2; s <= 9; ++s) most = std::max(most, apart(key_colour(kKeys[0], classic), key_colour(kKeys[0], Tint{b, seed + s, 0})));
         CHECK(most > 0.0 && most < 0.06, "%s: over nine seeds the grass moves by %.4f at most", name, most);
     }
 

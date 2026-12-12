@@ -196,7 +196,8 @@ void run_set(const Options& o) {
     g.codes = o.codes > 0 ? o.codes : 1;
     const std::string biome = o.biome.empty() ? "temperate" : o.biome;
     const int T = g.T;
-    Tiler tiler(stack, g, Tint{find_biome(biome), o.seed}, o.seed);
+    const Tint tint{find_biome(biome), o.seed, o.style};
+    Tiler tiler(stack, g, tint, o.seed);
 
     SetOptions so;
     so.pairs = pairs_of(o.pairs, stack);
@@ -220,6 +221,7 @@ void run_set(const Options& o) {
     if (!o.biome.empty()) base += "_" + file_name(o.biome);
     if (g.codes > 1) base += "_c" + std::to_string(g.codes);
     if (g.T != 32) base += "_t" + std::to_string(g.T);
+    if (o.style >= 0) base += o.style == 0 ? "_classic" : "_style" + std::to_string(o.style);
     if (!o.name.empty()) base = o.name;
     const std::string dir = o.out + "/";
 
@@ -229,6 +231,7 @@ void run_set(const Options& o) {
     info.stack = o.stack;
     info.biome = biome;
     info.seed = o.seed;
+    info.style = o.style;
     info.weather = weather;
     save(dir + base + ".png", sheet);
     save_text(dir + base + ".json", set_json(set, info));
@@ -238,7 +241,7 @@ void run_set(const Options& o) {
     std::printf("%s.png  %d x %d: %ld tiles in %d unit%s of 16 (%zu pair%s of grounds, %d variant%s, %d code%s; the loop has %d frame%s); %d unit%s to a row\n", base.c_str(),
                 sheet.width, sheet.height, tiles, set.units(), s_if(set.units()), pairs, s_if(static_cast<long>(pairs)), set.variants(), s_if(set.variants()), set.codes(),
                 s_if(set.codes()), set.frames(), s_if(set.frames()), set.span(), s_if(set.span()));
-    std::printf("%s.json  the grounds, the blocks and the formula\n", base.c_str());
+    std::printf("%s.json  the grounds, the blocks and the formula; the style: %s\n", base.c_str(), style_name(style_of(tint)).c_str());
     const std::string tsx = set_tsx(set, sheet, info);
     if (!tsx.empty()) {
         save_text(dir + base + ".tsx", tsx);
@@ -337,6 +340,10 @@ void run_bake(const Options& o) {
     if (o.details >= 0) spec.details = o.details;
     if (o.tile > 0) spec.tile = o.tile;
     if (spec.tile != 32) base += "_t" + std::to_string(spec.tile);
+    if (o.style >= 0) {
+        spec.style = o.style;
+        base += o.style == 0 ? "_classic" : "_style" + std::to_string(o.style);
+    }
     if (!o.name.empty()) base = o.name;
     std::string error;
     if (!check_map(spec, error)) fail(error);
@@ -344,8 +351,10 @@ void run_bake(const Options& o) {
     const Baked b = bake(spec);
     const std::string dir = o.out + "/";
     std::vector<std::string> files = write_baked(b, dir, base);
-    std::printf("%s: %d x %d tiles of %d pixels, %s, biome %s, seed %llu, weather %d, %d codes; ", base.c_str(), b.W, b.H, b.T, b.view == View::top ? "top-down" : "side view",
-                b.biome.c_str(), static_cast<unsigned long long>(b.seed), b.weather, b.codes);
+    const Tint tint = tint_of(spec);
+    std::printf("%s: %d x %d tiles of %d pixels, %s, biome %s, seed %llu, style %llu (%s), weather %d, %d codes; ", base.c_str(), b.W, b.H, b.T,
+                b.view == View::top ? "top-down" : "side view", b.biome.c_str(), static_cast<unsigned long long>(b.seed),
+                static_cast<unsigned long long>(style_number(tint)), style_name(style_of(tint)).c_str(), b.weather, b.codes);
     if (b.frames > 1) std::printf("a loop of %d frames\n", b.frames);
     else std::printf("nothing moves\n");
     for (const BakedLayer& layer : b.layers) {
@@ -408,10 +417,14 @@ const char* const kPond =
     "44443333355\n"
     "44443344555\n";
 
-MapSpec sample(const char* name, uint64_t seed, const char* biome) {
+// A sample map in a biome. The pictures of the README show the classic style,
+// so that what they show of other things stays put; styles.png shows the
+// styles.
+MapSpec sample(const char* name, uint64_t seed, const char* biome, int64_t style = 0) {
     MapSpec spec;
     if (!sample_map(name, seed, spec)) fail(std::string("no sample map called ") + name);
     spec.biome = biome;
+    spec.style = style;
     return spec;
 }
 
@@ -498,6 +511,17 @@ void run_gallery(const Options& o) {
         page.columns = 3;
         report("biomes.png", make_sheet("One map in the nine biomes", items, page), "a piece of the coast in every biome");
     }
+    // One map in the classic style and in the styles of eight seeds: its layout stays, its look changes.
+    {
+        std::vector<SheetItem> items;
+        for (int64_t style = 0; style <= 8; ++style) {
+            const MapSpec spec = sample("village", seed, "temperate", style);
+            const std::string name = style == 0 ? "classic" : "style " + std::to_string(style) + ": " + style_name(style_of(tint_of(spec)));
+            items.push_back({crop(render_map(spec), 3 * 32, 3 * 32, 8 * 32, 6 * 32), {name}, 0});
+        }
+        page.columns = 3;
+        report("styles.png", make_sheet("One map in the classic style and in the styles of eight seeds", items, page), "a piece of the village in nine styles");
+    }
     // Classic and rich matching: the same map and tiles of the same grounds.
     {
         MapSpec spec = sample("coast", seed, "temperate");
@@ -517,7 +541,7 @@ void run_gallery(const Options& o) {
         const std::vector<Ground> stack = top_grounds();
         Staging g;
         g.codes = 1;
-        Tiler tiler(stack, g, Tint{0, seed}, seed);
+        Tiler tiler(stack, g, Tint{0, seed, 0}, seed);
         SetOptions so;
         so.pairs = {{2, 4}, {3, 4}, {4, 5}, {5, 6}};  // sand, dirt, grass, cobble, planks
         const StaticSet set(tiler, stack, so);
@@ -529,6 +553,7 @@ void run_gallery(const Options& o) {
         std::string error;
         if (!read_map(kPond, spec, error)) fail("the pond: " + error);
         if (o.seed_given) spec.seed = seed;
+        spec.style = 0;
         const Baked b = bake(spec);
         const Image map = b.picture(0);
         const Image& sheet = b.layers[0].sheet;
