@@ -198,9 +198,9 @@ struct LineDrawer::Impl {
         base.design = look.design;
         base.seed = look.seed;
         base.V = building_detail::standing_view(look.tile);
-        const std::string_view biome = biome_of(look.tint).name;
-        base.snowy = biome == "frost";
-        base.dusk = biome == "twilight";
+        const Biome& biome = biome_of(look.tint);
+        base.snowy = biome.snow;
+        base.dusk = biome.lamps;
         def->geometry(base);
         inks = def->inks(look.tint, look.design);
         // smoothed as the ground tiles are: as far as their staging allows, not at all at 16

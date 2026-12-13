@@ -137,12 +137,6 @@ Building settled(const Building& b, uint64_t map_seed);
 // frame of the smoke's loop; `weather` as for built grounds (0 new, 1 worn,
 // 2 old).
 Image draw_building(const Building& b, const Tint& tint, uint64_t map_seed, int weather = 0, int frame = 0, int tile = kBuildingTile);
-// A hall, a rampart or a module drawn as it was before part 3 of the buildings
-// pass built it as volumes (one box, its front and roof flat on the screen,
-// the ground in full), to compare: for the before/after sheet of tilegen
-// buildings alone, which no map, bake or other picture draws. Empty for other
-// kinds.
-Image draw_building_before(const Building& b, const Tint& tint, uint64_t map_seed, int weather = 0, int frame = 0, int tile = kBuildingTile);
 // All buildings of a map of W x H tiles of `tile` pixels, drawn from north to
 // south (by the foot of their fronts), each over those behind it. Transparent
 // where none stands.

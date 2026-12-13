@@ -1,6 +1,7 @@
 // Tile generator: connectable pixel-art tile sets (see README, "Tile sets").
 #pragma once
 
+#include "spritegen/tiles/archetypes.hpp"
 #include "spritegen/tiles/automata.hpp"
 #include "spritegen/tiles/buildings.hpp"
 #include "spritegen/tiles/core.hpp"

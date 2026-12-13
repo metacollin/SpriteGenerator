@@ -28,15 +28,19 @@ constexpr int kCrispReach = 8;
 
 struct Style;  // style.hpp
 
-// What a material's inks are built from: the world's palette (its biome: one
-// of biomes(), counted from 0), a seed that shifts the hues a little, and a
-// style (see style.hpp), which moves the colours of every family of stuffs
-// and says how the grounds and the things are drawn.
+// What a material's inks are built from: the world's palette (its biome), a
+// seed that shifts the hues a little, and a style (see style.hpp), which
+// moves the colours of every family of stuffs and says how the grounds and
+// the things are drawn. A tint is small and cheap to copy.
 struct Tint {
+    // The number of a biome: 0 to 8 the built-in ones, in the order of
+    // builtin_biomes(); beyond them those registered (see register_biome in
+    // archetypes.hpp).
     int biome = 0;
     uint64_t seed = 1;
     // -1: the style of the seed; 0: the classic style; k >= 1: the style of
-    // seed k (so that a map can keep a look while its seed lays it out anew).
+    // seed k (so that a map can keep a look while its seed lays it out anew);
+    // k <= -2: a registered style, one mixed by hand (see register_style).
     int64_t style = -1;
 };
 
@@ -47,18 +51,27 @@ struct Tint {
 // wool of the rugs, the glow of the lava). What is drawn stays the same,
 // stone for stone and blade for blade: a tile of one biome can be told from
 // the same tile of another by its colours alone. A biome has its own habits
-// too: how much there is of each kind of small thing (see details.hpp).
+// too: how much there is of each kind of small thing (see details.hpp),
+// whether snow lies on what stands, whether its lamps are lit. A biome is a
+// record (see archetypes.hpp): the built-in ones are read from a text, and
+// one can write one's own.
 struct Biome {
-    const char* name;  // "temperate", "pine coast", "autumn" ...
+    const char* name;  // "temperate", "pine coast", "autumn" ... (the strings live as long as the program)
     const char* note;  // a line about it
     int world;         // which of the two worlds it is painted over: 0 or 1
     // a sky to go with it in side view: its colour high up, and low down
     uint32_t sky_high, sky_low;
+    bool snow = false;   // snow lies on roofs, walls, objects and poles (frost)
+    bool lamps = false;  // windows, lamps and screens are lit, as at dusk (twilight)
 };
-const std::vector<Biome>& biomes();
-// The number of the biome of that name; -1 if there is none.
+// The nine built-in biomes, in their order: temperate, pine coast, autumn,
+// frost, savanna, swamp, ashlands, twilight, lagoon. The list is made once.
+const std::vector<Biome>& builtin_biomes();
+// The number of the built-in biome of that name; -1 if there is none. (A
+// biome of one's own is found by its record: see archetypes.hpp.)
 int find_biome(std::string_view name);
-// A number beyond the list counts as the nearest in it.
+// The biome of a tint, built-in or registered. A number beyond them counts
+// as the nearest: below 0 the first, above the last the last registered.
 const Biome& biome_of(const Tint& t);
 
 // Where a material is drawn.

@@ -62,7 +62,7 @@ TileMap patchwork(int W, int H, const Staging& g, uint64_t seed, int n) {
 }  // namespace
 
 TEST_SUITE(palettes_list) {
-    const std::vector<Biome>& all = biomes();
+    const std::vector<Biome>& all = builtin_biomes();
     CHECK(all.size() >= 9, "%zu biomes", all.size());
     CHECK(all.size() >= 2 && all[0].world == 0 && all[1].world == 1, "the two worlds do not come first");
     CHECK(find_biome("temperate") == 0 && find_biome("pine coast") == 1, "the two worlds are not found by their names");
@@ -87,11 +87,11 @@ TEST_SUITE(palettes_list) {
     CHECK(&biome_of(Tint{static_cast<int>(all.size()), 1}) == &all.back() && &biome_of(Tint{1000000, 1}) == &all.back(), "a biome beyond the list is not the last");
     CHECK(&biome_of(Tint{}) == &all.front(), "a tint as it comes is not of the first world");
     // the list is the same every time
-    CHECK(&biomes() == &all && biomes().size() == all.size(), "the list of biomes is made anew");
+    CHECK(&builtin_biomes() == &all && builtin_biomes().size() == all.size(), "the list of biomes is made anew");
 }
 
 TEST_SUITE(palettes_inks) {
-    const std::vector<Biome>& all = biomes();
+    const std::vector<Biome>& all = builtin_biomes();
     const int count = static_cast<int>(all.size());
     const uint64_t seed = 1;
 
@@ -212,7 +212,7 @@ TEST_SUITE(palettes_inks) {
 }
 
 TEST_SUITE(palettes_terrain) {
-    const std::vector<Biome>& all = biomes();
+    const std::vector<Biome>& all = builtin_biomes();
     const uint64_t seed = 5;
     struct Case {
         const char* name;

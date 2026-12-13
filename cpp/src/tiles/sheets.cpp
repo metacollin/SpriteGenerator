@@ -310,7 +310,17 @@ Image LineSet::sheet() const {
 
 // ========================================================== maps as text ==
 
-Tint tint_of(const MapSpec& spec) { return Tint{std::max(0, find_biome(spec.biome)), spec.seed, spec.style}; }
+Tint tint_of(const MapSpec& spec) {
+    Tint t{std::max(0, find_biome(spec.biome)), spec.seed, spec.style};
+    if (find_biome(spec.biome) < 0)
+        if (const BiomeRecord* r = spec.records.biome(spec.biome)) t.biome = std::max(0, register_biome(*r));
+    if (!spec.mix.empty()) {
+        int64_t style = -1;
+        std::string why;
+        if (mix_style(spec.mix, &spec.records, style, why)) t.style = style;
+    }
+    return t;
+}
 
 Staging staging_of(const MapSpec& spec) {
     Staging g = staging_for(is_tile_size(spec.tile) ? spec.tile : 32);
@@ -334,6 +344,32 @@ TileMap tile_map(const MapSpec& spec, std::size_t layer) {
     return m;
 }
 
+namespace {
+
+// "no biome called 'x' (there are: ...)", the built-in ones and those of the map.
+std::string no_biome(const std::string& name, const Records& records) {
+    std::string known;
+    for (const Biome& b : builtin_biomes()) known += (known.empty() ? "" : ", ") + std::string(b.name);
+    for (const BiomeRecord& b : records.biomes) known += ", " + b.name;
+    return "no biome called '" + name + "' (there are: " + known + ")";
+}
+
+}  // namespace
+
+bool carry_records(MapSpec& spec, const Records& known, std::string& error) {
+    Records more;
+    if (find_biome(spec.biome) < 0)
+        if (const BiomeRecord* r = known.biome(spec.biome)) more.biomes.push_back(*r);
+    // the archetypes of its mix, and those its own axes name
+    std::vector<std::string> named;
+    for (const MixPart& p : spec.mix.parts) named.push_back(p.archetype);
+    for (const AxisRecord& x : spec.records.axes) named.insert(named.end(), {x.first, x.second});
+    for (const std::string& name : named)
+        if (!builtin_records().archetype(name) && !spec.records.archetype(name) && !more.archetype(name))
+            if (const ArchetypeRecord* r = known.archetype(name)) more.archetypes.push_back(*r);
+    return merge_records(spec.records, more, error);
+}
+
 bool check_map(const MapSpec& spec, std::string& error) {
     const auto fail = [&](const std::string& why) {
         error = why;
@@ -342,12 +378,20 @@ bool check_map(const MapSpec& spec, std::string& error) {
     if (spec.W < 1 || spec.H < 1) return fail("a map has at least one tile each way");
     if (spec.W > 1024 || spec.H > 1024) return fail("a map has at most 1024 tiles each way");
     if (!is_tile_size(spec.tile)) return fail("tiles are 16, 24 or 32 pixels");
-    if (find_biome(spec.biome) < 0) {
-        std::string known;
-        for (const Biome& b : biomes()) known += (known.empty() ? "" : ", ") + std::string(b.name);
-        return fail("no biome called '" + spec.biome + "' (there are: " + known + ")");
+    {
+        // the records it carries: as they would read from text
+        Records again;
+        std::string why;
+        if (!spec.records.empty() && !read_records(write_records(spec.records), again, why)) return fail("the map's records: " + why);
     }
+    if (find_biome(spec.biome) < 0 && !spec.records.biome(spec.biome)) return fail(no_biome(spec.biome, spec.records));
     if (spec.style < -1) return fail("a style is classic (0), a number above 0, or the seed's (-1)");
+    if (!spec.mix.empty()) {
+        StyleMix again;
+        Knobs knobs{};
+        std::string why;
+        if (!read_mix(write_mix(spec.mix), again, why) || !mix_knobs(spec.mix, &spec.records, knobs, why)) return fail("the style: " + why);
+    }
     if (spec.weather < 0 || spec.weather > 2) return fail("weather goes from 0 to 2");
     if (spec.codes < 0 || spec.codes > 16) return fail("codes go from 1 to 16");
     if (!(spec.details >= 0 && spec.details <= 4)) return fail("details go from 0 to 4");
@@ -623,9 +667,12 @@ std::string write_building(const Building& b) {
 
 }  // namespace
 
-bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
+bool read_map(std::string_view text, MapSpec& spec, std::string& error, const Records* known) {
     spec = MapSpec{};
     int line_no = 0;
+    // the map's own records, read by their reader
+    RecordReader records(known);
+    int biome_line = 0, style_line = 0;  // where the biome and the style are named
     const auto fail_at = [&](int line, const std::string& why) {
         error = "line " + std::to_string(line) + ": " + why;
         return false;
@@ -649,6 +696,17 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
         pos = end + 1;
         ++line_no;
         if (line.empty()) continue;
+        // a record of the map's own: from `define` to its `end`
+        const std::string_view first = line.substr(0, line.find_first_of(" \t"));
+        if (records.open()) {
+            static const char* const kMapKeys[] = {"view", "tile", "biome", "seed", "style", "weather", "codes", "details", "layer", "lines", "building", "object", "poles"};
+            for (const char* k : kMapKeys)
+                if (first == k) return fail(records.open_record() + " has no end: a record ends with a line that says `end`");
+        }
+        if (records.open() || first == "define") {
+            if (!records.line(line_no, line, error)) return false;
+            continue;
+        }
         // a row of a line: # where the line is (so not a comment while the line still has rows to come)
         if (!lines_seen.empty() && lines_seen.back().rows < seen[0].rows - 1 && line.find_first_not_of(".#") == std::string_view::npos) {
             MapLines& lines = spec.lines.back();
@@ -689,20 +747,24 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
             else if (value == "side") spec.view = View::side;
             else return fail("the view is top or side");
         } else if (key == "biome") {
+            // (a biome of the map's own may be defined further on)
             spec.biome = std::string(value);
-            if (find_biome(spec.biome) < 0) {
-                std::string known;
-                for (const Biome& b : biomes()) known += (known.empty() ? "" : ", ") + std::string(b.name);
-                return fail("no biome called '" + spec.biome + "' (there are: " + known + ")");
-            }
+            biome_line = line_no;
         } else if (key == "seed") {
             if (!read_number(value, number)) return fail("the seed is a whole number");
             spec.seed = number;
         } else if (key == "style") {
             // (0 is the classic style too, as in a Tint)
+            spec.mix = StyleMix{};
+            style_line = line_no;
             if (value == "classic") spec.style = 0;
             else if (read_number(value, number) && number <= static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) spec.style = static_cast<int64_t>(number);
-            else return fail("the style is classic or a whole number above 0 (the style of that seed)");
+            else if (value.substr(0, value.find_first_of(" \t")) == "mix") {
+                std::string why;
+                if (!read_mix(value, spec.mix, why)) return fail(why);
+                spec.style = -1;
+            } else
+                return fail("the style is classic, a whole number above 0 (the style of that seed), or a mix of archetypes: style mix lush:0.6 tidy:0.4");
         } else if (key == "tile") {
             if (!read_number(value, number) || !is_tile_size(static_cast<int>(number))) return fail("tiles are 16, 24 or 32 pixels");
             spec.tile = static_cast<int>(number);
@@ -780,8 +842,21 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error) {
             spec.layers.push_back({std::string(value), {}});
             seen.push_back({line_no, 0, e->make().size()});
         } else {
-            return fail("'" + std::string(key) + "' is not something a map says (view, tile, biome, seed, style, weather, codes, details, layer, lines, building, object, poles)");
+            return fail("'" + std::string(key) + "' is not something a map says (view, tile, biome, seed, style, weather, codes, details, layer, lines, building, object, poles, define)");
         }
+    }
+    // the map's records, and those of files that it names
+    if (!records.finish(error)) return false;
+    spec.records = records.records();
+    if (known) {
+        std::string why;
+        if (!carry_records(spec, *known, why)) return fail_at(biome_line ? biome_line : style_line, why);
+    }
+    if (find_biome(spec.biome) < 0 && !spec.records.biome(spec.biome)) return fail_at(biome_line, no_biome(spec.biome, spec.records));
+    if (!spec.mix.empty()) {
+        Knobs knobs{};
+        std::string why;
+        if (!mix_knobs(spec.mix, &spec.records, knobs, why)) return fail_at(style_line, why);
     }
     if (spec.layers.empty()) {
         error = "the map has no layer: a line that says `layer` and a stack, and the rows of corners after it";
@@ -834,11 +909,13 @@ std::string write_map(const MapSpec& spec) {
     if (spec.tile != 32) out += "tile " + std::to_string(spec.tile) + "\n";
     out += "biome " + spec.biome + "\n";
     out += "seed " + std::to_string(spec.seed) + "\n";
-    if (spec.style == 0) out += "style classic\n";
+    if (!spec.mix.empty()) out += "style " + write_mix(spec.mix) + "\n";
+    else if (spec.style == 0) out += "style classic\n";
     else if (spec.style > 0) out += "style " + std::to_string(spec.style) + "\n";
     out += "weather " + std::to_string(spec.weather) + "\n";
     if (spec.codes > 0) out += "codes " + std::to_string(spec.codes) + "\n";
     out += "details " + shortest(spec.details) + "\n";
+    if (!spec.records.empty()) out += "\n# biomes, archetypes and axes of this map (see tilegen archetypes --print)\n" + write_records(spec.records);
     if (!spec.buildings.empty()) {
         out += "\n# buildings: kind, top left tile, width and height in tiles, and choices (see buildings.hpp)\n";
         for (const Building& b : spec.buildings) out += write_building(b);
@@ -1143,12 +1220,14 @@ Baked bake(const MapSpec& spec) {
     b.biome = spec.biome;
     b.seed = spec.seed;
     b.style = spec.style;
+    b.mix = spec.mix;
     b.weather = spec.weather;
     const Staging g = staging_of(spec);
     b.T = g.T;
     b.codes = g.codes;
     const int T = g.T;
     const Tint tint = tint_of(spec);
+    b.tint = tint;
     const int main = spec.details > 0 ? main_layer(spec) : -1;
     for (std::size_t l = 0; l < spec.layers.size(); ++l) {
         const std::vector<Ground> stack = weathered(stack_of(spec.layers[l].stack), spec.weather);

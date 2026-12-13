@@ -53,6 +53,12 @@
 //                                 sizes in four worlds; generated machines of
 //                                 the works and of the station over many
 //                                 seeds; the sample maps with objects; the loops
+//   tilegen archetypes [--out DIR] the archetypes and mixes of styles on a
+//                                 piece of the village; every biome of the
+//                                 files given (--archetypes FILE) on pieces
+//                                 of the coast, the village and the town;
+//                                 --print [NAME] writes the built-in records
+//                                 or one record, --check FILE reads a file
 //   tilegen gallery [--out DIR]   the pictures of the README (docs/tiles)
 //   tilegen hero [--out DIR]      the hero materials in full colour (32 px)
 //   tilegen lab [--out DIR]       the automata lab: every candidate rule at
@@ -63,6 +69,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <string>
@@ -93,7 +101,8 @@ void usage(FILE* f) {
                  "             --span N         units of 16 tiles in a row of the sheet (chosen by the size of the sheet if left out)\n"
                  "             --weather N      how old the built grounds are: 0 (the default) to 2\n"
                  "             --tile N         pixels to a tile: 16, 24 or 32 (the default); all is drawn for that size\n"
-                 "             --style S        classic, or a number N: the style of seed N (the seed's own if left out)\n"
+                 "             --style S        classic, or a number N: the style of seed N (the seed's own if left out), or a\n"
+                 "                              mix by hand in quotes: \"mix lush:0.6 tidy:0.4\" (weights above 0, at most 2)\n"
                  "           or, with --lines KIND instead of --stack, a static set of a line (fence, railing, wall, pipe,\n"
                  "           conduit, rails): its 16 shapes and its fittings, a JSON with each cell's shape and variant,\n"
                  "           and a Tiled tileset with an edge set to draw lines with; --design NAME for another design\n"
@@ -107,9 +116,15 @@ void usage(FILE* f) {
                  "             --map FILE       a map as text (what --scene writes shows the format)\n"
                  "             --weather N, --codes N, --details X (how much of the detail layer; 0: none),\n"
                  "             --tile N (16, 24 or 32 pixels to a tile; a map may say so too),\n"
-                 "             --style S (classic, or N: the style of seed N; a map may say so too),\n"
+                 "             --style S (classic, N: the style of seed N, or \"mix lush:0.6 tidy:0.4\"; a map may say so too),\n"
                  "             --seed N, --biome NAME: these go before what the map says\n"
                  "  set and bake name their files after what they make; --name BASE gives another name\n"
+                 "  archetypes  the ten archetypes alone and mixes of them on a piece of the village (archetypes.png,\n"
+                 "           mixes.png), and every biome of the files given with --archetypes on pieces of the coast,\n"
+                 "           the village and the town at 32 and 16 pixels\n"
+                 "             --print          write the built-in biomes, archetypes and axes as they are in the source\n"
+                 "             --print NAME     write one record, built-in or of a file given, as text to paste\n"
+                 "             --check FILE     read a file of records: list them, or say the first error and its line\n"
                  "  gallery  the pictures of the README\n"
                  "commands for pictures to judge the look by:\n"
                  "  top      the top-down grounds at 32 px with rich matching: scenes, tiles, swatches;\n"
@@ -131,7 +146,7 @@ void usage(FILE* f) {
                  "           three ages, its smoke in motion; every wall, roof and shape of a house; contact sheets of\n"
                  "           houses over many seeds and every plan at 32 and 16 pixels; the roofs and where they meet;\n"
                  "           halls, ramparts and modules in their choices, contact sheets of them over many seeds at 32\n"
-                 "           and 16 pixels, each kind before and after it was built as volumes\n"
+                 "           and 16 pixels\n"
                  "  objects  objects among the buildings (crates, barrels, lamps, signs, goods, boilers, tanks, engines,\n"
                  "           machines, consoles, racks, antennas, coils): every kind with all its choices at 32, 24 and 16\n"
                  "           pixels in four worlds and two styles, generated machines of the works and of the station over\n"
@@ -146,7 +161,10 @@ void usage(FILE* f) {
                  "  --codes N      top, side, more, dress, palettes, woods, built, machine, buildings: values a corner code can take (1\n"
                  "                 to 16; 1 gives classic sets)\n"
                  "  --biome NAME   the palette (a name in quotes if it has a space); palettes, woods, built, machine, buildings: that\n"
-                 "                 one alone\n");
+                 "                 one alone\n"
+                 "  --archetypes FILE  biomes and archetypes of your own (see tilegen archetypes --print), for every command that\n"
+                 "                 draws; may be given more than once. Their biomes join the built-in ones: --biome finds them,\n"
+                 "                 and palettes, woods, built, machine and buildings draw them too; a mix finds their archetypes\n");
 }
 
 }  // namespace
@@ -227,6 +245,51 @@ Image crop(const Image& src, int x, int y, int w, int h) {
     return out;
 }
 
+std::vector<ToolBiome> every_biome(const Options& o) {
+    std::vector<ToolBiome> out;
+    for (std::size_t b = 0; b < builtin_biomes().size(); ++b) out.push_back({static_cast<int>(b), &builtin_biomes()[b]});
+    for (const BiomeRecord& r : o.records.biomes) {
+        const int number = register_biome(r);
+        const Tint tint{number, 1};
+        if (number >= 0) out.push_back({number, &biome_of(tint)});
+    }
+    return out;
+}
+
+int biome_number(const Options& o, const std::string& name) {
+    const int b = find_biome(name);
+    if (b >= 0) return b;
+    const BiomeRecord* r = o.records.biome(name);
+    return r ? register_biome(*r) : -1;
+}
+
+int64_t style_value(const Options& o) {
+    if (o.mix.empty()) return o.style;
+    int64_t style = -1;
+    std::string why;
+    if (!mix_style(o.mix, &o.records, style, why)) die("--style: " + why);
+    return style;
+}
+
+std::string style_suffix(const Options& o) {
+    if (!o.mix.empty()) {
+        std::string s = "_mix";
+        for (const MixPart& p : o.mix.parts) {
+            std::string w = write_mix(StyleMix{{p}});
+            s += "-" + p.archetype + w.substr(w.find(':') + 1);
+        }
+        return s;
+    }
+    if (o.style < 0) return "";
+    return o.style == 0 ? "_classic" : "_style" + std::to_string(o.style);
+}
+
+void set_biome(MapSpec& spec, int number) {
+    const Tint tint{number, 1};
+    spec.biome = biome_of(tint).name;
+    if (find_biome(spec.biome) < 0 && !spec.records.biome(spec.biome)) spec.records.biomes.push_back(biome_record(number));
+}
+
 }  // namespace tilegen_tool
 
 namespace {
@@ -255,12 +318,22 @@ Options parse(int argc, char** argv) {
         else if (a == "--codes") o.codes = number(1, 16);
         else if (a == "--style") {
             const std::string v = value();
+            if (v.rfind("mix", 0) == 0) {
+                std::string why;
+                if (!read_mix(v, o.mix, why)) die("--style: " + why);
+                o.style = -1;
+                continue;
+            }
             char* end = nullptr;
             const unsigned long long n = v == "classic" ? 0 : std::strtoull(v.c_str(), &end, 10);
             if (v != "classic" && (v.empty() || v[0] < '0' || v[0] > '9' || *end != 0 || n == 0 || n > 9000000000000000000ULL))
-                die("--style takes classic or a whole number above 0 (the style of that seed)");
+                die("--style takes classic, a whole number above 0 (the style of that seed), or a mix in quotes: \"mix lush:0.6 tidy:0.4\"");
             o.style = static_cast<int64_t>(n);
+            o.mix = StyleMix{};
         }
+        else if (a == "--archetypes") o.archetypes.push_back(value());
+        else if (a == "--check") o.check = value();
+        else if (a == "--print") o.print = i + 1 < argc && argv[i + 1][0] != '-' ? value() : "*";
         else if (a == "--name") o.name = value();
         else if (a == "--stack") o.stack = value();
         else if (a == "--lines") o.lines = value();
@@ -281,14 +354,7 @@ Options parse(int argc, char** argv) {
             o.details = std::strtod(v.c_str(), &end);
             if (v.empty() || *end != 0 || !(o.details >= 0 && o.details <= 4)) die("--details takes 0 to 4");
         }
-        else if (a == "--biome") {
-            o.biome = value();
-            if (find_biome(o.biome) < 0) {
-                std::string known;
-                for (const Biome& b : biomes()) known += (known.empty() ? "" : ", ") + std::string(b.name);
-                die("no biome called " + o.biome + " (there are: " + known + ")");
-            }
-        }
+        else if (a == "--biome") o.biome = value();
         else if (a == "--help" || a == "-h") {
             usage(stdout);
             std::exit(0);
@@ -297,6 +363,26 @@ Options parse(int argc, char** argv) {
         else die("unexpected argument " + a);
     }
     if (o.command.empty()) die("no command");
+    // the records of the files given: they join the built-in ones
+    for (const std::string& file : o.archetypes) {
+        std::ifstream in(file, std::ios::binary);
+        if (!in) fail("cannot read " + file);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        Records records;
+        std::string why;
+        if (!read_records(text, records, why, &o.records)) fail(file + ": " + why);
+        if (!merge_records(o.records, records, why)) fail(file + ": " + why);
+    }
+    if (!o.biome.empty() && biome_number(o, o.biome) < 0) {
+        std::string known;
+        for (const ToolBiome& b : every_biome(o)) known += (known.empty() ? "" : ", ") + std::string(b.biome->name);
+        die("no biome called " + o.biome + " (there are: " + known + ")");
+    }
+    if (!o.mix.empty()) {
+        Knobs knobs{};
+        std::string why;
+        if (!mix_knobs(o.mix, &o.records, knobs, why)) die("--style: " + why);
+    }
     return o;
 }
 
@@ -1188,7 +1274,7 @@ void run_palettes(const Options& o) {
     const TileMap maps[] = {scenes[0].map(seed, rich), scenes[1].map(seed, rich), scenes[2].map(seed, rich)};
     const SideMaps side = side_maps(seed, tall);
     const std::vector<Ground> side_stacks[3] = {weathered(wall_grounds(), 1), weathered(side_grounds(), 1), weathered(platform_grounds(), 1)};
-    const std::vector<Biome>& all = biomes();
+    const std::vector<ToolBiome> all = every_biome(o);
     // how many things of each kind were put, in words
     const auto tally = [](const DetailSet& set, const std::vector<Placed>& placed) {
         std::string out;
@@ -1201,11 +1287,12 @@ void run_palettes(const Options& o) {
     };
     std::vector<SheetItem> sheets[4];
     for (std::size_t b = 0; b < all.size(); ++b) {
-        if (!o.biome.empty() && o.biome != all[b].name) continue;
-        const Tint tint{static_cast<int>(b), seed};
-        std::string file = all[b].name;
+        const Biome& biome = *all[b].biome;
+        if (!o.biome.empty() && o.biome != biome.name) continue;
+        const Tint tint{all[b].number, seed};
+        std::string file = biome.name;
         std::replace(file.begin(), file.end(), ' ', '_');
-        const std::vector<std::string> caption = {all[b].name, all[b].note};
+        const std::vector<std::string> caption = {biome.name, biome.note};
         std::vector<SheetItem> board;
         long differ = 0;
         std::size_t things = 0;
@@ -1220,14 +1307,14 @@ void run_palettes(const Options& o) {
             top_things.draw(scene, placed);
             things += placed.size();
             colours = std::max(colours, count_colors(scene));
-            std::printf("  %s %s: %s\n", all[b].name, scenes[n].name, tally(top_things, placed).c_str());
+            std::printf("  %s %s: %s\n", biome.name, scenes[n].name, tally(top_things, placed).c_str());
             save(o.out + "/palette_" + file + "_" + scenes[n].name + ".png", scene);
             board.push_back({scene, {scenes[n].name}, 0});
             sheets[n].push_back({scene, caption, 0});
         }
         {
             const int w = side.terrain.W * T, h = side.terrain.H * T;
-            Image scene = backdrop(w, h, all[b].sky_high, all[b].sky_low, 7);
+            Image scene = backdrop(w, h, biome.sky_high, biome.sky_low, 7);
             const DetailSet side_things(View::side, tint, seed);
             for (int k = 0; k < 3; ++k) {
                 const TileMap& m = k == 0 ? side.wall : (k == 1 ? side.terrain : side.platform);
@@ -1239,7 +1326,7 @@ void run_palettes(const Options& o) {
                 const std::vector<Placed> placed = side_things.scatter(tiler.grounds(m), side_stacks[k], seed);
                 side_things.draw(scene, placed);
                 things += placed.size();
-                std::printf("  %s side view: %s\n", all[b].name, tally(side_things, placed).c_str());
+                std::printf("  %s side view: %s\n", biome.name, tally(side_things, placed).c_str());
             }
             colours = std::max(colours, count_colors(scene));
             save(o.out + "/palette_" + file + "_side.png", scene);
@@ -1249,9 +1336,9 @@ void run_palettes(const Options& o) {
         SheetOptions so;
         so.columns = 2;
         so.zoom = 1;
-        save(o.out + "/palette_" + file + ".png", make_sheet(std::string(all[b].name) + ": " + all[b].note, board, so));
-        std::printf("palette %zu %s (over world %d): %zu things in four scenes, up to %d colours in one; assembled vs whole: %ld pixels differ\n", b, all[b].name,
-                    all[b].world, things, colours, differ);
+        save(o.out + "/palette_" + file + ".png", make_sheet(std::string(biome.name) + ": " + biome.note, board, so));
+        std::printf("palette %zu %s (over world %d): %zu things in four scenes, up to %d colours in one; assembled vs whole: %ld pixels differ\n", b, biome.name,
+                    biome.world, things, colours, differ);
     }
     if (!o.biome.empty()) return;
     static const char* const kSheet[4] = {"coast", "village", "badlands", "side"};
@@ -1276,7 +1363,7 @@ void run_woods(const Options& o) {
     const int T = rich.T;
     const uint64_t seed = o.seed;
     const std::vector<Ground> stack = woods_grounds();
-    const std::vector<Biome>& all = biomes();
+    const std::vector<ToolBiome> all = every_biome(o);
     const auto tally = [](const DetailSet& set, const std::vector<Placed>& placed) {
         std::string out;
         for (const std::string& kind : set.kinds()) {
@@ -1296,9 +1383,10 @@ void run_woods(const Options& o) {
     tall.codes = o.codes > 0 ? o.codes : 6;
     std::vector<SheetItem> close;
     for (std::size_t b = 0; b < all.size(); ++b) {
-        if (!o.biome.empty() && o.biome != all[b].name) continue;
-        const Tint tint{static_cast<int>(b), seed};
-        std::string file = all[b].name;
+        const Biome& biome = *all[b].biome;
+        if (!o.biome.empty() && o.biome != biome.name) continue;
+        const Tint tint{all[b].number, seed};
+        std::string file = biome.name;
         std::replace(file.begin(), file.end(), ' ', '_');
         const DetailSet things(View::top, tint, seed);
         for (int n = 0; n < 2; ++n) {
@@ -1309,10 +1397,10 @@ void run_woods(const Options& o) {
             const Image ground = scene;
             const std::vector<Placed> placed = things.scatter(tiler.grounds(m), stack, seed);
             things.draw(scene, placed);
-            std::printf("%s in %s: %zu tiles, %zu things (%s), %d colours; the ground assembled vs whole: %ld pixels differ\n", samples[n].name, all[b].name,
+            std::printf("%s in %s: %zu tiles, %zu things (%s), %d colours; the ground assembled vs whole: %ld pixels differ\n", samples[n].name, biome.name,
                         tiler.tiles_made(), placed.size(), tally(things, placed).c_str(), count_colors(scene), differ);
             save(o.out + "/" + samples[n].name + "_" + file + ".png", scene);
-            sheets[n].push_back({scene, {all[b].name, all[b].note}, 0});
+            sheets[n].push_back({scene, {biome.name, biome.note}, 0});
             if (b == 0) save(o.out + "/" + samples[n].name + "_ground.png", ground);
         }
         // the cave, in side view: three layers of tiles over the sky, the things on the terrain
@@ -1320,7 +1408,7 @@ void run_woods(const Options& o) {
             const SideMaps maps = cave_maps(seed, tall);
             const std::vector<Ground> stacks[3] = {wall_grounds(), side_grounds(), platform_grounds()};
             const DetailSet side_things(View::side, tint, seed);
-            Image scene = backdrop(maps.terrain.W * T, maps.terrain.H * T, all[b].sky_high, all[b].sky_low, 7);
+            Image scene = backdrop(maps.terrain.W * T, maps.terrain.H * T, biome.sky_high, biome.sky_low, 7);
             long differ = 0;
             std::vector<Placed> placed;
             for (int k = 0; k < 3; ++k) {
@@ -1333,10 +1421,10 @@ void run_woods(const Options& o) {
                 placed = side_things.scatter(tiler.grounds(m), stacks[k], seed);
                 side_things.draw(scene, placed);
             }
-            std::printf("cave in %s: %zu things (%s), %d colours; the layers assembled vs whole: %ld pixels differ\n", all[b].name, placed.size(),
+            std::printf("cave in %s: %zu things (%s), %d colours; the layers assembled vs whole: %ld pixels differ\n", biome.name, placed.size(),
                         tally(side_things, placed).c_str(), count_colors(scene), differ);
             save(o.out + "/cave_" + file + ".png", scene);
-            sheets[2].push_back({scene, {all[b].name, all[b].note}, 0});
+            sheets[2].push_back({scene, {biome.name, biome.note}, 0});
         }
     }
     if (!o.biome.empty()) return;
@@ -1376,7 +1464,7 @@ void run_built(const Options& o) {
     Staging classic = rich;
     classic.codes = 1;
     const uint64_t seed = o.seed;
-    const std::vector<Biome>& all = biomes();
+    const std::vector<ToolBiome> all = every_biome(o);
     const auto tally = [](const DetailSet& set, const std::vector<Placed>& placed) {
         std::string out;
         for (const std::string& kind : set.kinds()) {
@@ -1407,15 +1495,16 @@ void run_built(const Options& o) {
     const Sample samples[] = {{"winter", winter_map, winter_grounds}};
     std::vector<SheetItem> sheets[1];
     for (std::size_t b = 0; b < all.size(); ++b) {
-        if (!o.biome.empty() && o.biome != all[b].name) continue;
-        const Tint tint{static_cast<int>(b), seed};
-        std::string file = all[b].name;
+        const Biome& biome = *all[b].biome;
+        if (!o.biome.empty() && o.biome != biome.name) continue;
+        const Tint tint{all[b].number, seed};
+        std::string file = biome.name;
         std::replace(file.begin(), file.end(), ' ', '_');
         for (int n = 0; n < 1; ++n) {
             Image ground;
-            const Image scene = dressed(weathered(samples[n].stack(), 1), samples[n].map(seed, rich), tint, samples[n].name, all[b].name, &ground);
+            const Image scene = dressed(weathered(samples[n].stack(), 1), samples[n].map(seed, rich), tint, samples[n].name, biome.name, &ground);
             save(o.out + "/" + samples[n].name + "_" + file + ".png", scene);
-            sheets[n].push_back({scene, {all[b].name, all[b].note}, 0});
+            sheets[n].push_back({scene, {biome.name, biome.note}, 0});
             if (b == 0) save(o.out + "/" + samples[n].name + "_ground.png", ground);
         }
     }
@@ -1483,7 +1572,7 @@ void run_machine(const Options& o) {
     Staging classic = rich;
     classic.codes = 1;
     const uint64_t seed = o.seed;
-    const std::vector<Biome>& all = biomes();
+    const std::vector<ToolBiome> all = every_biome(o);
     struct Sample {
         const char* name;
         TileMap (*map)(uint64_t, const Staging&);
@@ -1494,7 +1583,7 @@ void run_machine(const Options& o) {
     const auto dressed = [&](const Sample& s, int level, const Tint& tint, int frame, const char* what) {
         MapSpec spec;
         sample_map(s.name, seed, spec);
-        spec.biome = biomes()[static_cast<std::size_t>(std::clamp(tint.biome, 0, static_cast<int>(biomes().size()) - 1))].name;
+        set_biome(spec, tint.biome);
         spec.weather = level;
         if (o.codes > 0) spec.codes = o.codes;
         const Image scene = render_map(spec, frame);
@@ -1509,14 +1598,15 @@ void run_machine(const Options& o) {
     };
     std::vector<SheetItem> sheets[2];
     for (std::size_t b = 0; b < all.size(); ++b) {
-        if (!o.biome.empty() && o.biome != all[b].name) continue;
-        const Tint tint{static_cast<int>(b), seed};
-        std::string file = all[b].name;
+        const Biome& biome = *all[b].biome;
+        if (!o.biome.empty() && o.biome != biome.name) continue;
+        const Tint tint{all[b].number, seed};
+        std::string file = biome.name;
         std::replace(file.begin(), file.end(), ' ', '_');
         for (int n = 0; n < 2; ++n) {
-            const Image scene = dressed(samples[n], 1, tint, 0, all[b].name);
+            const Image scene = dressed(samples[n], 1, tint, 0, biome.name);
             save(o.out + "/" + samples[n].name + "_" + file + ".png", scene);
-            sheets[n].push_back({scene, {all[b].name, all[b].note}, 0});
+            sheets[n].push_back({scene, {biome.name, biome.note}, 0});
         }
     }
     if (!o.biome.empty()) return;
@@ -1597,12 +1687,11 @@ void run_machine(const Options& o) {
 // wall and roofing of a house in each of the three shapes of its main roof;
 // contact sheets of houses over many seeds and every plan at 32 and at 16
 // pixels; the roofs and where they meet; halls, modules and ramparts in their
-// choices, contact sheets of them over many seeds at 32 and at 16 pixels, and
-// each kind before and after it was built as volumes; one house in the
-// weathers and the lights of the palettes.
+// choices, and contact sheets of them over many seeds at 32 and at 16 pixels;
+// one house in the weathers and the lights of the palettes.
 void run_buildings(const Options& o) {
     const uint64_t seed = o.seed;
-    const std::vector<Biome>& all = biomes();
+    const std::vector<ToolBiome> all = every_biome(o);
     MapSpec town;
     sample_map("town", seed, town);
     if (o.codes > 0) town.codes = o.codes;
@@ -1611,9 +1700,10 @@ void run_buildings(const Options& o) {
         return name;
     };
     std::vector<SheetItem> palettes;
-    for (const Biome& b : all) {
+    for (const ToolBiome& tb : all) {
+        const Biome& b = *tb.biome;
         if (!o.biome.empty() && o.biome != b.name) continue;
-        town.biome = b.name;
+        set_biome(town, tb.number);
         town.weather = 1;
         const Image img = render_map(town, 0);
         std::printf("town in %s: %zu houses, %d colours\n", b.name, town.buildings.size(), count_colors(img));
@@ -1854,13 +1944,10 @@ void run_buildings(const Options& o) {
     }
     // Halls, modules and ramparts, each built as volumes on a plan grown from its seed and its rectangle: every wall, roofing
     // and shape of a hall; every wall and roof of a module; every wall, top and make of tower of a rampart; contact sheets of
-    // each over many seeds at 32 and at 16 pixels, each drawn anew for its size; each kind before and after it was built as
-    // volumes (as it was drawn before, over the same ground: draw_building_before)
+    // each over many seeds at 32 and at 16 pixels, each drawn anew for its size
     {
-        // a building on a patch of its ground with a street before it, on tiles of T pixels; or as it was drawn before, over the
-        // same ground
-        const auto on_ground = [&](const Building& b, const char* stack, uint8_t under, uint8_t street, const std::string& biome, int weather, int frame, int T,
-                                   bool before = false) {
+        // a building on a patch of its ground with a street before it, on tiles of T pixels
+        const auto on_ground = [&](const Building& b, const char* stack, uint8_t under, uint8_t street, const std::string& biome, int weather, int frame, int T) {
             MapSpec spec;
             spec.W = b.x + b.w + 2;
             spec.H = b.y + b.h + 2;
@@ -1872,10 +1959,8 @@ void run_buildings(const Options& o) {
             spec.layers = {{stack, std::vector<uint8_t>(static_cast<std::size_t>((spec.W + 1) * (spec.H + 1)), under)}};
             for (int j = b.y + b.h; j <= spec.H; ++j)
                 for (int i = 0; i <= spec.W; ++i) spec.layers[0].ground[static_cast<std::size_t>(j * (spec.W + 1) + i)] = street;
-            if (!before) spec.buildings = {b};
-            Image img = render_map(spec, frame);
-            if (before) over_at(img, draw_building_before(b, tint_of(spec), spec.seed, weather, frame, T), b.x * T - building_reach(T), b.y * T - building_reach(T));
-            return img;
+            spec.buildings = {b};
+            return render_map(spec, frame);
         };
         const auto name_of_choice = [&](const char* kind, const char* key, int v) {
             for (const BuildingChoice& c : building_choices(kind))
@@ -1969,35 +2054,6 @@ void run_buildings(const Options& o) {
                                               items, cs));
                 std::printf("%s: %zu\n", name.c_str() + 1, items.size());
             }
-        }
-        // before and after: each kind as it was drawn before (one box, its front and roof flat on the screen, the ground in
-        // full) and as volumes now, on the same patch of ground, at 32 pixels; and at 16 for one of each
-        {
-            std::vector<SheetItem> items;
-            const struct {
-                const Kind& kind;
-                int w, h, choice;
-                uint64_t salt;
-            } kShow[] = {{kHall, 8, 8, 0, 1}, {kHall, 9, 8, 1, 2}, {kHall, 7, 8, 3, 3}, {kModule, 6, 6, 0, 4}, {kModule, 7, 6, 1, 5}, {kWall, 16, 17, 0, 6}};
-            for (const int T : {32, 16})
-                for (const auto& sh : kShow) {
-                    if (T == 16 && sh.salt % 2 == 0) continue;
-                    Building b;
-                    b.kind = sh.kind.name, b.x = 1, b.y = 1, b.w = sh.w, b.h = sh.h;
-                    b.seed = seed * 3571 + sh.salt;
-                    if (std::string(sh.kind.name) == "hall") b.shape = sh.choice, b.smoke = 1;
-                    if (std::string(sh.kind.name) == "module") b.shape = sh.choice;
-                    const std::string what = std::string(sh.kind.name) + " " + std::to_string(sh.w) + " x " + std::to_string(sh.h) + " (" + std::to_string(T) + " px)";
-                    for (const bool before : {true, false})
-                        items.push_back({on_ground(b, sh.kind.stack, sh.kind.under, sh.kind.street, "temperate", 1, 0, T, before),
-                                         {what, before ? "before: one box, the ground in full" : "after: volumes in the view of what stands"}, 0});
-                }
-            SheetOptions bs;
-            bs.columns = 4;
-            bs.zoom = 1;
-            bs.text_scale = 1;
-            save(o.out + "/buildings_before_after.png", make_sheet("Halls, modules and a rampart before and after they were built as volumes: the same buildings, the same ground",
-                                                                   items, bs));
         }
     }
     // one house as new, worn and old, and in the lights of the palettes
@@ -2127,6 +2183,7 @@ int main(int argc, char** argv) {
     else if (o.command == "set") run_set(o);
     else if (o.command == "bake") run_bake(o);
     else if (o.command == "gallery") run_gallery(o);
+    else if (o.command == "archetypes") run_archetypes(o);
     else if (o.command == "lines") run_lines(o);
     else if (o.command == "objects") run_objects(o);
     else if (o.command == "lab") run_lab(o);

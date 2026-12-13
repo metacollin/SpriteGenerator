@@ -6,7 +6,9 @@
 #include <vector>
 
 #include "spritegen/image.hpp"
+#include "spritegen/tiles/archetypes.hpp"
 #include "spritegen/tiles/materials.hpp"
+#include "spritegen/tiles/sheets.hpp"
 
 namespace tilegen_tool {
 
@@ -16,6 +18,11 @@ struct Options {
     uint64_t seed = 1;
     bool seed_given = false;
     int64_t style = -1;       // set and bake: 0 classic, k >= 1 the style of seed k; -1: not given (the seed's)
+    spritegen::tiles::StyleMix mix;  // set and bake: a style mixed by hand (`--style "mix lush:0.6 tidy:0.4"`)
+    std::vector<std::string> archetypes;  // files of records (--archetypes FILE, any number of times)
+    spritegen::tiles::Records records;    // what they hold, together
+    std::string print;        // archetypes --print NAME: a record to print; "*": the built-in file
+    std::string check;        // archetypes --check FILE
     int codes = 0;      // 0: as the command has it
     std::string biome;  // empty: not given
     // set and bake
@@ -32,6 +39,27 @@ struct Options {
     double details = -1;      // -1: not given
     int tile = 0;             // set and bake: pixels to a tile (16, 24, 32); 0: not given
 };
+
+// A biome the tool draws: its number (see register_biome) and what it is.
+struct ToolBiome {
+    int number = 0;
+    const spritegen::tiles::Biome* biome = nullptr;
+};
+// The built-in biomes, then those of the files given with --archetypes, in
+// their order.
+std::vector<ToolBiome> every_biome(const Options& o);
+// The number of a biome by name: built-in, or of the files given (then
+// registered); -1 if there is none.
+int biome_number(const Options& o, const std::string& name);
+// What the tool's options say of the style, for a Tint: a mix (registered),
+// or the number given.
+int64_t style_value(const Options& o);
+// For the names of files: "_classic", "_style12", "_mix-lush0.6-tidy0.4";
+// nothing if no style was given.
+std::string style_suffix(const Options& o);
+// Sets a map's biome by its number; one that is not built in goes into the
+// map's records, so that the map draws it.
+void set_biome(spritegen::tiles::MapSpec& spec, int number);
 
 // A mistake in the command line: says so, prints the usage, and ends with status 2.
 [[noreturn]] void die(const std::string& msg);
@@ -57,6 +85,8 @@ void run_line_set(const Options& o);
 void run_lines(const Options& o);
 // tilegen_objects.cpp
 void run_objects(const Options& o);
+// tilegen_archetypes.cpp
+void run_archetypes(const Options& o);
 // A small map of a line on its ground, and the line drawn whole over it, for
 // tiles of `tile` pixels: what the pictures of lines show it on.
 spritegen::Image line_scene(const std::string& kind, int design, const spritegen::tiles::Tint& tint, int weather, int tile, uint64_t seed, int frame = 0);

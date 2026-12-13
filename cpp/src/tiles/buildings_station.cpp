@@ -474,9 +474,9 @@ struct World {
     uint8_t light = kCyan, skin = kHull;
     World(const Scale& s, const Building& bb, const Plan& p, const Tint& tint, int w, int f)
         : S(s), b(bb), P(p), V(standing_view(p.h * s.T)), weather(w), frame(f), L(patches_of(bb)) {
-        const std::string_view biome = biome_of(tint).name;
-        dusk = biome == "twilight";
-        snowy = biome == "frost";
+        const Biome& biome = biome_of(tint);
+        dusk = biome.lamps;
+        snowy = biome.snow;
         grime = L.blobs(1, life_rule("B4678/S35678"), 0.44, 30);
         light = static_cast<uint8_t>(kCyan + std::clamp(bb.paint, 0, 3));
         skin = bb.wall == 1 ? kHullDark : kHull;

@@ -26,6 +26,9 @@
 //                                     machines, of the works and of the station; consoles, racks, antennas, coils),
 //                                     and what stands on the sample maps that have objects (their buildings and
 //                                     objects drawn together, with the inlets of the lines that run into them)
+//   custom/..., mixed/...             biomes of one's own (see archetypes.hpp): the inks of every biome of the
+//                                     sample records, and the village baked in one of them; a style mixed by hand:
+//                                     its inks, and a baked map in it
 // Every row but the styled ones is made in the classic style (style 0), so that
 // a round of styles shows that it left the classic look alone.
 #include <cinttypes>
@@ -37,6 +40,7 @@
 #include "check.hpp"
 #include "spritegen/rng.hpp"
 #include "spritegen/tiles.hpp"
+#include "spritegen/tiles/archetypes.hpp"
 
 using namespace spritegen;
 using namespace spritegen::tiles;
@@ -163,12 +167,12 @@ uint64_t baked_hash(const Baked& b) {
 Rows compute_rows() {
     Rows out;
     // ---- the inks of every biome
-    for (std::size_t b = 0; b < biomes().size(); ++b) {
+    for (std::size_t b = 0; b < builtin_biomes().size(); ++b) {
         uint64_t h = kStart;
         for (const Material& m : materials())
             for (const Ramp& ramp : m.inks(Tint{static_cast<int>(b), 1, 0}).ramps)
                 for (const uint32_t tone : ramp) h = add(h, static_cast<long long>(tone));
-        out.push_back({std::string("inks/") + biomes()[b].name, h});
+        out.push_back({std::string("inks/") + builtin_biomes()[b].name, h});
     }
     // ---- the sample maps, whole: grounds, and where the things go
     sample_rows(out, "coast", 1, {0, 3});
@@ -335,7 +339,7 @@ Rows compute_rows() {
     }
     // ---- the things of every biome
     for (const View view : {View::top, View::side})
-        for (std::size_t b = 0; b < biomes().size(); ++b) {
+        for (std::size_t b = 0; b < builtin_biomes().size(); ++b) {
             const DetailSet set(view, Tint{static_cast<int>(b), 1, 0}, 1);
             uint64_t h = kStart;
             for (const Detail& d : set.details()) {
@@ -343,7 +347,7 @@ Rows compute_rows() {
                 h = add(add(add(h, d.foot_x), d.foot_y), d.flat);
                 h = add(add(add(h, d.suits), static_cast<long long>(d.hold)), d.radius);
             }
-            out.push_back({std::string("things/") + (view == View::top ? "top/" : "side/") + biomes()[b].name, h});
+            out.push_back({std::string("things/") + (view == View::top ? "top/" : "side/") + builtin_biomes()[b].name, h});
         }
     // ---- static sets
     {
@@ -609,6 +613,55 @@ Rows compute_rows() {
         const bool ok = read_map(kStyledPond, spec, error);
         CHECK(ok, "the styled pond does not read: %s", error.c_str());
         if (ok) out.push_back({"styled/baked/pond", baked_hash(bake(spec))});
+    }
+    // ---- biomes of one's own: the inks of every sample biome, the village baked in one of them; a mix: its inks, a baked map
+    {
+        Records sample;
+        std::string error;
+        const bool ok = read_records(sample_text(), sample, error);
+        CHECK(ok, "the sample records do not read: %s", error.c_str());
+        for (const BiomeRecord& b : sample.biomes) {
+            const int n = register_biome(b);
+            uint64_t h = kStart;
+            for (const Material& m : materials())
+                for (const Ramp& ramp : m.inks(Tint{n, 1, 0}).ramps)
+                    for (const uint32_t tone : ramp) h = add(h, static_cast<long long>(tone));
+            out.push_back({"custom/inks/" + b.name, h});
+        }
+        MapSpec village;
+        if (ok && sample_map("village", 1, village)) {
+            village.style = 0;
+            village.biome = "amethyst";
+            const bool carried = carry_records(village, sample, error) && check_map(village, error);
+            CHECK(carried, "the village in amethyst: %s", error.c_str());
+            if (carried) out.push_back({"custom/baked/village/amethyst", baked_hash(bake(village))});
+        }
+        StyleMix mix;
+        if (read_mix("mix lush:0.6 tidy:0.4", mix, error)) {
+            int64_t style = -1;
+            mix_style(mix, nullptr, style, error);
+            uint64_t h = kStart;
+            for (const Material& m : materials())
+                for (const Ramp& ramp : m.inks(Tint{0, 1, style}).ramps)
+                    for (const uint32_t tone : ramp) h = add(h, static_cast<long long>(tone));
+            out.push_back({"mixed/inks/temperate/" + write_mix(mix), h});
+        }
+        const char* const kMixedPond =
+            "view top\n"
+            "seed 3\n"
+            "style mix lush:0.6 tidy:0.4\n"
+            "weather 1\n"
+            "layer top\n"
+            "4444444\n"
+            "4422244\n"
+            "4211024\n"
+            "4221224\n"
+            "4433355\n"
+            "4436655\n";
+        MapSpec spec;
+        const bool read = read_map(kMixedPond, spec, error);
+        CHECK(read, "the mixed pond does not read: %s", error.c_str());
+        if (read) out.push_back({"mixed/baked/pond", baked_hash(bake(spec))});
     }
     return out;
 }

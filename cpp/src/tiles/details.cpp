@@ -202,6 +202,17 @@ int DetailSet::tile() const { return impl_->S.T; }
 
 const std::vector<Detail>& DetailSet::details() const { return impl_->details; }
 
+const std::vector<std::string>& detail_kinds() {
+    static const std::vector<std::string> all = [] {
+        std::vector<std::string> out;
+        for (const std::vector<detail::KindRule>* rules : {&detail::kinds_top(), &detail::kinds_side()})
+            for (const detail::KindRule& r : *rules)
+                if (std::find(out.begin(), out.end(), r.name) == out.end()) out.push_back(r.name);
+        return out;
+    }();
+    return all;
+}
+
 std::vector<std::string> DetailSet::kinds() const {
     std::vector<std::string> out;
     for (const Detail& d : impl_->details)

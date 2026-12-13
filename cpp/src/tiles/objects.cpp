@@ -40,9 +40,9 @@ Look look_of(const Tint& tint, int weather, int frame, uint64_t seed) {
     Look look;
     look.weather = std::clamp(weather, 0, 2);
     look.frame = ((frame % kSmokeFrames) + kSmokeFrames) % kSmokeFrames;
-    const std::string_view biome = biome_of(tint).name;
-    look.snowy = biome == "frost";
-    look.dusk = biome == "twilight";
+    const Biome& biome = biome_of(tint);
+    look.snowy = biome.snow;
+    look.dusk = biome.lamps;
     look.seed = seed;
     return look;
 }

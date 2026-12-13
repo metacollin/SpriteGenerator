@@ -385,7 +385,7 @@ TEST_SUITE(objects_kinds) {
 
     // the grime of objects reads as moss or dirt in every biome: an olive of little colour, never the teal or the blue
     // that the moss of the ground turns at dusk
-    for (const Biome& biome : biomes())
+    for (const Biome& biome : builtin_biomes())
         for (const int64_t style : {0, 5}) {
             const Inks inks = building_detail::building_inks(Tint{find_biome(biome.name), 4, style});
             for (const int tone : {3, 4, 5}) {

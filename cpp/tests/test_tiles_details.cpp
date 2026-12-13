@@ -656,8 +656,8 @@ TEST_SUITE(details_side) {
     std::vector<Scene> scenes;
     for (uint64_t seed = 1; seed <= 4; ++seed) scenes.push_back({false, seed, static_cast<int>(seed % 2), "hill seed " + std::to_string(seed)});
     for (uint64_t seed = 1; seed <= 4; ++seed) scenes.push_back({true, seed, static_cast<int>(seed % 2), "cave seed " + std::to_string(seed)});
-    for (std::size_t b = 0; b < biomes().size(); ++b)
-        if (std::string_view(biomes()[b].name) == "ashlands") scenes.push_back({true, 1, static_cast<int>(b), "cave in the ashlands"});
+    for (std::size_t b = 0; b < builtin_biomes().size(); ++b)
+        if (std::string_view(builtin_biomes()[b].name) == "ashlands") scenes.push_back({true, 1, static_cast<int>(b), "cave in the ashlands"});
     CHECK(scenes.size() == 9, "%zu scenes", scenes.size());
     std::set<std::string> seen;
     for (const Scene& scene : scenes) {
@@ -803,7 +803,7 @@ TEST_SUITE(details_biomes) {
     Staging tall;
     tall.codes = 6;
     const uint64_t seed = 1;
-    const std::vector<Biome>& all = biomes();
+    const std::vector<Biome>& all = builtin_biomes();
     // the ground under every pixel of two maps (it is the same in every biome: see palettes_terrain)
     const TopCase coast = top_cases()[0], village = top_cases()[1];
     const Grid coast_grounds = Tiler(coast.stack, g, Tint{0, seed, 0}, seed).grounds(coast.map(seed, g));

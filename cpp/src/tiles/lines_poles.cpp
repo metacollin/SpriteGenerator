@@ -178,7 +178,7 @@ Image draw_poles(const std::vector<PoleLine>& lines, int W, int H, const Tint& t
     const int T = is_tile_size(tile) ? tile : 32;
     const Pole q = pole_of(T);
     const Inks inks = pole_inks(tint);
-    const bool snowy = std::string_view(biome_of(tint).name) == "frost";
+    const bool snowy = biome_of(tint).snow;
     const uint8_t wood = static_cast<uint8_t>(kPoWood + std::clamp(weather, 0, 2));
     Sky sky(W * T, H * T);
     struct Stand {

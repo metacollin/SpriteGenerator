@@ -471,9 +471,5 @@ Scale scale_of(int tile);
 // A settled building, or a part of it (see Kind::draw), drawn alone for tiles
 // of S.T pixels on a picture of its rectangle with building_reach around it.
 Image drawn(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, int part);
-// A settled hall, rampart or module (or a part of it) drawn as it was before it
-// was built as volumes, for the before/after sheet of tilegen buildings alone
-// (see buildings_first.cpp): no map draws it so.
-Image draw_before(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, int part);
 
 }  // namespace spritegen::tiles::building_detail

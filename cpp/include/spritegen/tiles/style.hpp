@@ -16,7 +16,9 @@
 // on a second, less on a third and a little on the other two, so that every
 // style is a look of its own; then it moves every knob a little on its own.
 // The style of seed 0 is the classic one: every knob at rest, the tiles as
-// they were before there were styles.
+// they were before there were styles. The archetypes and the axes are
+// records (see archetypes.hpp): those of a seed are the built-in ones, and a
+// style can also be mixed by hand, from archetypes of one's own too.
 //
 // Everything a style says holds for a whole tile set: every tile of the set
 // has it, so the tiles still fit together. What has a lattice (planks, bricks,
@@ -28,16 +30,18 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 #include "spritegen/tiles/materials.hpp"
 
 namespace spritegen::tiles {
 
-// The archetypes, in opposite pairs, one pair to an axis.
-enum class Archetype : uint8_t { lush, dry, tidy, wild, cool, warm, soft, bold, muted, vivid };
+// The built-in archetypes, in opposite pairs, one pair to a built-in axis:
+// 0 lush, 1 dry, 2 tidy, 3 wild, 4 cool, 5 warm, 6 soft, 7 bold, 8 muted,
+// 9 vivid (see builtin_records() in archetypes.hpp).
 constexpr int kArchetypes = 10;
 constexpr int kAxes = 5;  // growth, order, light, values, colour
-const char* archetype_name(Archetype a);
+const char* archetype_name(int archetype);  // of a built-in archetype
 
 // What a style does to the colours of a family of stuffs, after the biome
 // has done its part (see palettes.cpp).
@@ -54,8 +58,13 @@ struct Recolour {
 };
 
 struct Style {
-    // The seed whose style this is; 0: the classic style.
+    // The seed whose style this is; 0: the classic style, or one made
+    // otherwise.
     uint64_t number = 0;
+    // How a style that is not a seed's was made, in a few words that read
+    // back: "mix lush:0.6 tidy:0.4" (see archetypes.hpp). Empty for the
+    // style of a seed, and for the classic style.
+    std::string made;
     // How far it leans on each axis (growth, order, light, values, colour):
     // -1 all the way to the first archetype of the pair (lush, tidy, cool,
     // soft, muted), 1 to the second (dry, wild, warm, bold, vivid).
@@ -63,8 +72,9 @@ struct Style {
     // The three archetypes it leans on most: `first` (0.75 to 1 of it),
     // `second` (`share`: 0.45 to 0.8) and `third` (`third_share`: 0.25 to
     // 0.5), one from each of three axes. On the other two it leans 0.25 at
-    // most.
-    Archetype first = Archetype::lush, second = Archetype::tidy, third = Archetype::cool;
+    // most (built-in archetypes: see archetype_name). For a style made
+    // otherwise only `lean` says something: how far it leans on each axis.
+    int first = 0, second = 2, third = 4;
     double share = 0, third_share = 0;
 
     // ---- colours, by families of stuffs. The white of foam and petals,
@@ -125,20 +135,54 @@ struct Style {
     // The leaf clumps of the crowns of trees and bushes: times their size.
     double clump = 1;
 
-    bool classic() const { return number == 0; }
+    bool classic() const { return number == 0 && made.empty(); }
 };
+
+// ----------------------------------------------------------------- knobs --
+//
+// A style is made of knobs: the colours of each family of stuffs, the
+// values, the character. An archetype says where it turns them (see
+// archetypes.hpp). A knob that scales (chroma, densities, sizes) is at rest
+// at 1 and blended as a logarithm, so that twice and half as many cancel
+// out; the others are at rest at 0 and blended as they are.
+constexpr int kKnobs = 55;
+struct KnobInfo {
+    const char* name;  // "greens.hue", "stone.tint", "mood", "tufts", "cobble_size" ...
+    bool times;        // scales, or adds
+    double lo, hi;     // its range
+    double jitter;     // how far a seed moves it on its own: so much either way (for one that scales: of its logarithm to base 2)
+};
+const std::array<KnobInfo, kKnobs>& knob_info();
+int find_knob(std::string_view name);  // -1 if there is none of that name
+using Knobs = std::array<double, kKnobs>;
+// Every knob at rest.
+Knobs rest_knobs();
+// The style that knobs say (each within its range: see knob_info()). The
+// things of the detail layer are kept calm: a style may want more of some
+// families and fewer of others, but not more of all of them together (the
+// mean of their logarithms is kept at most at that of 0.88; no family goes
+// below its range). The colours of a family are its own knobs with those
+// for every family, within the ranges of all families together.
+Style style_from_knobs(const Knobs& k);
 
 // The style of seed `number`; that of 0 is the classic style.
 Style make_style(uint64_t number);
 // The classic style: every knob at rest.
 const Style& classic_style();
 // The style that a tint asks for (see Tint::style). Each is made once and
-// kept; the reference stays good.
+// kept; the reference stays good. A number below -1 that names no
+// registered style is the classic style.
 const Style& style_of(const Tint& t);
-// The number of the style that a tint asks for: its own, or its seed's.
+// The number of the seed whose style a tint asks for: its own, or its
+// seed's; 0 for the classic style and for a registered one.
 uint64_t style_number(const Tint& t);
+// The number for Tint::style of a style made otherwise than from a seed (a
+// mix: see archetypes.hpp): -2, -3 and on, in the order they come. The same
+// style (every knob, and how it was made) always gets the same number;
+// registering is safe from any thread, and a style once registered stays.
+int64_t register_style(const Style& s);
 // What a style is, in a few words: "classic", "lush and bold", "muted,
-// somewhat cool".
+// somewhat cool"; a style made otherwise says how: "mix lush:0.6 tidy:0.4".
 std::string style_name(const Style& s);
 // A tone step of a rim, a bevel or a contour (+1 a tone lighter, -2 two
 // darker...) as a style draws it: a step further from 0 with a strong

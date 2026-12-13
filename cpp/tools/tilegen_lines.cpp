@@ -168,8 +168,8 @@ Image line_scene(const std::string& kind, int design, const Tint& tint, int weat
     spec.H = kSceneH;
     spec.tile = tile;
     spec.seed = seed;
-    spec.biome = biomes()[static_cast<std::size_t>(std::max(0, tint.biome))].name;
-    spec.style = tint.style;
+    set_biome(spec, tint.biome);
+    spec.style = tint.style;  // (a registered style too: the map is drawn, not written)
     spec.weather = weather;
     spec.details = 0;
     spec.layers = {{u.stack, std::vector<uint8_t>(static_cast<std::size_t>((kSceneW + 1) * (kSceneH + 1)), u.ground)}};
@@ -199,7 +199,7 @@ void run_line_set(const Options& o) {
     LineLook look;
     look.kind = kind->name;
     look.design = design;
-    look.tint = Tint{find_biome(biome), o.seed, o.style};
+    look.tint = Tint{biome_number(o, biome), o.seed, style_value(o)};
     look.weather = std::max(0, o.weather);
     look.tile = o.tile > 0 ? o.tile : 32;
     look.seed = o.seed;
@@ -215,7 +215,7 @@ void run_line_set(const Options& o) {
         base += "_" + b;
     }
     if (T != 32) base += "_t" + std::to_string(T);
-    if (o.style >= 0) base += o.style == 0 ? "_classic" : "_style" + std::to_string(o.style);
+    base += style_suffix(o);
     if (!o.name.empty()) base = o.name;
     const std::string dir = o.out + "/";
 
@@ -225,7 +225,7 @@ void run_line_set(const Options& o) {
     info.stack = kind->name;
     info.biome = biome;
     info.seed = o.seed;
-    info.style = o.style;
+    info.style = look.tint.style;
     info.weather = look.weather;
     save(dir + base + ".png", sheet);
     save_text(dir + base + ".json", line_set_json(set, info));

@@ -384,7 +384,8 @@ shingles, hedges, a rampart of dressed stone; concrete, tread plate,
 gratings, corrugated sheet metal, riveted iron, copper, the plating and the
 lit decks of a station) and for side views (soil with turf, rock, brick,
 platforms, a background wall, the rock at the back of a cave), with things
-to scatter over them, from flowers to trees, in nine palettes. Lines run
+to scatter over them, from flowers to trees, in nine palettes and in biomes
+of your own. Lines run
 across the tiles in layers of their own (fences, railings, low walls of dry
 stone, pipes, the conduits of a station, rails), and poles carry wires over
 them. Buildings stand on the ground at the scale of the tiles (houses, town
@@ -427,6 +428,9 @@ mkdir out
 ./build/tilegen bake --scene town --tile 16 --out out
 # a map of your own, in another biome
 ./build/tilegen bake --map docs/tiles/pond.txt --biome autumn --out out
+# biomes and an archetype of your own: drawn on pieces of the sample maps; a village in one, in a style mixed by hand
+./build/tilegen archetypes --archetypes docs/tiles/archetypes_sample.txt --out out
+./build/tilegen bake --scene village --biome ember --style "mix storybook:1 tidy:0.6" --archetypes docs/tiles/archetypes_sample.txt --out out
 # rebuild every map from the written files, with code of its own
 python3 cpp/tests/verify/check_tiles.py out
 ./build/tilegen --help
@@ -441,8 +445,8 @@ Two kinds of output are meant for use in a game:
   on that map.
 
 The other commands (`top`, `side`, `more`, `dress`, `palettes`, `woods`,
-`built`, `machine`, `buildings`, `lines`, `objects`, `hero`, `lab`) write
-sheets to judge the look by.
+`built`, `machine`, `buildings`, `lines`, `objects`, `archetypes`, `hero`,
+`lab`) write sheets to judge the look by.
 
 ### Tile sizes
 
@@ -614,8 +618,13 @@ yards (see Objects and machines).
 ![A piece of a station in motion: the doors of modules whose lights run, a deck whose lights run as Wireworld, and its yard: a rack whose lights run, a coil whose arcs leap, a machine whose core glows, fed by conduits](docs/tiles/station.png)
 
 **Biomes.** A biome is a palette and a set of habits (how much there is of
-each kind of thing): temperate, pine coast, autumn, frost, savanna, swamp,
-ashlands, twilight, lagoon. The shapes stay the same.
+each kind of thing, whether snow lies on the roofs, whether the lamps are
+lit): temperate, pine coast, autumn, frost, savanna, swamp, ashlands,
+twilight, lagoon. The shapes stay the same. The first two are the worlds
+whose colours were chosen one by one; every other biome is one of them
+repainted, stuff by stuff. Each biome is a record of a few lines of text,
+and you can write your own (see
+[Biomes and archetypes of your own](#biomes-and-archetypes-of-your-own)).
 
 ![One map in the nine biomes](docs/tiles/biomes.png)
 
@@ -650,24 +659,218 @@ be the work of two artists for one game. A style leans on five axes:
 
 Each style leans much one way on one axis, clearly on a second, less on a
 third and a little on the other two, so that every style is a look of its
-own. A biome stays itself in every style (frost stays pale, autumn gold, the
-ashlands dark, snow white, lava aglow), shadows stay in two steps and tones
-in bands, most of a map stays calm, and the tiles of a set all have its
-style, so they fit together as before.
+own. The archetypes and the axes are records, like the biomes; a style can
+also be mixed by hand from them, and from archetypes of your own: `style mix
+lush:0.6 tidy:0.4` (see [Biomes and archetypes of your
+own](#biomes-and-archetypes-of-your-own)). A biome stays itself in every
+style (frost stays pale, autumn gold, the ashlands dark, snow white, lava
+aglow), shadows stay in two steps and tones in bands, most of a map stays
+calm, and the tiles of a set all have its style, so they fit together as
+before.
 
 A map that says `style 12` is drawn in the style of seed 12 whatever its own
 seed, so it keeps its look while a new seed lays it out anew; `style classic`
 is the look from before there were styles (the style of seed 0). Without the
 line a map has the style of its seed. `tilegen bake` and `tilegen set` take
-`--style 12` or `--style classic`, and the JSON of a baked map says its style.
-In C++ it is `Tint::style` (-1 the seed's, 0 classic, k the style of seed k),
-and `style_of(tint)` says what a style does (`tiles/style.hpp`). The pictures
-above are in the classic style; `style_choice` and `style_maps` check that
-the classic style is the old look to the bit, that each of the styles of
-forty seeds is far from it on a contact sheet and stays within bounds, and
-that their tiles fit at every size.
+`--style 12`, `--style classic` or `--style "mix lush:0.6 tidy:0.4"`, and the
+JSON of a baked map says its style. In C++ it is `Tint::style` (-1 the
+seed's, 0 classic, k the style of seed k, below -1 a registered style such as
+a mix), and `style_of(tint)` says what a style does (`tiles/style.hpp`). The
+pictures above are in the classic style; `style_choice` and `style_maps`
+check that the classic style is the old look to the bit, that each of the
+styles of forty seeds is far from it on a contact sheet and stays within
+bounds, and that their tiles fit at every size.
 
 ![One map in the classic style and in the styles of eight seeds](docs/tiles/styles.png)
+
+### Biomes and archetypes of your own
+
+What a world looks like and where a style leans are records, a few lines of
+text each, and you can write your own. There are three kinds:
+
+* A **biome** is what the world is: which of the two worlds it is painted
+  over (`temperate` or `pine coast`, whose colours were chosen one by one),
+  what becomes of the colour of every stuff (grass, water, stone and
+  seventeen more), how much there is of each kind of thing, and its sky.
+* An **archetype** is a lean of style: where it turns the knobs of a style,
+  all the way (a factor for a knob that scales, an offset for the others).
+* An **axis** is a pair of opposite archetypes. The style of a seed leans on
+  every built-in axis (see [Styles](#styles)); a style can also be mixed by
+  hand.
+
+The nine biomes, ten archetypes and five axes that are built in are written
+in this form, in one text compiled into the library: `tilegen archetypes
+--print` writes it as it is, with a note at the top that explains every line
+a record may have (it is also `docs/tiles/archetypes.txt`). Records of your
+own look like this (the first two are from the sample, below):
+
+```
+# A line that starts with # is a note; blank lines are skipped.
+define biome ember
+note red grass, slate earth, mint water, golden crowns, lime flowers
+world pine coast
+sky 0.42 0.06 250  0.8 0.09 50
+grass hue 20 spread 1.2 light minus 0.03 chroma times 1.35
+moss hue 12 chroma times 1.2
+leaf hue 80 light plus 0.12 chroma times 1.1
+bloom hue 100 spread 0.2 light plus 0.06 chroma times 1.2
+water hue 165 light plus 0.12 chroma times 0.9
+earth hue 255 light minus 0.06 chroma times 0.7
+sand hue 85 light plus 0.04 chroma times 1.1
+end
+
+define biome late autumn
+like autumn
+note autumn at its end: crimson leaves, more trees bare
+leaf hue 20 spread -1.8 light minus 0.02 chroma times 1.2
+plenty bare tree 5 120
+end
+
+define archetype fable
+note warm light, flowers everywhere, round cobbles, big soft crowns
+mood 4
+flowers 2.5
+cobble_round 1
+clump 1.3
+end
+
+define axis tale fable dry
+```
+
+The lines of a biome, in any order but `like`:
+
+| line | what it says |
+| --- | --- |
+| `world W` | the world it is painted over: `temperate` or `pine coast` |
+| `like NAME` | first, if at all: it starts as a copy of that biome (its world, stuffs, habits and sky); the lines after it replace what they name, a stuff line all of that stuff, a `plenty` line that kind |
+| `sky HIGH LOW` | its sky in side view, high up and low down: each `#RRGGBB`, or OKLCh lightness (0 to 1), chroma and hue; left out, its world's |
+| `STUFF ...` | what becomes of the colours of a stuff (below); a stuff without a line keeps its world's colours, bit for bit |
+| `plenty KIND TIMES [WIDER]` | so many times as much of a kind of thing as its world has (0: none); things lie in drifts, and `WIDER` (a whole number, of 1024) widens them. The kinds are those of the detail layer: boulder, stone, tall grass, dry grass, flowers, lily pads, reeds, puddle, leaves, mushrooms, tree, pine, bare tree, bush, tuft, toadstools, vine, roots, hanging moss, creeper, stalactite, stalagmite |
+| `snowfall on` | snow lies on roofs, walls, objects and poles, as in the frost |
+| `lamps lit` | windows, lamps and screens are lit, as at twilight |
+| `note TEXT` | a line about it |
+
+The stuffs are grass, moss, water, white (foam, glints, white petals,
+shells), earth, sand, stone, wood, straw, brick, bloom (petals, the caps of
+toadstools), litter (fallen leaves), dye (wool, paint, glass), glow (lava,
+lights), gloom (the wall in the background, soot), leaf (trees, bushes,
+hedges), snow, ice, metal and rust (rust, copper, brass). A stuff has several
+colours (the lawn has sunlit grass and grass in cool shade, a floor boards of
+several woods); its line says what becomes of all of them, with any of:
+
+| part | what it does |
+| --- | --- |
+| `hue H` | the middle of the stuff's hues turns to H degrees, and the others keep their distances from it: `grass hue 300` is violet grass, still lighter and yellower in the sun |
+| `from F` | where that middle lies; left out, where the stuff lies in the biome's world (the table below) |
+| `spread S` | those distances, times S: below 1 closer, above 1 further apart, 0 all one hue, below 0 turned over |
+| `light times K plus D` | the lightness (0 to 1) times K, plus D (or `minus D`); either part may be left out |
+| `chroma times K plus D` | the chroma, the same way |
+| `tint A toward H` | then so much chroma (A, such as 0.02) of hue H is mixed in: what is nearly grey takes that hue, what has a colour of its own leans toward it |
+| `contrast K` | the steps of lightness between its tones, times K |
+
+What a line leaves out stays as in its world, and a factor (`times`,
+`contrast`) is above 0. Where the middle of each stuff lies, in degrees:
+
+| stuff | temperate | pine coast | stuff | temperate | pine coast |
+| --- | --- | --- | --- | --- | --- |
+| grass | 136 | 153 | brick | 33 | 25 |
+| moss | 124 | 146 | bloom | 350 | 350 |
+| water | 240 | 218 | litter | 60 | 59 |
+| white | 205 | 205 | dye | 25 | 38 |
+| earth | 55 | 42 | glow | 52 | 58 |
+| sand | 88 | 78 | gloom | 285 | 265 |
+| stone | 255 | 62 | leaf | 148 | 162 |
+| wood | 70 | 46 | snow | 245 | 222 |
+| straw | 82 | 78 | ice | 226 | 208 |
+| metal | 245 | 215 | rust | 48 | 40 |
+
+Where a built-in biome turns a stuff, it turns it from there; the rest is the
+hue of the main ramp of the material that is most of that stuff: foam for
+white, the first stone of the cobbles, the main board of the planks, the
+first straw of the thatch, the red of the rugs, the glow of the lava, the wall
+in the background, snow, ice, tread plate for metal, new copper for rust;
+fallen leaves, which have no one material, lie at the middle of their ramps.
+
+An archetype says `note TEXT`, `like NAME`, and a line `KNOB VALUE` for each
+knob it turns; a knob it does not name stays at rest. The knobs are the
+colours of each family of stuffs (`greens.hue`, `greens.chroma`,
+`greens.light`, `greens.contrast`; the same for `soil` and `stone`, with
+`stone.tint`; hue, chroma and light for `wood`, `water` and `brick`; hue and
+chroma for `metal`, `dye` and `bloom`; `rust.chroma`), the colours of every
+family (`mood`, `light`, `chroma`, `contrast`), the values (`shadow`,
+`relief`) and the character (`masses`, `tone_spread`, `blades`, `tufts`,
+`flowers`, `pebbles`, `grit`, `shells`, `twigs`, `cobble_size`,
+`cobble_round`, `wander`, `trees`, `rocks`, `grasses`, `dry_grass`,
+`water_plants`, `conifers`, `bushes`, `clump`). The note at the top of
+`tilegen archetypes --print` gives each with its range, and says which scale.
+
+Names are small letters, digits, `-` and `_` (a biome's may have single
+spaces). A record may not take the name of a built-in one; a copy of a
+built-in record, as `--print NAME` writes it, is that record and adds
+nothing. A name defined again with the same content is fine, with other
+content it is refused. Every mistake is refused with its line: an unknown
+key, stuff, knob, world or kind of thing (the error lists the known ones);
+a number that is not one, or not finite; a factor at or below 0; a record
+without `end` or a biome without `world`; a name defined twice differently;
+an axis whose ends are not archetypes; a `like` that names nothing. Numbers
+are read without the locale, and written as the shortest text that reads
+back as the same number, so a record read, written and read again is the
+same record.
+
+**From a file.** `--archetypes FILE` (as many times as you like) works with
+every command that draws. The biomes of the files join the built-in ones:
+`--biome ember` finds one, `palettes`, `woods`, `built`, `machine` and
+`buildings` draw them with the others, and a mix finds the files' archetypes.
+
+**In a map.** A map may hold the same `define ... end` blocks, anywhere among
+its other lines, so a record can be pasted from a file into a map or the
+other way round. A map's records belong to it: two maps may each define a
+biome called `dream`, differently, and each is drawn in its own. A map that
+names a record of a file given with `--archetypes` carries it from then on:
+`write_map`, and the text that `bake --scene` writes, hold every record the
+map uses that is not built in, so the map reads back on its own and draws
+the same, with the file or without it.
+
+**Styles mixed by hand.** `style mix lush:0.6 tidy:0.4` in a map, or `--style
+"mix lush:0.6 tidy:0.4"` on the command line: the turns of the archetypes
+named, blended with those weights as a seed blends them (in logarithms for
+the knobs that scale), without the seed's own moves. A weight is above 0 and
+at most 2 (above 1 goes past the archetype); every knob stays within its
+range, and the families of things stay calm as in every style. The order of
+the parts does not matter, and archetypes of your own may take part. The
+JSON of a baked map says the mix as the map does (`"style": "mix lush:0.6
+tidy:0.4"`), and so does the map written back; `style 12`, `style classic`
+and no line are as before.
+
+**`tilegen archetypes`** writes `archetypes.png` (a piece of the village in
+each of the ten archetypes alone, `mix NAME:1`, beside the classic style, and
+in those of the files given),
+`mixes.png` (from lush to dry in five steps, and two mixes of three), and for
+every biome of the files given its coast, village and town at 32 and 16
+pixels. `--print` writes the built-in records as they are in the source,
+`--print NAME` one record in its canonical form (built-in, or of a file
+given), ready to paste, and `--check FILE` reads a file and lists its
+records, or says its first mistake and the line.
+
+**The sample.** `docs/tiles/archetypes_sample.txt` holds three biomes that
+have no equal on earth, each kept legible at 16 pixels (the grounds that meet
+stay apart in lightness or in hue, the flowers are brighter and stronger in
+colour than the grass, the crowns stand off the lawn): violet grass on teal
+earth by amber water (`amethyst`), red grass on slate earth by mint water
+(`ember`), cyan grass on rose earth by gold water, with snow on the roofs
+(`cyan heath`); then `late autumn`, made like autumn with two lines changed;
+and an archetype, `storybook`. Below, each biome on a piece of the village
+and of the town, and the village and the town in `mix storybook:1
+tidy:0.6`:
+
+![The sample biomes on a piece of the village and of the town, and a mix with the sample archetype](docs/tiles/custom.png)
+
+In C++ (`tiles/archetypes.hpp`), `read_records` and `write_record` read and
+write the text, `register_biome` gives a record its number for `Tint::biome`
+(the built-in biomes are 0 to 8, and the same record always gets the same
+number), `mix_style` gives a mix its number for `Tint::style` (below -1: a
+registered style), and `MapSpec::records` and `MapSpec::mix` are what a map
+carries.
 
 ### Buildings
 
@@ -708,9 +911,7 @@ exceptions: houses, halls, ramparts and modules, objects, lines and poles,
 trees and the things of the detail layer all stand in it (see Lines and
 Trees), so the stack of a hall, a pipe that runs into a boiler, the tower of
 a rampart and a barrel before a house are solids of one kind, under one
-light. (`tilegen buildings` draws the halls, ramparts and modules once more
-as they were before they were built for this view, with the ground in full,
-for a sheet of before and after; nothing else draws that way.)
+light.
 
 A wall that faces the front shows its face straight on, a wall that faces
 east or west is not seen, and a roof shows its slopes as seen from above. A
@@ -1653,8 +1854,13 @@ layer top
 `view` is `top` or `side`. `layer` names a stack, and its rows follow: a
 digit is the number of a ground in that stack, a dot is ground 0. A side view
 can have several layers of one size, drawn in the order given. Other keys:
-`details` (how much of the detail layer: 0 for none, 1 as tuned) and `codes`.
-On the command line `--biome`, `--seed`, `--weather`, `--codes` and
+`style` (`classic`, the number of a seed, or a mix such as `mix lush:0.6
+tidy:0.4`), `details` (how much of the detail layer: 0 for none, 1 as tuned)
+and `codes`. A map may also hold `define ... end` blocks: biomes and
+archetypes of its own (see [Biomes and archetypes of your
+own](#biomes-and-archetypes-of-your-own)), which it carries when it is
+written, with any it uses from a file given with `--archetypes`. On the
+command line `--biome`, `--seed`, `--weather`, `--codes`, `--style` and
 `--details` go before what the file says. A top-down map can also list
 buildings and objects (see Buildings and Objects and machines, above), and
 have lines and poles (see Lines).
@@ -1761,7 +1967,9 @@ int main() {
 
 `tiles/terrain.hpp` has the tiler, `tiles/details.hpp` the things,
 `tiles/sheets.hpp` static sets (`StaticSet`), baked maps (`bake`), the text
-format (`read_map`, `write_map`) and the writers of the JSON and Tiled files.
+format (`read_map`, `write_map`) and the writers of the JSON and Tiled files,
+`tiles/archetypes.hpp` biomes and archetypes as records (`read_records`,
+`register_biome`, `mix_style`).
 The same seed, biome and map give the same pixels from a gcc and a clang
 build (the golden table checks it): the engine uses whole numbers and its
 own math functions where rounding could differ between machines.
@@ -2014,10 +2222,25 @@ that share it.
   `lines_patterns` that a long straight wall shows several patterns each way,
   that every pattern differs from the plain tile, and that at 16 pixels
   every two patterns differ in enough pixels of markedly other lightness.
-* `golden_tiles` holds hashes of the inks of every biome, of the sample maps,
-  the things, the lines, the poles, the objects and the written files. gcc and clang give
-  the same hashes. The look is still worked on, so a round of look work
-  writes this table anew and says why.
+* `archetypes_format` reads the built-in records (nine biomes, ten
+  archetypes, five axes, in their order), writes and reads again the
+  built-in ones, the sample and a record with every field set (every number
+  back to the bit), refuses forty-one broken texts each on its line, and checks
+  `like` and where a stuff turns from. `archetypes_mix` checks that a mix of
+  one archetype has its turns, that the order of the parts does not matter,
+  that halves blend in logarithms, that bad weights and names are refused,
+  that the families of things stay calm in all 180 mixes of two archetypes
+  at weights 1 and 2, and that every ramp of fourteen strong mixes runs from
+  dark to light in every biome. `archetypes_custom` draws a biome of one's
+  own (violet grass is violet; what it leaves alone is its world's to the
+  bit), checks the rules of names in files and maps, draws two maps with two
+  biomes of one name each in its own, reads maps with records and mixes back
+  from text, bakes one, and checks the sample's grounds and flowers.
+* `golden_tiles` holds hashes of the inks of every biome (the sample's too,
+  and a mix's), of the sample maps, the things, the lines, the poles, the
+  objects and the written files. gcc and clang give the same hashes. The look
+  is still worked on, so a round of look work writes this table anew and says
+  why.
 * `cpp/tests/verify/check_tiles.py DIR` reads the PNG, JSON, `.tsx` and
   `.tmx` files that `tilegen` wrote and rebuilds every map from them in
   Python. It must come out equal to the picture that `tilegen` wrote. For a

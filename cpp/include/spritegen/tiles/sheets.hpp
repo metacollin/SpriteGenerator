@@ -42,10 +42,15 @@
 //
 //     view top                 top or side
 //     tile 16                  pixels to a tile: 16, 24 or 32 (if left out)
-//     biome autumn             one of biomes(); temperate if left out
+//     biome autumn             a built-in biome (temperate, pine coast, autumn,
+//                              frost, savanna, swamp, ashlands, twilight,
+//                              lagoon) or one of the map's own; temperate if
+//                              left out
 //     seed 7
 //     style 12                 the style of seed 12 (see style.hpp), or
-//                              `style classic`; that of the seed if left out
+//                              `style classic`, or a style mixed by hand,
+//                              `style mix lush:0.6 tidy:0.4` (see
+//                              archetypes.hpp); that of the seed if left out
 //     weather 1                how old the built grounds are: 0 to 2
 //     details 1                how much of the detail layer: 0 none, 1 as tuned
 //     layer top                a stack (see stacks()); then its rows:
@@ -67,11 +72,21 @@
 //     ..#....#..               not the first; then a row of characters per
 //                              row of tiles, one per tile: # where the line
 //                              is, a dot where it is not
+//     define biome ember       a biome, archetype or axis of the map's own,
+//     world temperate          anywhere among the other lines: the same text
+//     grass hue 30             as in a file of records (see archetypes.hpp),
+//     end                      so that a record can be pasted from one to the
+//                              other
 //
 // A top-down map has one layer of ground, and may have lines over it,
 // buildings, objects and poles standing on it. A side view may have several
 // layers, drawn in the order given (a wall in the background, the terrain,
 // platforms), all of one size. Lines that start with # are comments.
+//
+// A map's own records belong to it: two maps may each define a biome of one
+// name, differently. A map may also name records of files that the reader is
+// given (read_map's `known`); it then carries them (MapSpec::records), so
+// that it is written with them and reads back on its own.
 #pragma once
 
 #include <cstdint>
@@ -81,6 +96,7 @@
 #include <vector>
 
 #include "spritegen/image.hpp"
+#include "spritegen/tiles/archetypes.hpp"
 #include "spritegen/tiles/buildings.hpp"
 #include "spritegen/tiles/details.hpp"
 #include "spritegen/tiles/staged.hpp"
@@ -179,11 +195,17 @@ struct MapLayer {
 struct MapSpec {
     View view = View::top;
     int tile = 32;         // pixels to a tile: 16, 24 or 32 (see staging_for)
-    std::string biome = "temperate";
+    std::string biome = "temperate";  // a built-in biome, or one of `records`
     uint64_t seed = 1;
     // -1: the style of the seed; 0: the classic style; k >= 1: the style of
     // seed k (see Tint::style).
     int64_t style = -1;
+    // A style mixed by hand (see archetypes.hpp): with parts, it is the map's
+    // style, and `style` says nothing.
+    StyleMix mix;
+    // The biomes, archetypes and axes that the map carries (see
+    // archetypes.hpp): its own, and those of files that it uses.
+    Records records;
     int weather = 0;       // 0 to 2
     int codes = 0;         // values a corner code can take; 0: four top-down, six in side view
     double details = 1.0;  // density of the detail layer; 0: none
@@ -204,9 +226,17 @@ struct MapSpec {
 // Says what is wrong with a map, if anything is.
 bool check_map(const MapSpec& spec, std::string& error);
 // Reads a map from text (the format is described at the top). False, and an
-// error that names the line, if the text is not a map.
-bool read_map(std::string_view text, MapSpec& spec, std::string& error);
+// error that names the line, if the text is not a map. `known`: records of
+// files (see archetypes.hpp) that the map may name, and may not define
+// otherwise; the map then carries those it names.
+bool read_map(std::string_view text, MapSpec& spec, std::string& error, const Records* known = nullptr);
+// The map as text; with the records it carries, so that it reads back on its
+// own.
 std::string write_map(const MapSpec& spec);
+// Puts into the map the records of `known` that it names and does not carry
+// yet: its biome, and the archetypes of its mix and of its own axes. False,
+// and why, if it carries a record of such a name that is another one.
+bool carry_records(MapSpec& spec, const Records& known, std::string& error);
 // The sample maps as maps to bake: "coast", "raised", "village", "badlands",
 // "woods", "maze" (top-down); "side", "cave" (side view, three layers each).
 // False if there is none of that name.
@@ -221,7 +251,10 @@ bool sample_map(std::string_view name, uint64_t seed, MapSpec& spec);
 // the main layer: the only one of a top-down map, the first of stack "side"
 // in side view.
 Staging staging_of(const MapSpec& spec);
-Tint tint_of(const MapSpec& spec);  // {biome, spec.seed, spec.style}
+// {the number of its biome, spec.seed, spec.style}: a biome of the map's own
+// is registered (see register_biome), and so is a mix (see register_style),
+// whose number is then the style.
+Tint tint_of(const MapSpec& spec);
 TileMap tile_map(const MapSpec& spec, std::size_t layer);
 // A line of the map as the baker draws it: its tiles, with the fittings that
 // fit_fittings() chooses for them (the map's seed, the line's number for
@@ -285,7 +318,9 @@ struct Baked {
     std::string biome;
     uint64_t seed = 1;
     int64_t style = -1;  // as the map said (see MapSpec::style)
+    StyleMix mix;        // as the map said (see MapSpec::mix)
     int weather = 0, codes = 0;
+    Tint tint;           // what it is drawn in (see tint_of)
     std::vector<BakedLayer> layers;  // in drawing order: the ground, the lines, what stands, the poles
     std::vector<Building> buildings;   // with all their choices made (see settled())
     std::vector<Building> objects;     // with all their choices made (see settled_object())
@@ -321,7 +356,7 @@ struct SetInfo {
     std::string stack;  // its name
     std::string biome;
     uint64_t seed = 1;
-    int64_t style = -1;  // as the set's tint has it (see Tint::style)
+    int64_t style = -1;  // as the set's tint has it (see Tint::style); a registered style says how it was made
     int weather = 0;
 };
 // What a game needs to know of a static set, as JSON: the size of the tiles,
@@ -385,8 +420,9 @@ std::string line_set_tsx(const LineSet& set, const Image& sheet, const SetInfo& 
 // <base>_<layer>.png, its Tiled tileset <base>_<layer>.tsx, the sheet of
 // things <base>_things.png, and all the things on one picture
 // <base>_things_layer.png. The JSON says which style the map is drawn in
-// (`"style"`: the number of the seed whose style it is) unless it is the
-// classic one, which has no such line.
+// (`"style"`: the number of the seed whose style it is, or a mix as the map
+// says it: "mix lush:0.6 tidy:0.4") unless it is the classic one, which has
+// no such line.
 std::string baked_json(const Baked& b, const std::string& base);
 std::string baked_tsx(const Baked& b, std::size_t layer, const std::string& base);
 // The map for Tiled: its tile layers, and the detail layer as one picture

@@ -91,10 +91,10 @@ int ground_named(const std::vector<Ground>& stack, std::string_view name) {
 
 TEST_SUITE(woods_materials) {
     const int S = 96;
-    for (int biome = 0; biome < static_cast<int>(biomes().size()); ++biome)
+    for (int biome = 0; biome < static_cast<int>(builtin_biomes().size()); ++biome)
         for (const uint64_t seed : {5ULL, 6ULL}) {
             const Tint tint{biome, seed};
-            const char* const name = biomes()[static_cast<std::size_t>(biome)].name;
+            const char* const name = builtin_biomes()[static_cast<std::size_t>(biome)].name;
 
             // ---- the floor of a forest
             {

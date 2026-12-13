@@ -1080,9 +1080,9 @@ struct World {
     Grid masses, fallen, swept, swept2, drifts, clumps;
     World(const Scale& s, const Building& bb, const Plan& p, const Tint& tint, int w)
         : S(s), b(bb), P(p), V(standing_view(p.h * s.T)), weather(w), L(patches_of(bb)) {
-        const std::string_view biome = biome_of(tint).name;
-        dusk = biome == "twilight";
-        snowy = biome == "frost";
+        const Biome& biome = biome_of(tint);
+        dusk = biome.lamps;
+        snowy = biome.snow;
         masses = L.blobs(1, life_rule("B4678/S35678"), 0.42, 30);
         fallen = weather >= 2 ? L.blobs(2, life_rule("B4678/S35678"), 0.40, 30) : Grid(1, 1);
         clumps = weather >= 1 ? L.blobs(3, life_rule("B4678/S35678"), weather >= 2 ? 0.46 : 0.42, 30) : Grid(1, 1);

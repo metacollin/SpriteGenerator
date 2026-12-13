@@ -201,7 +201,7 @@ void run_set(const Options& o) {
     g.codes = o.codes > 0 ? o.codes : 1;
     const std::string biome = o.biome.empty() ? "temperate" : o.biome;
     const int T = g.T;
-    const Tint tint{find_biome(biome), o.seed, o.style};
+    const Tint tint{biome_number(o, biome), o.seed, style_value(o)};
     Tiler tiler(stack, g, tint, o.seed);
 
     SetOptions so;
@@ -226,7 +226,7 @@ void run_set(const Options& o) {
     if (!o.biome.empty()) base += "_" + file_name(o.biome);
     if (g.codes > 1) base += "_c" + std::to_string(g.codes);
     if (g.T != 32) base += "_t" + std::to_string(g.T);
-    if (o.style >= 0) base += o.style == 0 ? "_classic" : "_style" + std::to_string(o.style);
+    base += style_suffix(o);
     if (!o.name.empty()) base = o.name;
     const std::string dir = o.out + "/";
 
@@ -236,7 +236,7 @@ void run_set(const Options& o) {
     info.stack = o.stack;
     info.biome = biome;
     info.seed = o.seed;
-    info.style = o.style;
+    info.style = tint.style;
     info.weather = weather;
     save(dir + base + ".png", sheet);
     save_text(dir + base + ".json", set_json(set, info));
@@ -284,7 +284,7 @@ namespace {
 
 // A picture of a side view over the sky of its biome.
 Image sky_under(const Baked& b, const Image& picture) {
-    const Biome& biome = biomes()[static_cast<std::size_t>(std::max(0, find_biome(b.biome)))];
+    const Biome& biome = biome_of(b.tint);
     Image sky = backdrop(b.W * b.T, b.H * b.T, biome.sky_high, biome.sky_low, 7);
     over(sky, picture);
     return sky;
@@ -330,7 +330,7 @@ void run_bake(const Options& o) {
         base = o.scene;
     } else {
         std::string error;
-        if (!read_map(read_text(o.map), spec, error)) fail(o.map + ": " + error);
+        if (!read_map(read_text(o.map), spec, error, &o.records)) fail(o.map + ": " + error);
         if (o.seed_given) spec.seed = o.seed;
         const std::size_t slash = o.map.find_last_of("/\\");
         base = slash == std::string::npos ? o.map : o.map.substr(slash + 1);
@@ -340,6 +340,10 @@ void run_bake(const Options& o) {
         spec.biome = o.biome;
         base += "_" + file_name(o.biome);
     }
+    if (!o.mix.empty()) {
+        spec.mix = o.mix;
+        spec.style = -1;
+    }
     if (o.weather >= 0) spec.weather = o.weather;
     if (o.codes > 0) spec.codes = o.codes;
     if (o.details >= 0) spec.details = o.details;
@@ -347,19 +351,22 @@ void run_bake(const Options& o) {
     if (spec.tile != 32) base += "_t" + std::to_string(spec.tile);
     if (o.style >= 0) {
         spec.style = o.style;
-        base += o.style == 0 ? "_classic" : "_style" + std::to_string(o.style);
+        spec.mix = StyleMix{};
     }
+    base += style_suffix(o);
     if (!o.name.empty()) base = o.name;
     std::string error;
+    // (what the options name of the files' records goes with the map)
+    if (!carry_records(spec, o.records, error)) fail(error);
     if (!check_map(spec, error)) fail(error);
 
     const Baked b = bake(spec);
     const std::string dir = o.out + "/";
     std::vector<std::string> files = write_baked(b, dir, base);
     const Tint tint = tint_of(spec);
-    std::printf("%s: %d x %d tiles of %d pixels, %s, biome %s, seed %llu, style %llu (%s), weather %d, %d codes; ", base.c_str(), b.W, b.H, b.T,
+    std::printf("%s: %d x %d tiles of %d pixels, %s, biome %s, seed %llu, style %s, weather %d, %d codes; ", base.c_str(), b.W, b.H, b.T,
                 b.view == View::top ? "top-down" : "side view", b.biome.c_str(), static_cast<unsigned long long>(b.seed),
-                static_cast<unsigned long long>(style_number(tint)), style_name(style_of(tint)).c_str(), b.weather, b.codes);
+                tint.style < -1 ? style_name(style_of(tint)).c_str() : (std::to_string(style_number(tint)) + " (" + style_name(style_of(tint)) + ")").c_str(), b.weather, b.codes);
     if (b.frames > 1) std::printf("a loop of %d frames\n", b.frames);
     else std::printf("nothing moves\n");
     for (const BakedLayer& layer : b.layers) {
@@ -677,7 +684,7 @@ void run_gallery(const Options& o) {
     // Every biome: the same piece of the coast.
     {
         std::vector<SheetItem> items;
-        for (const Biome& biome : biomes()) {
+        for (const Biome& biome : builtin_biomes()) {
             const Baked b = std::string(biome.name) == "temperate" ? coast : bake(sample("coast", seed, biome.name));
             items.push_back({crop(b.picture(0), 6 * 32, 4 * 32, 8 * 32, 5 * 32), {biome.name}, 0});
         }
@@ -757,6 +764,37 @@ void run_gallery(const Options& o) {
         report("baked.png", board, "a baked map and what it is made of");
         save_text(dir + "pond.txt", kPond);
         std::printf("%-22s             %s\n", "pond.txt", "the map of baked.png as text");
+    }
+    // Biomes and an archetype of one's own: the sample records, each biome on a piece of the village and of the town, and
+    // a mix with the archetype; the records as text, and the built-in ones.
+    {
+        Records records;
+        std::string why;
+        if (!read_records(sample_text(), records, why)) fail("the sample records: " + why);
+        const auto piece = [&](const char* map, const std::string& biome, const StyleMix& mix, int x, int y, int w, int h) {
+            MapSpec spec = sample(map, seed, "temperate");
+            spec.biome = biome;
+            if (!mix.empty()) spec.mix = mix, spec.style = -1;
+            if (!carry_records(spec, records, why) || !check_map(spec, why)) fail(std::string("custom.png: ") + why);
+            return crop(render_map(spec), x * 32, y * 32, w * 32, h * 32);
+        };
+        std::vector<SheetItem> items;
+        for (const BiomeRecord& b : records.biomes) {
+            items.push_back({piece("village", b.name, {}, 2, 2, 12, 9), {b.name}, 0});
+            items.push_back({piece("town", b.name, {}, 17, 6, 12, 9), {b.note}, 0});
+        }
+        StyleMix mix;
+        for (const ArchetypeRecord& a : records.archetypes) mix.parts.push_back({a.name, 1.0});
+        mix.parts.push_back({"tidy", 0.6});
+        items.push_back({piece("village", "temperate", mix, 2, 2, 12, 9), {write_mix(mix)}, 0});
+        items.push_back({piece("town", "temperate", mix, 17, 6, 12, 9), {"temperate, in a style mixed by hand"}, 0});
+        page.columns = 2;
+        report("custom.png", make_sheet("Biomes and an archetype of one's own, at 32 pixels", items, page),
+               "the sample biomes on a piece of the village and of the town, and a mix with the sample archetype");
+        save_text(dir + "archetypes_sample.txt", sample_text());
+        std::printf("%-22s             %s\n", "archetypes_sample.txt", "the records of custom.png: biomes and an archetype of one's own");
+        save_text(dir + "archetypes.txt", builtin_text());
+        std::printf("%-22s             %s\n", "archetypes.txt", "the built-in biomes, archetypes and axes, as tilegen archetypes --print writes them");
     }
 }
 

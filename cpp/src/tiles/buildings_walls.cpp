@@ -205,7 +205,7 @@ struct World {
     Grid damp;
     World(const Scale& s, const Building& bb, const Plan& p, const Tint& tint, int w)
         : S(s), b(bb), P(p), V(standing_view(p.h * s.T)), weather(w), brick(bb.wall == 1), L(patches_of(bb)) {
-        snowy = std::string_view(biome_of(tint).name) == "frost";
+        snowy = biome_of(tint).snow;
         damp = L.blobs(1, life_rule("B4678/S35678"), 0.45, 30);
     }
     bool at(const Grid& g, int x, int y) const { return patch_at(S, g, x, y) != 0; }

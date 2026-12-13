@@ -143,6 +143,11 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
+// Every kind of thing the detail layer knows, in both views, each once:
+// those of the top-down view, then those of the side view alone. A biome
+// says how much there is of each (see Habit in archetypes.hpp).
+const std::vector<std::string>& detail_kinds();
+
 // Draws `src` over `dst` with its top-left corner at (x, y), mixing where it
 // is partly transparent; what falls outside `dst` is left out.
 void over_at(Image& dst, const Image& src, int x, int y);

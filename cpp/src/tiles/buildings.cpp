@@ -393,12 +393,6 @@ Image draw_building(const Building& b, const Tint& tint, uint64_t map_seed, int 
     return drawn(scale_of(tile), s, tint, building_inks(tint), weather, frame, 0);
 }
 
-Image draw_building_before(const Building& b, const Tint& tint, uint64_t map_seed, int weather, int frame, int tile) {
-    const Building s = settled(b, map_seed);
-    if (s.kind != "hall" && s.kind != "rampart" && s.kind != "module") return Image{};
-    return draw_before(scale_of(tile), s, tint, building_inks(tint), weather, frame, 0);
-}
-
 Image draw_buildings(const std::vector<Building>& list, int W, int H, const Tint& tint, uint64_t map_seed, int weather, int frame, int tile) {
     return draw_standing(list, {}, W, H, tint, map_seed, weather, frame, tile);
 }

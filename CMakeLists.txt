@@ -95,9 +95,11 @@ target_link_libraries(spritegen-cli PRIVATE spritegen Threads::Threads)
 # Tile sets: connectable pixel-art tiles (uses the image, encoder, colour and
 # random-stream code of the sprite library; the sprite generator is untouched).
 add_library(spritetiles STATIC
+  cpp/src/tiles/archetypes.cpp
+  cpp/src/tiles/archetypes_builtin.cpp
+  cpp/src/tiles/archetypes_sample.cpp
   cpp/src/tiles/automata.cpp
   cpp/src/tiles/buildings.cpp
-  cpp/src/tiles/buildings_first.cpp
   cpp/src/tiles/buildings_house.cpp
   cpp/src/tiles/buildings_station.cpp
   cpp/src/tiles/buildings_walls.cpp
@@ -143,7 +145,8 @@ add_library(spritetiles STATIC
 )
 target_link_libraries(spritetiles PUBLIC spritegen)
 
-add_executable(tilegen cpp/tools/tilegen_main.cpp cpp/tools/tilegen_export.cpp cpp/tools/tilegen_lines.cpp cpp/tools/tilegen_objects.cpp)
+add_executable(tilegen cpp/tools/tilegen_main.cpp cpp/tools/tilegen_export.cpp cpp/tools/tilegen_lines.cpp cpp/tools/tilegen_objects.cpp
+               cpp/tools/tilegen_archetypes.cpp)
 target_link_libraries(tilegen PRIVATE spritetiles)
 
 if(SPRITEGEN_BUILD_TESTS)
@@ -192,6 +195,8 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_tiles_houses.cpp
     cpp/tests/test_tiles_houses_dress.cpp
     cpp/tests/test_tiles_volumes.cpp
+    cpp/tests/test_tiles_archetypes.cpp
+    cpp/tests/test_tiles_archetypes_custom.cpp
     cpp/tests/test_tiles_golden.cpp
   )
   target_link_libraries(spritegen_tests PRIVATE spritegen spritetiles Threads::Threads)
@@ -224,6 +229,7 @@ if(SPRITEGEN_BUILD_TESTS)
                 solids solids_stack objects_kinds objects_view objects_loop objects_maps objects_symmetry objects_motifs
                 houses_plans houses_symmetry houses_roofs houses_variety houses_dusk houses_maps houses_view houses_fronts houses_dormers
                 volumes_plans volumes_draw volumes_symmetry volumes_lights volumes_view volumes_maps
+                archetypes_format archetypes_mix archetypes_custom
                 golden_tiles)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()

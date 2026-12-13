@@ -197,12 +197,12 @@ TEST_SUITE(style_choice) {
     // as the golden table had them)
     const uint64_t kInks[] = {0x513ae2524622e510ULL, 0xebcb03c8a76717d3ULL, 0xf14432eb74342bfcULL, 0xf92d21969db574cfULL, 0xb5816049a0ef96a7ULL,
                               0xd531d05936b5af36ULL, 0xd9e7ab5fba8af358ULL, 0x7de3dd9d2e438541ULL, 0x2760a9e577d2c358ULL};
-    const int count = static_cast<int>(biomes().size());
+    const int count = static_cast<int>(builtin_biomes().size());
     CHECK(count == 9, "%d biomes", count);
     for (int b = 0; b < count && b < 9; ++b) {
-        CHECK(inks_hash(Tint{b, 1, 0}) == kInks[b], "%s: the inks of the classic style are not those of before", biomes()[static_cast<std::size_t>(b)].name);
+        CHECK(inks_hash(Tint{b, 1, 0}) == kInks[b], "%s: the inks of the classic style are not those of before", builtin_biomes()[static_cast<std::size_t>(b)].name);
         // ... and a style moves them
-        CHECK(inks_hash(Tint{b, 1}) != kInks[b] && inks_hash(Tint{b, 1, 5}) != kInks[b], "%s: a style leaves every ink alone", biomes()[static_cast<std::size_t>(b)].name);
+        CHECK(inks_hash(Tint{b, 1}) != kInks[b] && inks_hash(Tint{b, 1, 5}) != kInks[b], "%s: a style leaves every ink alone", builtin_biomes()[static_cast<std::size_t>(b)].name);
     }
     // the classic style of any seed is that seed's classic inks: the hue still moves a little with the seed
     for (uint64_t s = 2; s <= 6; ++s)
@@ -346,7 +346,7 @@ TEST_SUITE(style_choice) {
                         if (!set.details()[static_cast<std::size_t>(p.detail)].flat) ++per_tile[static_cast<std::size_t>(p.y / g.T) * W + p.x / g.T];
                     const int empty = static_cast<int>(std::count(per_tile.begin(), per_tile.end(), 0));
                     CHECK(empty * 2 >= W * H, "style %llu, %s, the %s: something stands on all but %d of %d tiles", static_cast<unsigned long long>(s),
-                          biomes()[static_cast<std::size_t>(b)].name, which ? "village" : "coast", empty, W * H);
+                          builtin_biomes()[static_cast<std::size_t>(b)].name, which ? "village" : "coast", empty, W * H);
                 }
             }
         }
@@ -360,12 +360,12 @@ TEST_SUITE(style_choice) {
             const Tint tint{b, static_cast<uint64_t>(s)}, plain{b, static_cast<uint64_t>(s), 0};
             for (const Material& m : materials()) {
                 const Inks mine = m.inks(tint), base = m.inks(plain);
-                CHECK(mine.ramps.size() == base.ramps.size(), "%s, style %d, %s: %zu ramps, %zu classic", biomes()[static_cast<std::size_t>(b)].name, s, m.name, mine.ramps.size(),
+                CHECK(mine.ramps.size() == base.ramps.size(), "%s, style %d, %s: %zu ramps, %zu classic", builtin_biomes()[static_cast<std::size_t>(b)].name, s, m.name, mine.ramps.size(),
                       base.ramps.size());
                 for (std::size_t r = 0; r < mine.ramps.size() && r < base.ramps.size(); ++r) {
                     const bool clear = (base.ramps[r][kMidTone] >> 24) == 0;
                     CHECK(((mine.ramps[r][kMidTone] >> 24) == 0) == clear, "%s, style %d, %s ramp %zu: open air has a colour, or the other way round",
-                          biomes()[static_cast<std::size_t>(b)].name, s, m.name, r);
+                          builtin_biomes()[static_cast<std::size_t>(b)].name, s, m.name, r);
                     if (clear) continue;
                     double least = 1.0;
                     for (int t = 1; t < kTones; ++t)
@@ -375,7 +375,7 @@ TEST_SUITE(style_choice) {
                     const OkLch c = lch_of(mine.ramps[r][kMidTone]), k = lch_of(base.ramps[r][kMidTone]);
                     CHECK(least > 0.004 && span > 0.12 && std::fabs(c.L - k.L) < 0.075 && c.C <= k.C * 1.85 + 0.02,
                           "%s, style %d, %s ramp %zu: steps of %.4f, a span of %.3f; lightness %.3f (classic %.3f), chroma %.3f (classic %.3f)",
-                          biomes()[static_cast<std::size_t>(b)].name, s, m.name, r, least, span, c.L, k.L, c.C, k.C);
+                          builtin_biomes()[static_cast<std::size_t>(b)].name, s, m.name, r, least, span, c.L, k.L, c.C, k.C);
                 }
             }
         }
@@ -410,10 +410,10 @@ TEST_SUITE(style_choice) {
         for (int b = 0; b < count; ++b) {
             const Inks snow = snow_inks(Tint{b, s}), plain = snow_inks(Tint{b, s, 0});
             CHECK(snow.ramps[0] == plain.ramps[0] && snow.ramps[1] == plain.ramps[1], "style %llu, %s: the snow is not white as it was", static_cast<unsigned long long>(s),
-                  biomes()[static_cast<std::size_t>(b)].name);
+                  builtin_biomes()[static_cast<std::size_t>(b)].name);
             const Inks lava = lava_inks(Tint{b, s}), lava_plain = lava_inks(Tint{b, s, 0});
             CHECK(lava.ramps[1] == lava_plain.ramps[1] && water_inks(Tint{b, s}).ramps[2] == water_inks(Tint{b, s, 0}).ramps[2],
-                  "style %llu, %s: the glow of the lava or the foam has another colour", static_cast<unsigned long long>(s), biomes()[static_cast<std::size_t>(b)].name);
+                  "style %llu, %s: the glow of the lava or the foam has another colour", static_cast<unsigned long long>(s), builtin_biomes()[static_cast<std::size_t>(b)].name);
         }
     }
 }

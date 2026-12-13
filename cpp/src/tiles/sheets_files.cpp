@@ -17,6 +17,19 @@ namespace {
 
 std::string quoted(const std::string& s) { return "\"" + json_escape(s) + "\""; }
 
+// The line of a JSON that says a style: the number of the seed whose style it
+// is, or, for a registered style, how it was made ("mix lush:0.6 tidy:0.4");
+// nothing for the classic style.
+std::string style_line(uint64_t seed, int64_t style) {
+    if (style < -1) {
+        const Tint tint{0, seed, style};
+        const Style& s = style_of(tint);
+        return s.classic() ? std::string() : "  \"style\": " + quoted(style_name(s)) + ",\n";
+    }
+    const uint64_t n = style_number(Tint{0, seed, style});
+    return n != 0 ? "  \"style\": " + std::to_string(n) + ",\n" : std::string();
+}
+
 std::string num(long long v) { return std::to_string(v); }
 
 // "[1, 2, 3]"
@@ -123,8 +136,7 @@ std::string set_json(const StaticSet& set, const SetInfo& info) {
     s += "  \"biome\": " + quoted(info.biome) + ",\n";
     s += "  \"seed\": " + std::to_string(info.seed) + ",\n";
     // (a set in the classic style says nothing of it, as sets did before there were styles)
-    const uint64_t style = style_number(Tint{0, info.seed, info.style});
-    if (style != 0) s += "  \"style\": " + std::to_string(style) + ",\n";
+    s += style_line(info.seed, info.style);
     s += "  \"weather\": " + num(info.weather) + ",\n";
     s += "  \"grounds\": " + names(grounds) + ",\n";
     s += "  \"ground_frames\": " + numbers(loops) + ",\n";
@@ -211,8 +223,7 @@ std::string line_set_json(const LineSet& set, const SetInfo& info) {
     s += "  \"frame_ms\": " + num(kFrameMs) + ",\n";
     s += "  \"biome\": " + quoted(info.biome) + ",\n";
     s += "  \"seed\": " + std::to_string(info.seed) + ",\n";
-    const uint64_t style = style_number(Tint{0, info.seed, info.style});
-    if (style != 0) s += "  \"style\": " + std::to_string(style) + ",\n";
+    s += style_line(info.seed, info.style);
     s += "  \"weather\": " + num(info.weather) + ",\n";
     s += "  \"sides\": \"N 1, E 2, S 4, W 8\",\n";
     s += "  \"fittings\": " + names(fittings) + ",\n";
@@ -299,9 +310,8 @@ std::string baked_json(const Baked& b, const std::string& base) {
     s += "  \"frame_ms\": " + num(kFrameMs) + ",\n";
     s += "  \"biome\": " + quoted(b.biome) + ",\n";
     s += "  \"seed\": " + std::to_string(b.seed) + ",\n";
-    // (a map in the classic style says nothing of it, as maps did before there were styles)
-    const uint64_t style = style_number(Tint{0, b.seed, b.style});
-    if (style != 0) s += "  \"style\": " + std::to_string(style) + ",\n";
+    // (a map in the classic style says nothing of it, as maps did before there were styles; a mix is said as the map says it)
+    s += b.mix.empty() ? style_line(b.seed, b.style) : "  \"style\": " + quoted(write_mix(b.mix)) + ",\n";
     s += "  \"weather\": " + num(b.weather) + ",\n";
     s += "  \"codes\": " + num(b.codes) + ",\n";
     s += "  \"corners\": \"NW, NE, SW, SE\",\n";
