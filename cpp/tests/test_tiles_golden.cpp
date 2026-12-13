@@ -17,6 +17,7 @@
 //   set/...                           static sets: sheet, JSON, Tiled tileset
 //   baked/...                         baked maps: sheets, tables and the files for Tiled
 //   text/<map>/...                    the sample maps written as text
+//   houses/..., buildings/...         houses of every plan, alone; the buildings of the sample maps that have them
 //   styled/..., */styled.<map>/...    the same in styles (see style.hpp): the inks and the things of a few
 //                                     styles, sample maps in the styles of their seeds, a baked map
 //   lines/<map>/..., poles/<map>/...  the lines of a map drawn whole (see lines.hpp), and its poles
@@ -211,19 +212,23 @@ Rows compute_rows() {
     patch_rows(out, "side", "swamp", 1, 6);
     patch_rows(out, "wall", "twilight", 2, 7);
     patch_rows(out, "platform", "twilight", 2, 7);
-    // ---- houses: every shape of roof, each wall and roofing once, new, old, in frost and at dusk
+    // ---- houses: every plan and shape of the main roof, each wall and roofing, more parts from none to three, new,
+    // old, in frost and at dusk
     {
         const struct {
             int wall, roof, shape, storeys, weather;
             const char* biome;
-        } kHouses[] = {{0, 0, 0, 0, 0, "temperate"}, {1, 1, 1, 1, 2, "temperate"}, {2, 2, 2, 0, 1, "autumn"}, {3, 3, 0, 1, 1, "frost"},
-                       {0, 2, 2, 1, 1, "twilight"}, {1, 3, 1, 0, 2, "swamp"},     {2, 1, 0, 1, 0, "pine coast"}, {3, 0, 2, 0, 2, "frost"}};
+            int plan, adds, w, h;
+        } kHouses[] = {{0, 0, 0, 0, 0, "temperate", 0, 0, 5, 6}, {1, 1, 1, 1, 2, "temperate", 1, 1, 6, 8}, {2, 2, 2, 0, 1, "autumn", 2, 1, 7, 8},
+                       {3, 3, 0, 1, 1, "frost", 3, 2, 8, 8},     {0, 2, 2, 0, 1, "twilight", 4, 1, 7, 8},  {1, 3, 1, 0, 2, "swamp", 0, 2, 6, 7},
+                       {2, 1, 0, 1, 0, "pine coast", 1, 2, 7, 8}, {3, 0, 2, 0, 2, "frost", 2, 0, 6, 7},    {0, 1, 0, 0, 1, "lagoon", 3, 3, 8, 8},
+                       {1, 0, 1, 0, 0, "savanna", 4, 2, 6, 7}};
         for (const auto& k : kHouses) {
             Building b;
-            b.x = 1, b.y = 1, b.w = 5 + k.storeys, b.h = 6;
-            b.wall = k.wall, b.roof = k.roof, b.shape = k.shape, b.storeys = k.storeys, b.smoke = 1;
-            const std::string name = "houses/" + std::to_string(k.wall) + std::to_string(k.roof) + std::to_string(k.shape) + std::to_string(k.storeys) + "/" + k.biome +
-                                     "/w" + std::to_string(k.weather);
+            b.x = 1, b.y = 1, b.w = k.w, b.h = k.h;
+            b.wall = k.wall, b.roof = k.roof, b.shape = k.shape, b.storeys = k.storeys, b.smoke = 1, b.plan = k.plan, b.adds = k.adds;
+            const std::string name = "houses/" + std::to_string(k.wall) + std::to_string(k.roof) + std::to_string(k.shape) + std::to_string(k.storeys) + "p" +
+                                     std::to_string(k.plan) + "a" + std::to_string(k.adds) + "/" + k.biome + "/w" + std::to_string(k.weather);
             out.push_back({name + "/f0", add(kStart, draw_building(b, Tint{find_biome(k.biome), 3, 0}, 3, k.weather, 0))});
             out.push_back({name + "/f5", add(kStart, draw_building(b, Tint{find_biome(k.biome), 3, 0}, 3, k.weather, 5))});
             uint64_t h = kStart;

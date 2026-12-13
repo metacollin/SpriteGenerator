@@ -1,9 +1,10 @@
 // Tile generator checks for buildings, each designed whole from its footprint:
 //  * buildings_choices: every choice left to the seed is made, and made the same way again; the choices a map
 //    makes are kept; a building that does not fit its map, or is of no kind, is refused, and the reason says why
-//  * buildings_draw: a house draws inside its rectangle and its reach, nothing to the left of it; its front is
-//    opaque; its door is in the middle of its foot; its windows clear of the door and of each other, and the whole
-//    front a mirror image about the door; every wall, roof, shape and number of storeys can be drawn
+//  * buildings_draw: a house draws inside its rectangle and its reach, nothing to the left of it and nothing at the
+//    edge of its picture; its door is opaque, its one door the first of its openings, its windows inside the
+//    rectangle and clear of the door and of each other (that they are mirrored about the middles of their fronts is
+//    checked in test_tiles_houses.cpp); every wall, roof, shape of the main roof and number of storeys can be drawn
 //  * buildings_motion: smoke rises in a loop of eight frames; a cold chimney does not move
 //  * buildings_weather: an old roof has moss and gaps; frost lays snow on the roofs; at dusk windows are lit
 //  * buildings_kinds: a town wall stands on a ring round its court, which it leaves clear; halls and modules have
@@ -52,7 +53,7 @@ TEST_SUITE(buildings_choices) {
     const std::vector<BuildingChoice>& choices = building_choices("house");
     std::set<std::string> keys;
     for (const BuildingChoice& c : choices) keys.insert(c.key);
-    CHECK(keys == std::set<std::string>({"storeys", "wall", "roof", "shape", "paint", "smoke"}), "the choices of a building");
+    CHECK(keys == std::set<std::string>({"storeys", "wall", "roof", "shape", "paint", "smoke", "plan", "adds"}), "the choices of a building");
     Building b;
     int* wall = building_choice(b, "wall");
     CHECK(wall == &b.wall && !building_choice(b, "colour") && building_choice(static_cast<const Building&>(b), "roof") == -1, "the choices are not found by name");
@@ -66,7 +67,7 @@ TEST_SUITE(buildings_choices) {
             const int v = building_choice(a, c.key);
             CHECK(v >= 0 && v < static_cast<int>(c.values.size()), "seed %d: the %s of a house is %d", static_cast<int>(seed), c.key, v);
         }
-        seen.insert({a.storeys, a.wall, a.roof, a.shape, a.paint, a.smoke});
+        seen.insert({a.storeys, a.wall, a.roof, a.shape, a.paint, a.smoke, a.plan, a.adds});
         Building fixed = house(5, 6, 0, 1, 3, 2, 0);
         fixed.paint = 2;
         fixed.smoke = 0;
@@ -99,7 +100,10 @@ TEST_SUITE(buildings_choices) {
     wrong.roof = 9;
     Building low = house(5, 4, 1);
     low.storeys = 1;
-    const Bad bad[] = {{unknown, "castle"}, {beyond, "does not lie inside the map"}, {tiny, "3 to 12 tiles wide"}, {wrong, "roof is 9"}, {low, "two storeys needs 5"}};
+    Building narrow = house(5, 7, 1);
+    narrow.plan = 3;
+    const Bad bad[] = {{unknown, "castle"},       {beyond, "does not lie inside the map"}, {tiny, "3 to 12 tiles wide"},
+                       {wrong, "roof is 9"},      {low, "of two storeys, needs 6 tiles of height"}, {narrow, "of plan you needs"}};
     for (const Bad& x : bad) {
         std::string why;
         CHECK(!check_building(x.b, 20, 12, why) && why.find(x.says) != std::string::npos, "a wrong building is passed, or not said why (\"%s\")", why.c_str());
@@ -119,29 +123,28 @@ TEST_SUITE(buildings_draw) {
         CHECK(img.width == W + 2 * M && img.height == H + 2 * M, "seed %d: the picture of a house is %d x %d", static_cast<int>(seed), img.width, img.height);
         CHECK(differing_pixels(img, draw_building(b, tint, 9)) == 0, "seed %d: a house is not drawn the same way twice", static_cast<int>(seed));
         looks.insert(image_hash(img));
-        // nothing to the left of it; nothing far below or right of it
+        // nothing to the left of it, nothing at the edge of its picture: its shadow, its step and its smoke reach no
+        // further than the reach
         long stray = 0;
         for (int y = 0; y < img.height; ++y)
             for (int x = 0; x < img.width; ++x) {
-                const bool left = x < M, low = y >= M + H + 10, right = x >= M + W + 16;
-                if (left || low || right) stray += alpha(img.get(x, y)) != 0;
+                const bool left = x < M, edge = y == 0 || x == img.width - 1 || y == img.height - 1;
+                if (left || edge) stray += alpha(img.get(x, y)) != 0;
             }
-        CHECK(stray == 0, "seed %d: %ld pixels drawn to the left of the house, or far below or right of it", static_cast<int>(seed), stray);
-        // the front is solid, from wall to wall, along its foot
-        long holes = 0;
-        for (int y = M + H - 20; y < M + H; ++y)
-            for (int x = M + 4; x < M + W - 4; ++x) holes += alpha(img.get(x, y)) != 255;
-        CHECK(holes == 0, "seed %d: %ld pixels of the foot of the front are not opaque", static_cast<int>(seed), holes);
-        // the door in the middle of the foot; the windows inside the front, clear of the door and of each other, and
-        // the whole front its own mirror image
+        CHECK(stray == 0, "seed %d: %ld pixels drawn to the left of the house, or at the edge of its picture", static_cast<int>(seed), stray);
+        // one door, the first of the openings, opaque; the windows inside the rectangle, clear of the door and of each
+        // other
         const std::vector<BuildingOpening> open = building_openings(b, 9);
         CHECK(!open.empty() && open[0].door, "seed %d: the first opening is not a door", static_cast<int>(seed));
         if (open.empty()) continue;
         const int ox = 32 * b.x, oy = 32 * b.y;
         const BuildingOpening& door = open[0];
-        CHECK(door.y1 == oy + H && door.x0 + door.x1 == 2 * ox + W && door.x1 - door.x0 >= 24 && door.y1 - door.y0 >= 40, "seed %d: the door is at %d..%d, %d..%d",
-              static_cast<int>(seed), door.x0 - ox, door.x1 - ox, door.y0 - oy, door.y1 - oy);
-        int doors = 0, outside = 0, overlaps = 0, unmatched = 0;
+        long holes = 0;
+        for (int y = door.y0; y < door.y1; ++y)
+            for (int x = door.x0; x < door.x1; ++x) holes += alpha(img.get(x - ox + M, y - oy + M)) != 255;
+        CHECK(door.y1 <= oy + H && door.y0 >= oy && door.x1 - door.x0 >= 24 && door.y1 - door.y0 >= 40 && holes == 0, "seed %d: the door is at %d..%d, %d..%d, %ld pixels of it not opaque",
+              static_cast<int>(seed), door.x0 - ox, door.x1 - ox, door.y0 - oy, door.y1 - oy, holes);
+        int doors = 0, outside = 0, overlaps = 0;
         for (std::size_t k = 0; k < open.size(); ++k) {
             const BuildingOpening& o = open[k];
             doors += o.door;
@@ -150,17 +153,13 @@ TEST_SUITE(buildings_draw) {
                 const BuildingOpening& p = open[q];
                 overlaps += o.x0 < p.x1 && p.x0 < o.x1 && o.y0 < p.y1 && p.y0 < o.y1;
             }
-            bool mirrored = false;
-            for (const BuildingOpening& p : open)
-                mirrored = mirrored || (p.door == o.door && p.y0 == o.y0 && p.y1 == o.y1 && p.x0 - ox == ox + W - o.x1 && p.x1 - ox == ox + W - o.x0);
-            unmatched += !mirrored;
         }
-        CHECK(doors == 1 && outside == 0 && overlaps == 0 && unmatched == 0, "seed %d (%d storeys, shape %d): %d doors, %d openings outside the front, %d overlap, %d not mirrored",
-              static_cast<int>(seed), s.storeys + 1, s.shape, doors, outside, overlaps, unmatched);
+        CHECK(doors == 1 && outside == 0 && overlaps == 0, "seed %d (%d storeys, shape %d, plan %d): %d doors, %d openings outside the rectangle, %d overlap",
+              static_cast<int>(seed), s.storeys + 1, s.shape, s.plan, doors, outside, overlaps);
     }
     CHECK(looks.size() == 24, "24 seeds draw %zu different houses", looks.size());
-    // every wall, roof and shape, of one or of two storeys, can be drawn, and each choice changes the picture (on
-    // rectangles high enough for a gable that faces the front to have its roof run back from it)
+    // every wall, roof and shape of the main roof, of one or of two storeys, can be drawn, and each choice changes the
+    // picture (on rectangles high enough for a gable that faces the front to have its roof run back from it)
     std::set<uint64_t> all;
     int poor = 0;
     for (int wall = 0; wall < 4; ++wall)
@@ -298,7 +297,7 @@ TEST_SUITE(buildings_kinds) {
             const int v = building_choice(s, c.key);
             CHECK(v >= 0 && v < static_cast<int>(c.values.size()), "%s: its %s is %d", kind, c.key, v);
         }
-        for (const char* key : {"storeys", "wall", "roof", "shape", "paint", "smoke"}) {
+        for (const char* key : {"storeys", "wall", "roof", "shape", "paint", "smoke", "plan", "adds"}) {
             bool has = false;
             for (const BuildingChoice& c : building_choices(kind)) has = has || std::string(c.key) == key;
             if (has) continue;

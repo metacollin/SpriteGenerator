@@ -164,6 +164,71 @@ struct Kind {
     bool (*moves)(const Building& b);
 };
 
+// ============================================================= houses ==
+//
+// The plan of a settled house (see buildings_house.cpp): its volumes, the
+// fronts that show and what is in them, its chimneys; in metres as houses are
+// seen (house_view in solids.hpp: a tile of the rectangle is a metre across
+// and two metres of ground back), x east from its west edge, y south on the
+// ground (the front edge of the rectangle at y = h, the ground of its top row
+// at y = -h), z up. The same at every size of tile.
+struct HousePlan {
+    enum Role : uint8_t { main, wing, behind, annex, porch, tower };
+    // Its roof: a gable whose ridge runs east and west or north and south, a
+    // hip, a lean-to falling east or west, a cone or a pyramid over a tower.
+    enum Top : uint8_t { gable_x, gable_y, hip, lean_e, lean_w, cone, pyramid };
+    struct Volume {
+        Role role = main;
+        Top top = gable_x;
+        double x0 = 0, x1 = 0, y0 = 0, y1 = 0;  // its walls (a round tower: the square round it)
+        double zw = 2;                          // the top of its walls; a lean-to: where it meets the wall it leans on
+        double pitch = 0.9;
+        int storeys = 1;
+        int wall = 0, roof = 0;                 // its materials, as a house's choices name them
+        int mirror = -1;                        // its mirror image about the axis of a house that is its own (itself on the axis)
+    };
+    // A front that shows: the south face of a volume, and the places in it.
+    struct Front {
+        int volume = 0;
+        double x0 = 0, x1 = 0;  // the span its openings keep to
+        double axis = 0;        // they are laid out about it: its middle, or its door's
+        bool door = false;
+        int floors = 3;         // which floors of its volume it holds windows on: 1 the ground floor, 2 the upper, 3 both
+        int rule = 90;
+        std::vector<double> slot;              // the middles of its places for windows (tiles)
+        std::vector<uint8_t> low, high;        // which have a window, on the ground floor and on the upper one
+        std::vector<uint8_t> lit_low, lit_high;  // which are lit at dusk
+        bool gable = false, gable_lit = false;  // a window in its gable (a gable that faces the south)
+        bool shutters = false, boxes = false;
+        int mirror = -1;  // the front that is its mirror image (itself on the axis)
+    };
+    struct Chimney {
+        double x = 0, y = 0;   // its middle
+        double foot = 0, top = 0;
+        int volume = 0;
+    };
+    int w = 0, h = 0;
+    int plan = 0;             // block, ell, tee, you, tower
+    std::vector<int> parts;   // the additions: kBehind, kAnnex, kPorch, kTurret
+    std::vector<Volume> volumes;  // the main block first
+    std::vector<Front> fronts;    // the one with the door first
+    std::vector<Chimney> chimneys;  // the first is the one that smokes
+    double door = 0;          // the middle of the door, on the first front
+    bool symmetric = false;   // the house is its own mirror image about x = axis
+    double axis = 0;
+};
+enum : int { kBehind = 0, kAnnex = 1, kPorch = 2, kTurret = 3 };
+// The plan of a settled house.
+HousePlan plan_house(const Building& b);
+// Where the things of the detail layer may not stand near a settled house, in
+// pixels of its rectangle on tiles of S.T pixels: every pixel it draws (but
+// its smoke), its shadow and its step, as runs along the rows.
+std::vector<Box> house_keep_out(const Scale& S, const Building& b);
+// The pitch of the roofs of houses, the reach of their eaves and their thickness, in metres; the top of the walls of one
+// storey and of two.
+constexpr double kHousePitch = 0.9, kHouseOver = 0.125, kHouseThick = 3.0 / 32;
+constexpr double kOneStorey = 2.0, kTwoStoreys = 2.0 + 54.0 / 32;
+
 const Kind& house_kind();
 const Kind& rampart_kind();
 const Kind& hall_kind();

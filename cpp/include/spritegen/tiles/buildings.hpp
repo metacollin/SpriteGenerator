@@ -2,9 +2,12 @@
 //
 // Ground is made of tiles that fit together at their corners. A building is
 // made the other way round: a map says where it stands, as a rectangle of
-// tiles, and the building is designed for that rectangle as a whole, its
-// front laid out about a door in the middle. It is drawn over the ground and
-// cut into tiles with everything else when a map is baked (see sheets.hpp).
+// tiles, and the building is designed for that rectangle as a whole. A house
+// is a few volumes on a plan that a grammar grows from its seed and its
+// rectangle (a main block; wings toward the street, a tower, a wing behind,
+// annexes, a porch, a turret), each under a roof of its own. It is drawn over
+// the ground and cut into tiles with everything else when a map is baked (see
+// sheets.hpp).
 //
 // The scale is that of the tiles. A tile is about a metre, whether it is 16,
 // 24 or 32 pixels wide: a person would be a tile wide and one and a half
@@ -12,12 +15,12 @@
 // high. A building is drawn anew for the size of the tiles (the `tile` that
 // the functions that draw or measure one take last, 32 unless told), not
 // shrunk: what would not read at a smaller size is drawn simpler there; its
-// choices are the same at every size. The rectangle holds
-// all that is seen of a building from above and in front, its roof and below
-// that its front; the ground under it is hidden. What it draws may reach up
-// to building_reach(tile) pixels beyond its rectangle: its shadow on the
-// ground to the right and below, the step before its door, its chimney and
-// the smoke that rises from it.
+// choices are the same at every size. The rectangle holds all that is seen of
+// a building from above and in front, its roofs and below them its fronts; of
+// a house, what its volumes leave of it shows the ground: its garden. What it
+// draws may reach up to building_reach(tile) pixels beyond its rectangle: its
+// shadow on the ground to the right and below, the step before its door, its
+// chimney and the smoke that rises from it.
 //
 // Every building is seen in one projection: a point z pixels above the
 // ground at a depth gy (on the map, down the screen) is drawn z rows above
@@ -26,22 +29,22 @@
 // circle (the top of a chimney, of a tower, of a stack); a wall that faces
 // east or west is not seen; and a line that runs straight back, on the
 // ground or along a roof, runs straight up the screen. Roofs rise 0.9 of
-// their run: a gable that faces the front stands 0.9 of half the front's
-// width above its eaves, and its roof runs straight back from it to the top
-// of the rectangle, which must leave it a tile and a half (else the house
-// has its gable along the front); the pyramids of slate on towers are
-// steeper, and their north faces are not seen.
+// their run: a gable that faces the front stands 0.9 of half its width above
+// its eaves, and its roof runs straight back from it; the cones and pyramids
+// of towers are steeper, and their north faces are not seen. Where the roofs
+// of a house meet, the nearer surface is drawn, so that a lower roof runs into
+// a higher one in a valley.
 //
-// How a front is laid out: its places for windows are one to a tile, an odd
-// number of them, the door in the middle one. Which of them have windows is
-// a row of an elementary automaton that treats its left and its right
-// neighbour alike (rule 90 or 150), run for a few steps from a start that is
-// its own mirror image: so every front is symmetric about its door, and the
-// fronts of a street differ. The braces of a timber frame are set the same
-// way. Majority rules grow the masses of tone on roofs and walls, and the
-// moss of old ones; the puffs of smoke from a chimney are the waves of a
-// cyclic automaton that has settled, carried up in a loop of kSmokeFrames
-// frames.
+// How a front is laid out: its places for windows are one to a tile, laid
+// about its middle or its door (an odd number of them about a door, the door
+// in the middle one). Which of them have windows is a row of an elementary
+// automaton that treats its left and its right neighbour alike (rule 90 or
+// 150), run for a few steps from a start that is its own mirror image: so
+// every front is symmetric about its middle or its door, and the fronts of a
+// street differ. The braces of a timber frame are set the same way. Majority
+// rules grow the masses of tone on roofs and walls, and the moss of old ones;
+// the puffs of smoke from a chimney are the waves of a cyclic automaton that
+// has settled, carried up in a loop of kSmokeFrames frames.
 #pragma once
 
 #include <cstdint>
@@ -70,12 +73,15 @@ struct Building {
     int w = 0, h = 0;  // its size in tiles
     // How it looks: each a place in its list of building_choices(), and
     // each left at -1 made by the building's seed.
-    int storeys = -1;  // 0 one storey, 1 two
+    int storeys = -1;  // 0 one storey, 1 two (a house: of its main block)
     int wall = -1;     // 0 timber frame and plaster, 1 stone, 2 brick, 3 boards
     int roof = -1;     // 0 wooden shakes, 1 slate, 2 clay pantiles, 3 thatch
-    int shape = -1;    // 0 the gable along the front, 1 hipped, 2 the gable facing the front (where its roof has room: see above)
+    int shape = -1;    // of the main roof: 0 the gable along the front, 1 hipped, 2 the gable facing the front (where it has room)
     int paint = -1;    // of shutters and doors: 0 green, 1 blue, 2 red, 3 ochre
     int smoke = -1;    // 0 a cold chimney, 1 smoke rises from it
+    int plan = -1;     // a house: 0 a block, 1 an L (a wing toward the street at one end), 2 a T (a wing in the middle, its
+                       // gable to the street), 3 a U (wings at both ends), 4 a tower at a front corner
+    int adds = -1;     // a house: how many more parts (0 to 3): a wing behind, an annex on a side, a porch, a turret
     // 0: the map's seed and the building's place choose
     uint64_t seed = 0;
     bool operator==(const Building& o) const;
@@ -91,11 +97,13 @@ const std::vector<BuildingKind>& building_kinds();
 const BuildingKind* find_building_kind(std::string_view name);
 
 // The choices a kind of building has, by the names that maps written as text
-// use. A house: "storeys" 1 or 2; "wall" timber, stone, brick, boards;
-// "roof" shakes, slate, pantiles, thatch; "shape" gable, hip, facing; "paint"
-// green, blue, red, ochre; "smoke" no, yes. The value of a choice is its
-// place in the list (storeys: one less than the number). Empty for a kind
-// that does not exist.
+// use. A house: "storeys" 1 or 2 (of its main block); "wall" timber, stone,
+// brick, boards; "roof" shakes, slate, pantiles, thatch (its main block's:
+// other parts may differ); "shape" gable, hip, facing (of its main roof);
+// "paint" green, blue, red, ochre; "smoke" no, yes; "plan" block, ell, tee,
+// you, tower; "adds" 0 to 3 (more parts). The value of a choice is its place
+// in the list (storeys: one less than the number). Empty for a kind that does
+// not exist.
 struct BuildingChoice {
     const char* key;
     std::vector<const char*> values;
@@ -109,9 +117,9 @@ int building_choice(const Building& b, std::string_view key);
 // pixels, if anything is. (A town wall needs room for its court, which is
 // measured in pixels; the walls are of the same size in tiles at every size
 // of tile, so what is refused at one size is refused at the others. A house
-// asked for a gable facing the front where its roof has no room to run back
-// is refused, the reason naming the height it needs; left to its seed, such
-// a house has its gable along the front.)
+// asked for what its rectangle has no room for, a plan, two storeys, a gable
+// facing the front, more parts, is refused, the reason naming the size it
+// needs; what is left to its seed, the seed chooses so that it fits.)
 bool check_building(const Building& b, int W, int H, std::string& error, int tile = kBuildingTile);
 // The building with every choice made: those left to the seed decided by it,
 // and the seed itself set. The choices do not depend on the size of the tiles.
@@ -134,6 +142,10 @@ struct BuildingOpening {
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // [x0, x1) x [y0, y1)
 };
 std::vector<BuildingOpening> building_openings(const Building& b, uint64_t map_seed, int tile = kBuildingTile);
+// The parts of a house besides its main block, as its plan lays them out:
+// "wing" (each wing toward the street), "wing behind", "annex", "porch",
+// "tower" (of a house of plan tower), "turret". Empty for other kinds.
+std::vector<std::string> house_parts(const Building& b, uint64_t map_seed);
 // How many frames the buildings of a map have: kSmokeFrames if smoke rises
 // from any of them, else 1.
 int building_frames(const std::vector<Building>& list, uint64_t map_seed);
@@ -148,8 +160,10 @@ struct Box {
 // size). Two buildings of a map may not stand on one tile.
 std::vector<Box> building_ground(const Building& b, uint64_t map_seed, int tile = kBuildingTile);
 // Where a thing of the detail layer may not stand, in pixels of the map of
-// tiles of `tile` pixels: what the buildings stand on, with their shadows,
-// steps and chimneys (the smoke may drift over things).
+// tiles of `tile` pixels: of a house, every pixel it draws but its smoke
+// (which may drift over things), as runs along the rows, so that its garden
+// takes things; of the other kinds, what they stand on, with their shadows,
+// steps and chimneys.
 std::vector<Box> building_keep_out(const std::vector<Building>& list, uint64_t map_seed, int tile = kBuildingTile);
 
 }  // namespace spritegen::tiles

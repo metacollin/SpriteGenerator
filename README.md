@@ -661,30 +661,32 @@ The scale is that of the tiles, and close to the proportions of the towns of
 would be a tile wide and one and a half high, a storey is two tiles of
 front, a door is a tile wide and one and a half high, and a roof shows two
 to four tiles. The rectangle holds all that is seen of a building from above
-and in front, its roof and below that its front, and hides the ground under
-it. Its shadow, the step before its door and the smoke of its chimney reach
-a little beyond it.
+and in front, its roofs and below them its fronts; what a house leaves of it
+is its garden, where the ground shows and the things of the detail layer
+grow. Its shadow, the step before its door and the smoke of its chimney
+reach a little beyond it.
 
 Every building is seen as the ground is: from above, with what stands up
 seen from the front, and a pixel of height lifts a point a pixel up the
-screen. A wall that faces the front shows its face straight on, and the
-roof above it its slopes as seen from above. A ridge that runs along the
-front is a line across the screen; a gable that faces the front stands
-straight on, with the ridge and the eaves running from it straight up the
-screen and the far gable showing as an upturned V at the top. The roofs of
-towers are pyramids seen from above. The stack of a hall is a cylinder (see
-Objects and machines): its top is a whole ring round its mouth, its bands of
-stone and courses of brick are the front halves of circles, as the edge of
-its crown is, its foot follows the slope of the roof it stands on, and its
-shade falls on the roof by the light that casts every other shadow.
+screen. A wall that faces the front shows its face straight on, a wall that
+faces east or west is not seen, and a roof shows its slopes as seen from
+above. A ridge that runs along the front is a line across the screen; a
+gable that faces the front stands straight on, with the ridge and the eaves
+running from it straight up the screen. The roofs of towers are cones and
+pyramids seen from above. The stack of a hall is a cylinder (see Objects and
+machines): its top is a whole ring round its mouth, its bands of stone and
+courses of brick are the front halves of circles, as the edge of its crown
+is, its foot follows the slope of the roof it stands on, and its shade falls
+on the roof by the light that casts every other shadow.
 
 ![A town at the scale of its houses](docs/tiles/town.png)
 
 A map lists its buildings after its keys:
 
 ```
-building house 1 0 5 6
-building house 7 1 5 5 wall stone roof slate shape facing storeys 2
+building house 1 1 6 7
+building house 8 0 7 8 plan ell adds 2 wall stone roof slate shape facing
+building house 16 1 7 7 plan you storeys 2
 ```
 
 that is the kind, the top left tile, the width and the height in tiles, then
@@ -693,58 +695,166 @@ chooses. Buildings may not stand on the same tiles.
 
 | kind | tiles | choices |
 | --- | --- | --- |
-| `house` | 3 to 12 wide, 4 to 10 high | `wall` (`timber`, `stone`, `brick`, `boards`), `roof` (`shakes`, `slate`, `pantiles`, `thatch`), `shape` (`gable`: the ridge along the front; `hip`; `facing`: the gable facing the front, which needs room behind it, see below), `storeys` (`1`, `2`; two need five tiles of height), `paint` (of shutters and doors: `green`, `blue`, `red`, `ochre`), `smoke` (`no`, `yes`) |
+| `house` | 3 to 12 wide, 4 to 10 high | `plan` (`block`, `ell`, `tee`, `you`, `tower`: see below), `adds` (`0` to `3`: how many more parts), `storeys` (`1`, `2`: of the main block), `wall` (`timber`, `stone`, `brick`, `boards`) and `roof` (`shakes`, `slate`, `pantiles`, `thatch`), those of the main block (other parts may differ), `shape` (of the main roof: `gable`, its ridge along the front; `hip`; `facing`, its gable to the front), `paint` (of shutters and doors: `green`, `blue`, `red`, `ochre`), `smoke` (`no`, `yes`) |
 | `rampart` | 12 to 64 wide, 14 to 64 high | a town wall round a court, with a tower at each corner and a gatehouse in the south wall: `wall` (`stone`, `brick`), `roof` (of the towers: `battlements`, `slate`), `storeys` (`1`: three tiles high, `2`: four), `paint` (of the banners) |
 | `hall` | 5 to 16 wide, 5 to 12 high | a hall of the machine age with tall arched windows and a stack of brick: `wall` (`brick`, `iron`), `roof` (`tin`, `copper`, `slate`), `shape` (`gable`, `lantern`: a row of louvres along the ridge), `storeys`, `paint` (of the door), `smoke` (from the stack) |
 | `module` | 3 to 12 wide, 3 to 10 high | a module of a station: `wall` (`plating`, `housing`), `shape` (of its roof: `vents`, `solar`), `storeys`, `paint` (its lights: `cyan`, `amber`, `green`, `red`) |
 
-A gable that faces the front needs depth behind it for its roof to run
-back: a house of one storey needs 5 tiles of height when it is 3 tiles
-wide, 6 when 4 or 5 wide, 7 when 6 to 8 wide, and more when wider; one of
-two storeys a tile or two more. A house without that room has its ridge
-along the front where the map leaves the shape to the seed, and one storey
-where the map asks for the gable to face the front but leaves the storeys
-to the seed; a house that asks for what does not fit is refused, and the
-message names the height it needs.
+#### Houses
+
+Houses are seen from the south and from above with their tops at a half: a
+run straight back on the ground shows half as long as it is, a height and a
+width as they are. So a tile of a house's rectangle holds a metre of ground
+across and two metres back; the top of a block shows half as deep as the
+block is, its walls stand at their full height, and a round tower stands on
+an ellipse twice as wide as it is deep. The view is anchored at the front
+edge of the rectangle, so the footprint of a house shrinks toward its front
+and the foot of a front on that edge stands where the map has it. Houses are
+laid out in metres, by constants that can be retuned together: the walls of
+a storey are 2 metres high (of two, 3.7), roofs rise 0.9 of their run and
+the roofs of towers 1.75, the eaves reach an eighth of a metre past the
+walls, a main block is 2.5 to 4.5 metres deep (4 of two storeys), wings
+stand 2 to 4.5 metres out before it. The objects, the lines and the other
+buildings are still seen with their ground in full; the shadows of all of
+them fall alike on the screen (below).
+
+A house is a few volumes on a plan. A small grammar grows the plan from the
+seed and the rectangle: a main block of one or two storeys, and as the plan
+and the room allow,
+
+* wings toward the street: one at an end (`ell`), one in the middle with its
+  gable to the street (`tee`), or one at each end with a court between them
+  (`you`);
+* or a tower at a front corner (`tower`), round under a cone or square under
+  a pyramid, rising a storey or so above the main eaves, its point above the
+  main ridge;
+* and up to three more parts (`adds`): a wing behind, whose gable runs back
+  and shows above the main roof; an annex on a side (a pair of them,
+  mirrored, on a `tee` or a `you`), under a lean-to where one fits below the
+  main eaves, else under a gable of its own; a porch at the door, a small
+  gable on two posts; a turret at a front corner.
+
+Each volume has its own storeys, roof and materials. A wing may be lower
+than the main block and an annex is; a wing may be of stone on a house of
+timber or of boards, an annex of boards, under shakes, a tower of stone or
+brick under slate. A wing's ridge stays under the main ridge and runs into
+its slope. The rules of the grammar are rules of room: what rises above the
+main block's back (its roof, a wing behind, the point of a tower) and what
+stands before its front (wings, a tower, a porch) share the height of the
+rectangle with the depth of the main block; a gable to the front rises with
+the width of its block, so it is no wider than the height allows; every
+volume stays inside the rectangle on the screen (its ridges, its chimney and
+the point of its tower too), and its shadow within the reach (a tall house
+keeps a little away from the east edge). What is left is garden: beside the
+wings, behind the house where its roofs are low, above a block that does not
+fill its rectangle.
+
+![Houses of every plan](docs/tiles/houses.png)
+
+The door is in the front of the main block (in its middle where that shows
+whole, else in the middle of what a wing or a tower leaves of it) or of a
+wing (a `tee`'s, and now and then an `ell`'s), on the street side, with
+nothing between it and the street, and a step of stone before it. A `tee` or
+a `you` is its own mirror image: its wings, annexes and fronts come in
+mirrored pairs, and its porch, wing behind and chimney stand on its axis. An
+`ell`, an annex at one side or a tower make a house that is not, as they
+should.
+
+The volumes are solids (see Objects and machines), drawn in the view of
+houses: walls whose tops follow their roofs, and roofs made of planes, each of which
+knows where a point lies on it, along its eaves and up the slope from them.
+A roof whose ridge runs along the front and a hip are prisms; a gable that
+faces the front and a lean-to are slabs, so that the gable's triangle of
+wall shows under them; a tower's roof is a cone or a pyramid. Where two roofs
+meet, the nearer surface is drawn, so the valleys where a lower roof runs
+into a higher one, and the hips where the slopes of one roof meet, come from
+the geometry, without being drawn. The eaves reach a little past the walls
+and show their boards, a gable to the front its barge boards. A chimney is a
+box of brick under a cap of stone, on the main ridge or at a gable end, its
+flue a slot in its cap (never a dot).
+
+A front faces the south, so it is drawn straight on: a frame of timber
+filled with plaster (posts, rails and braces), stone in courses with quoins
+at its corners, brick in its bond, or boards, over a plinth of stone;
+windows with their frames, bars and sills, shutters and boxes of flowers,
+and the door, all drawn flat in the skin of the wall. The roofs are of wooden shakes, slate, clay pantiles
+or thatch, their courses laid on each slope along its eaves: on a slope that
+faces the south a course is a row of the screen, on one that faces east or
+west a column, on a cone a level ring (the front half of an ellipse on the
+screen); the courses of a roof's slopes lie at the same heights, so they
+meet in its hips. In each course the butt catches the light and the course
+above shades its top. Each slope takes its tone from the light: those that
+face the west and the north lit, those that face the east in shade, and one
+part shades another where it stands between it and the light (a tower, a
+chimney). A slope that faces the north is steeper than the view and is not
+seen. Their shadow falls as the objects' and the poles' do, 0.4 of the
+height to the east and 0.2 of it to the south on the screen, in two steps:
+the light of the view of houses is set so that it does (on their ground,
+which shows at a half, it falls 0.4 of the height to the south).
+
+Each front has a place for a window on every tile of it, laid about its
+middle, or about the door (an odd number then, the door in the middle one).
+Which places have one is a row of a one-dimensional automaton that treats
+its left and its right neighbour alike (rule 90 or 150), run for a few steps
+from a start that is its own mirror image: every front is symmetric about
+its middle or its door, and no two in a street are alike. The ground floor
+of the main block shows where nothing stands before it, its upper floor also
+above whatever is lower than its sills, its windows over those below. The
+braces of a timber frame are set by the same rule. Buildings age with the
+map (`weather`): moss gathers where the damp stays (low on the slopes, on
+the slopes in shade), shingles fall, plaster comes away from the wattle. In
+frost their roofs are under snow, with icicles at the eaves; at dusk (the
+biome `twilight`) their windows are lit, never as a pair: in no row of
+windows are two lit alone that are mirror images about the door or the
+middle of their front (a third is lit, or one put out). Smoke rises from the
+chimneys of some houses and the stacks of halls, in the loop of eight
+frames; the lights of modules run along a band under their roofs, and their
+beacons blink.
+
+What a map asks of a house must fit its rectangle: a plan, two storeys, a
+gable to the front, more parts. A house that asks for what does not fit is
+refused, and the message names the width or the height it needs (a `you` 5
+tiles wide needs 6; a gable to the front on a house 7 tiles wide, one
+storey, 5 tiles of height); what the map leaves to the seed, the seed
+chooses so that it fits: a house without room for two storeys of the plan it
+asks for has one. `house_parts` names the parts of a house besides its main
+block, and the JSON of a baked map lists them.
+
+![The town at dusk](docs/tiles/town_dusk.png)
+
+The town has three rows of houses on rectangles of 5 to 8 tiles wide and 5
+to 7 deep (36 x 25 tiles in all), with streets of cobbles before them, a
+street from the north crossing them, a square of mosaic, and a canal with a
+quay along its east side; pickets run across the gaps between the houses of
+a row, along their fronts.
 
 A rampart stands on the ring of its walls: the court inside is the map's,
 and houses may stand in it. Its north wall shows its walk and the face it
 turns to the court, its side walls their walks, its south wall its walk and
 its outer face with the gate; the far side is drawn before every other
-building, the near side in its turn.
+building, the near side in its turn. The doors of halls and modules are in
+the middle of their fronts, which are their own mirror images.
 
 ![A walled town: a rampart with towers and a gatehouse, a moat, houses in the court](docs/tiles/walled.png)
-
-A house's door is in the middle of its front (and so are the doors of halls
-and modules), and it has a place for a window on every tile of its front.
-Which places have one is a row of a
-one-dimensional automaton that treats its left and its right neighbour alike
-(rule 90 or 150), run for a few steps from a start that is its own mirror
-image: every front is symmetric about its door, and no two in a street are
-alike. The braces of a timber frame are set by the same rule. Buildings age
-with the map (`weather`): moss gathers where the damp stays (low on the
-slopes, on the slopes in shade), shingles fall, plaster comes away from the
-wattle. In frost their roofs are under snow, with icicles at the eaves; at
-dusk (the biome `twilight`) their windows are lit. Smoke rises from the
-chimneys of some and the stacks of halls, in the loop of eight frames; the
-lights of modules run along a band under their roofs, and their beacons
-blink.
-
-![The town at dusk](docs/tiles/town_dusk.png)
 
 A baked map with buildings has a layer `standing` after its ground and its
 lines: the buildings, with the objects among them (see Objects and machines),
 cut into tiles, every different tile once, with eight frames where smoke
-moves. The JSON lists every building with its choices, the tiles it stands on
-(`ground`) and where its door and windows are (`openings`, in pixels of the
-map), so that a game can put the way in at the door. The things of the detail
-layer keep clear of buildings. In C++, `draw_buildings` draws the buildings of
-a map over a transparent picture, `draw_standing` the buildings and the
-objects together, `building_openings` says where a door is, and `render_map`
-draws a whole map (ground, what stands and things) without baking it.
-`tilegen buildings` writes the town in every palette and at three ages, its
-smoke in motion, every wall and roofing of a house in each shape, the walled
-town, and the halls, modules and ramparts in their choices.
+moves. The JSON lists every building with its choices (and a house its
+parts), the tiles it stands on (`ground`) and where its door and windows are
+(`openings`, in pixels of the map, the door first), so that a game can put
+the way in at the door. The things of the detail layer keep clear of
+buildings: of a house, of every pixel it draws (its smoke aside), so that its
+garden takes things. In C++, `draw_buildings` draws the buildings of a map
+over a transparent picture, `draw_standing` the buildings and the objects
+together, `building_openings` says where a door is, `house_parts` what a
+house is made of, and `render_map` draws a whole map (ground, what stands and
+things) without baking it. `tilegen buildings` writes the town in every
+palette and at three ages, its smoke in motion, every wall and roofing of a
+block in each shape of its main roof, contact sheets of houses over many
+seeds and every plan at 32 and at 16 pixels, a sheet of the roofs and where
+they meet, the walled town, and the halls, modules and ramparts in their
+choices.
 
 ### Lines
 
@@ -773,7 +883,7 @@ line: the usual rule of autotiles.
 **What a tile may know.** Inside a tile the runs meet at its **node**: in the
 middle of the tile across and, for a line that stands up, low in it (on row
 25 of 32 for a fence), so that a post standing there stays in its own tile.
-What stands is seen as buildings are: a point z pixels above the ground at
+What stands is seen as the objects are: a point z pixels above the ground at
 row gy is drawn on row gy - z. A tile is drawn from two kinds of pieces:
 
 * its **node**: what the tile draws by itself from its own mask and fitting (a
@@ -1101,7 +1211,8 @@ with grain rather than a dark mouth.
 
 Objects are built of solids, as the stack of a hall is: boxes, cylinders that
 stand or lie, round bars in any direction (braces, rungs, rods), cones,
-pyramids, domes, discs and rings, in the one projection. A pixel shows the
+pyramids, domes, discs and rings, in a view: the objects' shows the ground in
+full (houses show theirs at a half: see Houses). A pixel shows the
 first point of a solid that its ray meets, coming from the viewer: a point z
 pixels up at depth gy is drawn z rows higher and keeps the depth gy + z, and
 only a nearer point may take its place, so a nearer part stays in front
@@ -1429,13 +1540,38 @@ that share it.
   forest and never under a roof, every walk of a hedge maze can be reached
   from its gate, every part of the cave can be reached from the sky.
 * `buildings_draw`, `buildings_kinds`, `buildings_bake` and the others check
-  that a building draws inside its rectangle and reach, that its front is
-  solid and a mirror image about its door, that a rampart leaves its court
-  clear, that smoke rises two pixels a frame and comes round in eight
+  that a building draws inside its rectangle and reach, that its door is
+  solid and the first of its openings, that a rampart leaves its court
+  clear, that the fronts of halls and modules are mirror images about their
+  doors, that smoke rises two pixels a frame and comes round in eight
   frames, that a baked map with buildings is its ground with the buildings
   drawn over it, in every frame, that no thing stands on a building, and
   that a map with buildings reads back from text.
-* `solids` checks the solids of the one projection: a level circle at
+* The houses (`houses_plans` and the others): every plan, shape of the main
+  roof, number of storeys and of more parts, on rectangles of several sizes,
+  keeps its volumes inside the rectangle on the ground and on the screen,
+  overlapping only where a part joins the main block, every one under a
+  roof, a wing behind showing above the main roof, with one door, the first of its openings, on a front that faces the
+  street and nothing between it and the street; drawn at 16, 24 and 32
+  pixels it stays inside its rectangle and reach, comes out the same twice,
+  and its choices do not depend on the size. Over every rectangle a house
+  may have and every choice, what is not refused is laid out as it was
+  settled (its plan, as many more parts), its chimney on the screen too. A `tee` or a `you` drawn at 16
+  pixels is its own mirror image, solid pixel for pixel; every front has its
+  windows mirrored about its middle or its door. On each slope of a roof the
+  courses run along its eaves (a row of the screen on a slope that faces the
+  south, a column on one that faces east or west) and meet in the hips;
+  where a wing's roof runs into a main roof, the nearer surface is drawn
+  whatever the order. Over 60 seeds on a rectangle, every plan comes, and
+  some 50 silhouettes at 16 pixels; over 300 houses no row of windows shows
+  two lit alone as a mirrored pair. Maps with plans read back from text,
+  what does not fit is refused naming the size it needs (which is enough),
+  and the town baked is the town drawn whole. In the view of houses
+  (`houses_view`) a level circle is an ellipse twice as wide as it is deep,
+  the top of a box shows half as deep and its front as tall, and the shadow
+  of a post ends 0.4 of its height east and 0.2 south on the screen, as in the
+  view of the objects, which is still exactly what it was.
+* `solids` checks the solids in the view of the objects: a level circle at
   height z is the circle on the ground moved up z rows, a band round an
   upright cylinder is the front half of a circle, the nearer part stays
   whatever the order the parts are drawn in, and shadows follow the rule of

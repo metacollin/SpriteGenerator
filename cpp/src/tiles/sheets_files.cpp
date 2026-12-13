@@ -364,7 +364,15 @@ std::string baked_json(const Baked& b, const std::string& base) {
             const int v = building_choice(bd, c.key);
             if (v >= 0 && v < static_cast<int>(c.values.size())) s += ", " + quoted(c.key) + ": " + quoted(c.values[static_cast<std::size_t>(v)]);
         }
-        s += ", \"seed\": " + std::to_string(bd.seed) + ", \"ground\": [";
+        s += ", \"seed\": " + std::to_string(bd.seed);
+        if (bd.kind == "house") {
+            // the parts of a house besides its main block
+            s += ", \"parts\": [";
+            const std::vector<std::string> parts = house_parts(bd, b.seed);
+            for (std::size_t q = 0; q < parts.size(); ++q) s += std::string(q ? ", " : "") + quoted(parts[q]);
+            s += "]";
+        }
+        s += ", \"ground\": [";
         const std::vector<Box> ground = building_ground(bd, b.seed, b.T);
         for (std::size_t g = 0; g < ground.size(); ++g)
             s += std::string(g ? ", " : "") + "[" + num(ground[g].x0) + ", " + num(ground[g].y0) + ", " + num(ground[g].x1) + ", " + num(ground[g].y1) + "]";

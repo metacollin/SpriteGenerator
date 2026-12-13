@@ -128,7 +128,8 @@ void usage(FILE* f) {
                  "  lines    lines across tiles: every kind and design at 32, 24 and 16 pixels in four worlds and two\n"
                  "           styles, the static sets, the conduits in motion, poles with wires, the scenes with lines\n"
                  "  buildings buildings designed whole from their footprints: the town in every palette and at\n"
-                 "           three ages, its smoke in motion; every wall, roof and shape of a house\n"
+                 "           three ages, its smoke in motion; every wall, roof and shape of a house; contact sheets of\n"
+                 "           houses over many seeds and every plan at 32 and 16 pixels; the roofs and where they meet\n"
                  "  objects  objects among the buildings (crates, barrels, lamps, signs, goods, boilers, tanks, engines,\n"
                  "           machines, consoles, racks, antennas, coils): every kind with all its choices at 32, 24 and 16\n"
                  "           pixels in four worlds and two styles, generated machines of the works and of the station over\n"
@@ -1591,8 +1592,10 @@ void run_machine(const Options& o) {
 
 // Buildings designed whole from their footprints, at the scale of the tiles:
 // the town in every palette and at three ages, its smoke in motion; every
-// wall and roofing of a house in each of the three shapes of roof; one house
-// in the weathers and the lights of the palettes.
+// wall and roofing of a house in each of the three shapes of its main roof;
+// contact sheets of houses over many seeds and every plan at 32 and at 16
+// pixels; the roofs and where they meet; one house in the weathers and the
+// lights of the palettes.
 void run_buildings(const Options& o) {
     const uint64_t seed = o.seed;
     const std::vector<Biome>& all = biomes();
@@ -1645,11 +1648,12 @@ void run_buildings(const Options& o) {
         }
         save_animation(o.out + "/town_motion", frames, kFrameMs / 10);
     }
-    // every wall and roofing in each shape of roof: a house on a patch of grass by a street
-    const auto alone = [&](const Building& house, const std::string& biome, int weather) {
+    // a house on a patch of grass by a street, on tiles of T pixels
+    const auto alone_at = [&](const Building& house, const std::string& biome, int weather, int T) {
         MapSpec spec;
-        spec.W = house.w + 2;
-        spec.H = house.h + 3;
+        spec.W = house.x + house.w + 1;
+        spec.H = house.y + house.h + 2;
+        spec.tile = T;
         spec.seed = seed;
         spec.biome = biome;
         spec.weather = weather;
@@ -1660,12 +1664,22 @@ void run_buildings(const Options& o) {
         spec.buildings = {house};
         return render_map(spec, 0);
     };
+    const auto alone = [&](const Building& house, const std::string& biome, int weather) { return alone_at(house, biome, weather, 32); };
     const std::vector<BuildingChoice>& choices = building_choices("house");
     const auto value = [&](const char* key, int v) {
         for (const BuildingChoice& c : choices)
-            if (std::string_view(c.key) == key) return std::string(c.values[static_cast<std::size_t>(v)]);
+            if (std::string_view(c.key) == key && v >= 0 && v < static_cast<int>(c.values.size())) return std::string(c.values[static_cast<std::size_t>(v)]);
         return std::string("?");
     };
+    // what a house is made of, in a line or two
+    const auto about = [&](const Building& house) {
+        const Building s = settled(house, seed);
+        std::string parts;
+        for (const std::string& p : house_parts(house, seed)) parts += (parts.empty() ? "" : ", ") + p;
+        return std::vector<std::string>{value("plan", s.plan) + ", " + value("shape", s.shape) + ", " + (s.storeys ? "two storeys" : "one storey"),
+                                        value("wall", s.wall) + ", " + value("roof", s.roof) + (parts.empty() ? "" : ": " + parts)};
+    };
+    // every wall and roofing in each shape of the main roof: a block of one storey or two, as a house was
     for (int shape = 0; shape < 3; ++shape) {
         std::vector<SheetItem> designs;
         for (int roof = 0; roof < 4; ++roof)
@@ -1674,16 +1688,106 @@ void run_buildings(const Options& o) {
                 house.x = 1, house.y = 1, house.w = 5, house.h = 6;
                 house.wall = wall, house.roof = roof, house.shape = shape;
                 house.storeys = (wall + roof) % 2;
+                house.plan = 0, house.adds = 0;
                 house.seed = seed * 131 + static_cast<uint64_t>(roof * 4 + wall) + 1;
+                std::string why;
+                if (!check_building(house, 20, 20, why)) house.storeys = 0;  // (a gable to the front of two storeys wants more room)
                 designs.push_back({alone(house, "temperate", 0), {value("wall", wall) + ", " + value("roof", roof), house.storeys ? "two storeys" : "one storey"}, 0});
             }
         SheetOptions ds;
         ds.columns = 4;
         ds.zoom = 1;
         save(o.out + "/houses_" + value("shape", shape) + ".png",
-             make_sheet("Houses with the roof's " + std::string(shape == 0 ? "gable along the front" : shape == 1 ? "four sides hipped" : "gable facing the front") +
+             make_sheet("Blocks with the main roof's " + std::string(shape == 0 ? "gable along the front" : shape == 1 ? "four sides hipped" : "gable facing the front") +
                             ": every wall and roofing",
                         designs, ds));
+    }
+    // contact sheets: houses over many seeds and every plan, at 32 and at 16 pixels, each drawn anew for its size
+    for (const int T : {32, 16}) {
+        static const int kSizes[8][2] = {{5, 5}, {6, 6}, {7, 6}, {6, 7}, {8, 7}, {7, 7}, {5, 6}, {8, 6}};
+        std::vector<SheetItem> items;
+        int refused = 0;
+        for (int plan = 0; plan < 5; ++plan)
+            for (int k = 0; k < 8; ++k) {
+                Building house;
+                house.x = 1, house.y = 1;
+                house.w = kSizes[k][0], house.h = kSizes[k][1];
+                house.plan = plan;
+                house.seed = seed * 1009 + static_cast<uint64_t>(plan * 61 + k) + 1;
+                std::string why;
+                if (!check_building(house, house.w + 2, house.h + 3, why, T)) {
+                    ++refused;  // (a U wants a wider rectangle)
+                    continue;
+                }
+                house.smoke = k % 3 == 0 ? 1 : 0;
+                // (on the sheet at 16 pixels a short caption, so that the houses stand close)
+                const Building s = settled(house, seed);
+                items.push_back({alone_at(house, "temperate", 1, T), T == 32 ? about(house) : std::vector<std::string>{value("plan", s.plan) + ", " + value("shape", s.shape)}, 0});
+            }
+        SheetOptions cs;
+        cs.columns = 8;
+        cs.zoom = 1;
+        cs.text_scale = 1;
+        const std::string name = "/houses_contact_" + std::to_string(T) + ".png";
+        save(o.out + name, make_sheet("Houses over many seeds, eight of each plan (block, ell, tee, you, tower), at " + std::to_string(T) + " pixels", items, cs));
+        std::printf("%s: %zu houses (%d plans that do not fit their rectangles left out)\n", name.c_str() + 1, items.size(), refused);
+    }
+    // the roofs: each shape, and where roofs meet (valleys where a lower roof runs into a higher one, hips), at 32
+    // pixels; slate, whose courses show best, on walls of stone or timber
+    {
+        struct Want {
+            int plan, shape, storeys, adds;
+            const char* part;  // a part the house should have ("" none)
+            const char* what;
+        };
+        static const Want kWants[] = {
+            {0, 0, 0, 0, "", "a gable along the front"},
+            {0, 1, 0, 0, "", "a hip: four slopes"},
+            {0, 2, 0, 0, "", "a gable facing the front"},
+            {1, 0, 0, 0, "", "an ell: the wing's roof runs into the main slope"},
+            {2, 1, 0, 0, "", "a tee on a hip"},
+            {3, 0, 0, 0, "", "a you: two wings, two valleys each"},
+            {1, 2, 0, 1, "", "a gable to the front, a lower wing"},
+            {0, 0, 0, 1, "wing behind", "a wing behind: its gable runs back"},
+            {0, 0, 1, 1, "annex", "an annex: a lean-to under the eaves, or a gable of its own"},
+            {0, 1, 0, 1, "annex", "an annex against a hip"},
+            {4, 0, 0, 0, "", "a tower: a cone or a pyramid"},
+            {0, 0, 0, 1, "turret", "a turret at a corner"},
+            {0, 0, 0, 1, "porch", "a porch: a small gable on posts"},
+            {1, 1, 1, 2, "", "an ell of two storeys, a lower wing"},
+            {3, 1, 0, 2, "", "a you on a hip, with more"},
+            {2, 2, 0, 1, "", "a tee before a gable to the front"},
+        };
+        std::vector<SheetItem> items;
+        int k = 0;
+        for (const Want& want : kWants) {
+            Building house;
+            house.x = 1, house.y = 1, house.w = 7, house.h = 7;
+            house.plan = want.plan, house.shape = want.shape, house.storeys = want.storeys, house.adds = want.adds;
+            house.roof = 1, house.wall = k % 2 ? 0 : 1, house.smoke = 0;
+            // the first seed whose plan has the part wanted
+            for (uint64_t tries = 0; tries < 200; ++tries) {
+                house.seed = seed * 7919 + static_cast<uint64_t>(k) * 211 + tries + 1;
+                if (std::string(want.part).empty()) break;
+                const std::vector<std::string> parts = house_parts(house, seed);
+                if (std::find(parts.begin(), parts.end(), std::string(want.part)) != parts.end()) break;
+            }
+            std::string why;
+            if (!check_building(house, house.w + 2, house.h + 3, why)) {
+                std::printf("roofs: %s is refused: %s\n", want.what, why.c_str());
+                ++k;
+                continue;
+            }
+            items.push_back({alone(house, "temperate", 0), {want.what, about(house)[1]}, 0});
+            ++k;
+        }
+        SheetOptions rs;
+        rs.columns = 4;
+        rs.zoom = 1;
+        rs.text_scale = 1;
+        save(o.out + "/roofs.png", make_sheet("Roofs: gables, hips, lean-tos, cones and pyramids. Where they meet, the nearer slope is drawn: valleys and hips "
+                                              "come from the geometry",
+                                              items, rs));
     }
     // the walled town in four palettes
     {

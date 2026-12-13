@@ -31,7 +31,10 @@ For every baked map in DIR (a <base>.json of kind "map"):
     that of poles (cut from what is drawn whole) have no two tiles alike;
   * the objects lie on the map, no two on one tile and none on a tile that a
     building stands on (its "ground"), and the map for Tiled lists them in an
-    object group, each with its kind, its rectangle in pixels and its choices.
+    object group, each with its kind, its rectangle in pixels and its choices;
+  * every building has one door, the first of its openings, and its openings
+    lie inside its rectangle; a house has a plan and parts that a house may
+    have.
 For every static set of a line (a <base>.json of kind "lines"):
   * the tiles are the 16 shapes, the fittings and the patterns of each
     straight shape; every tile is in the cell that the formula of the JSON
@@ -368,6 +371,26 @@ def check_map(ck, folder, name, meta):
         ck.expect(apart, f"{where}: two things touch on the sheet of things")
         ck.expect(sorted(set(p[0] for p in things["placed"])) == list(range(len(boxes))), f"{where}: not every thing of the sheet is placed, or a place names none")
         ck.expect(0 <= things["after_layer"] < len(meta["layers"]), f"{where}: the things come after a layer that is not there")
+
+    # The buildings: one door, the first of their openings, which lie inside their rectangles; a house's plan and parts.
+    for b in meta["buildings"]:
+        name = f"the {b['kind']} at {b['x']}, {b['y']}"
+        openings = b["openings"]
+        doors = sum(1 for o in openings if o["door"])
+        ck.expect(doors == 1 and openings[0]["door"], f"{where}: {name} has {doors} doors, and the first of its openings is not one")
+        x0, y0, x1, y1 = b["x"] * T, b["y"] * T, (b["x"] + b["w"]) * T, (b["y"] + b["h"]) * T
+        inside = all(x0 <= o["box"][0] < o["box"][2] <= x1 and y0 <= o["box"][1] < o["box"][3] <= y1 for o in openings)
+        ck.expect(inside, f"{where}: an opening of {name} lies outside its rectangle")
+        if b["kind"] == "house":
+            known = ("wing", "wing behind", "annex", "porch", "tower", "turret")
+            ck.expect(b.get("plan") in ("block", "ell", "tee", "you", "tower") and all(p in known for p in b["parts"]),
+                      f"{where}: {name} has the plan {b.get('plan')} and the parts {b.get('parts')}")
+            # its wings or its tower as its plan has them, and as many kinds of more parts as it says (a pair of annexes on a tee or a you)
+            plan, parts = b.get("plan"), b["parts"]
+            wings = {"ell": 1, "tee": 1, "you": 2}.get(plan, 0)
+            more = set(parts) - {"wing", "tower"}
+            ck.expect(parts.count("wing") == wings and parts.count("tower") == (plan == "tower") and len(more) == int(b.get("adds", "0")),
+                      f"{where}: {name} of plan {plan} with {b.get('adds')} more parts has the parts {parts}")
 
     # The objects: on the map, no two on one tile, none on the ground of a building.
     objects = meta.get("objects", [])

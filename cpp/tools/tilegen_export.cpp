@@ -467,6 +467,39 @@ void run_gallery(const Options& o) {
     report("town.png", render_map(sample("town", seed, "temperate")), "a town at the scale of its houses: houses designed whole from their footprints, cobbled streets, a square, a canal");
     report("town_dusk.png", render_map(sample("town", seed, "twilight")), "the town at dusk: lit windows");
     report("walled.png", render_map(sample("walled", seed, "temperate")), "a walled town: a rampart with towers and a gatehouse, a moat, houses in the court");
+    // Houses of every plan, each on its patch of grass by a street: a block, an ell, a tee, a you, a tower, with more parts.
+    {
+        const struct {
+            int w, h, plan, adds;
+        } kShow[] = {{6, 7, 0, 2}, {7, 8, 1, 2}, {7, 8, 2, 1}, {8, 8, 3, 1}, {7, 7, 4, 1}, {7, 8, 1, 3}};
+        static const char* const kPlan[5] = {"a block", "an ell", "a tee", "a you", "a tower"};
+        std::vector<SheetItem> items;
+        int k = 0;
+        for (const auto& show : kShow) {
+            MapSpec spec;
+            spec.W = show.w + 2;
+            spec.H = show.h + 3;
+            spec.seed = seed;
+            spec.biome = "temperate";
+            spec.style = 0;
+            spec.weather = 1;
+            spec.details = 0;
+            spec.layers = {{"town", std::vector<uint8_t>(static_cast<std::size_t>((spec.W + 1) * (spec.H + 1)), 2)}};
+            for (int j = show.h + 1; j <= spec.H; ++j)
+                for (int i = 0; i <= spec.W; ++i) spec.layers[0].ground[static_cast<std::size_t>(j * (spec.W + 1) + i)] = 3;
+            Building house;
+            house.x = 1, house.y = 1, house.w = show.w, house.h = show.h;
+            house.plan = show.plan, house.adds = show.adds, house.smoke = k % 2;
+            house.seed = seed * 911 + static_cast<uint64_t>(k) + 1;
+            spec.buildings = {house};
+            std::string parts;
+            for (const std::string& p : house_parts(house, seed)) parts += (parts.empty() ? "" : ", ") + p;
+            items.push_back({render_map(spec), {kPlan[show.plan], parts}, 0});
+            ++k;
+        }
+        page.columns = 3;
+        report("houses.png", make_sheet("Houses: volumes on a plan grown from a seed", items, page), "houses of every plan: wings, a tower, a wing behind, annexes, porches, turrets");
+    }
     // The same piece of the walled town at the three sizes of tile, each at its own size.
     {
         std::vector<Image> shots;

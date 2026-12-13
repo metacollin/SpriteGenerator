@@ -28,13 +28,9 @@ V3 unit(const V3& v) {
     return l > 0 ? V3{v.x / l, v.y / l, v.z / l} : V3{0, 0, 1};
 }
 
-// The way to the light: a step of it rises a pixel. And the ray of a pixel,
-// from the point (x, y, 0) of the screen toward the viewer: as t grows, the
-// point comes nearer, and y - z stays the row of the pixel.
-const V3 kToLight{-kShadowEast, -kShadowSouth, 1.0};
-const V3 kView{0, 1, 1};
+// The light of the objects' view, of length 1.
 const V3& light() {
-    static const V3 l = unit(kToLight);
+    static const V3 l = unit(Projection{}.to_light());
     return l;
 }
 
@@ -43,15 +39,17 @@ double arc(double turns, double r) { return turns * detmath::kTau * r; }
 
 }  // namespace
 
-int light_band(const V3& n) {
-    const double b = dot(n, light());
+int light_band(const V3& n, const V3& l) {
+    const double b = dot(n, l);
     return b >= 0.75 ? 7 : b >= 0.15 ? 6 : b >= -0.1 ? 5 : b >= -0.3 ? 4 : b >= -0.6 ? 3 : 2;
 }
+
+int light_band(const V3& n) { return light_band(n, light()); }
 
 double sheen(const V3& n) {
     // half way between the way to the light and the way to the viewer, across the ground
     static const V3 half = [] {
-        const V3 l = light(), v = unit(kView);
+        const V3 l = light(), v = unit(Projection{}.ray());
         return V3{l.x + v.x, l.y + v.y, 0};
     }();
     const double across = std::sqrt(n.x * n.x + n.y * n.y);
@@ -76,13 +74,19 @@ struct Solids::Span {
 
 namespace {
 
-// n . P <= c along the ray o + t d.
+// n . P <= c along the ray o + t d, where c - n . o is `rest`.
 template <class Span>
-void half(Span& s, const V3& n, double c, const V3& o, const V3& d, int face) {
-    const double nd = dot(n, d), rest = c - dot(n, o);
+void half_rest(Span& s, const V3& n, double rest, const V3& d, int face) {
+    const double nd = dot(n, d);
     if (nd > 0) s.at_most(rest / nd, face);
     else if (nd < 0) s.at_least(rest / nd);
     else if (rest < 0) s.none();
+}
+
+// n . P <= c along the ray o + t d.
+template <class Span>
+void half(Span& s, const V3& n, double c, const V3& o, const V3& d, int face) {
+    half_rest(s, n, c - dot(n, o), d, face);
 }
 
 // a t^2 + b t + c <= 0, a > 0: between the roots.
@@ -111,8 +115,8 @@ void in_circle(Span& s, double o1, double d1, double c1, double o2, double d2, d
     quadratic(s, d1 * d1 + d2 * d2, 2 * (e1 * d1 + e2 * d2), e1 * e1 + e2 * e2 - r * r, face);
 }
 
-// The faces of the conditions.
-enum : int { kTopFace = 0, kSouthFace = 1, kSideFace = 2, kEndA = 3, kEndB = 4, kFloorFace = -2, kOtherFace = -3 };
+// The faces of the conditions (the planes of a convex shape: kPlaneFace and up, in their order).
+enum : int { kTopFace = 0, kSouthFace = 1, kSideFace = 2, kEndA = 3, kEndB = 4, kFloorFace = -2, kOtherFace = -3, kPlaneFace = 100 };
 
 V3 minus(const V3& a, const V3& b) { return V3{a.x - b.x, a.y - b.y, a.z - b.z}; }
 V3 scaled(const V3& a, double k) { return V3{a.x * k, a.y * k, a.z * k}; }
@@ -176,6 +180,15 @@ bool Solids::span(const Shape& s, const V3& o, const V3& d, Span& sp) const {
             half(sp, scaled(ax, -1), -dot(s.a, ax), o, d, kEndA);
             break;
         }
+        case Shape::convex:
+            for (std::size_t k = 0; k < s.planes.size(); ++k) {
+                // n . (at - o), term by term: a plane and its mirror image across x = m, met by the mirrored ray, give the
+                // same terms (at.x - o.x changes sign with n.x), so the same bits
+                const HalfSpace& h = s.planes[k];
+                const double rest = h.n.x * (h.at.x - o.x) + h.n.y * (h.at.y - o.y) + h.n.z * (h.at.z - o.z);
+                half_rest(sp, h.n, rest, d, kPlaneFace + static_cast<int>(k));
+            }
+            break;
         default:
             return false;
     }
@@ -185,7 +198,8 @@ bool Solids::span(const Shape& s, const V3& o, const V3& d, Span& sp) const {
 
 // ============================================================ shapes ==
 
-Solids::Solids(Pic& p) : p_(p), depth_(p.c.px.size(), lowest()), owner_(p.c.px.size(), -1), facing_(p.c.px.size(), 0) {}
+Solids::Solids(Pic& p, const Projection& view)
+    : p_(p), view_(view), to_light_(view.to_light()), light_(unit(view.to_light())), depth_(p.c.px.size(), lowest()), owner_(p.c.px.size(), -1), facing_(p.c.px.size(), 0) {}
 
 void Solids::open(int shape, std::function<bool(const V3&)> where) {
     if (shape >= 0 && shape < count()) shapes_[static_cast<std::size_t>(shape)].open = std::move(where);
@@ -308,6 +322,15 @@ int Solids::wedge(V3 lo, V3 hi, double back, const Skin& skin) {
     return add(std::move(s), skin);
 }
 
+int Solids::convex(const std::vector<HalfSpace>& planes, V3 lo, V3 hi, const Skin& skin) {
+    Shape s;
+    s.type = Shape::convex;
+    s.planes = planes;
+    s.lo = lo;
+    s.hi = hi;
+    return add(std::move(s), skin);
+}
+
 int Solids::disc(V3 centre, double r, const Skin& skin, double hole) {
     Shape s;
     s.type = Shape::disc;
@@ -323,6 +346,14 @@ int Solids::disc(V3 centre, double r, const Skin& skin, double hole) {
 
 namespace {
 
+// Where the ray o + t d comes up out of a floor z = z0 + slope (y - y0) (above it for any larger t); -inf if it never
+// does.
+double above_floor(double y0, double z0, double slope, const V3& o, const V3& d) {
+    const double rise = d.z - slope * d.y;
+    if (!(rise > 0)) return -kInf;
+    return (z0 + slope * (o.y - y0) - o.z) / rise;
+}
+
 // Is the point inside a solid of revolution (and above its floor)?
 bool in_revolve(const V3& q, const V3& foot, double h, const Profile& radius, double fy0, double fz0, double fs) {
     const double s = q.z - foot.z;
@@ -335,27 +366,31 @@ bool in_revolve(const V3& q, const V3& foot, double h, const Profile& radius, do
 
 void Solids::draw(int id, const Skin& skin) {
     const Shape& s = shapes_[static_cast<std::size_t>(id)];
+    const V3 dir = view_.ray();  // the ray of a pixel, toward the viewer
     const int x0 = static_cast<int>(std::floor(s.lo.x)) - 1, x1 = static_cast<int>(std::ceil(s.hi.x)) + 1;
-    const int y0 = static_cast<int>(std::floor(s.lo.y - s.hi.z)) - 1, y1 = static_cast<int>(std::ceil(s.hi.y - s.lo.z)) + 1;
+    const int y0 = static_cast<int>(std::floor(view_.row(V3{0, s.lo.y, s.hi.z}))) - 1, y1 = static_cast<int>(std::ceil(view_.row(V3{0, s.hi.y, s.lo.z}))) + 1;
     for (int y = y0; y <= y1; ++y)
         for (int x = x0; x <= x1; ++x) {
             if (!p_.in(x, y)) continue;
-            const V3 o{x + 0.5, y + 0.5, 0};
+            const V3 o = view_.ground(x + 0.5, y + 0.5);  // where the ray of the pixel leaves the ground
             Surf f;
+            f.sx = x, f.sy = y;
             double t = 0;
             bool seen = false;
             if (s.type == Shape::revolve) {
                 // from the top down, in steps of a quarter of a pixel, to the first point inside; then halved to the surface
+                // (the stretch of the ray between its foot and its top, within its reach north and south of its axis)
                 const double dx = o.x - s.a.x;
                 if (std::fabs(dx) > s.r) continue;
-                double hi = std::min(s.a.z + s.h, s.a.y + s.r - o.y), lo = std::max(s.a.z, s.a.y - s.r - o.y);
-                if (1 - s.floor_slope > 0) lo = std::max(lo, (s.floor_z0 + s.floor_slope * (o.y - s.floor_y0)) / (1 - s.floor_slope));
+                const double t_top = (s.a.z + s.h - o.z) / dir.z;
+                double hi = std::min(t_top, (s.a.y + s.r - o.y) / dir.y), lo = std::max((s.a.z - o.z) / dir.z, (s.a.y - s.r - o.y) / dir.y);
+                lo = std::max(lo, above_floor(s.floor_y0, s.floor_z0, s.floor_slope, o, dir));
                 if (hi < lo) continue;
-                const auto inside = [&](double tt) { return in_revolve(along(o, kView, tt), s.a, s.h, s.profile, s.floor_y0, s.floor_z0, s.floor_slope); };
+                const auto inside = [&](double tt) { return in_revolve(along(o, dir, tt), s.a, s.h, s.profile, s.floor_y0, s.floor_z0, s.floor_slope); };
                 if (inside(hi)) {
                     t = hi;
                     seen = true;
-                    f.face = hi == s.a.z + s.h ? Face::top : Face::side;
+                    f.face = hi == t_top ? Face::top : Face::side;
                 } else {
                     for (double tt = hi - 0.25; tt >= lo - 1e-9 && !seen; tt -= 0.25) {
                         if (!inside(tt)) continue;
@@ -370,7 +405,7 @@ void Solids::draw(int id, const Skin& skin) {
                     }
                 }
                 if (!seen) continue;
-                f.p = along(o, kView, t);
+                f.p = along(o, dir, t);
                 const double ex = f.p.x - s.a.x, ey = f.p.y - s.a.y, h = f.p.z - s.a.z;
                 if (f.face == Face::top) {
                     f.n = V3{0, 0, 1};
@@ -385,8 +420,8 @@ void Solids::draw(int id, const Skin& skin) {
                     f.v = h;
                 }
             } else if (s.type == Shape::disc) {
-                t = s.a.z;
-                f.p = along(o, kView, t);
+                t = (s.a.z - o.z) / dir.z;
+                f.p = along(o, dir, t);
                 const double ex = f.p.x - s.a.x, ey = f.p.y - s.a.y, d2 = ex * ex + ey * ey;
                 if (d2 > s.r * s.r || d2 < s.hole * s.hole) continue;
                 seen = true;
@@ -396,9 +431,9 @@ void Solids::draw(int id, const Skin& skin) {
                 f.v = ey;
             } else {
                 Span sp;
-                if (!span(s, o, kView, sp)) continue;
+                if (!span(s, o, dir, sp)) continue;
                 t = sp.t1;
-                f.p = along(o, kView, t);
+                f.p = along(o, dir, t);
                 seen = true;
                 switch (s.type) {
                     case Shape::box:
@@ -420,15 +455,14 @@ void Solids::draw(int id, const Skin& skin) {
                         if (sp.face == kTopFace && s.hole > 0 && ex * ex + ey * ey < s.hole * s.hole) {
                             // through the mouth: down to the inside of the far wall
                             Span in;
-                            in_circle(in, o.x, kView.x, s.a.x, o.y, kView.y, s.a.y, s.hole, kSideFace);
+                            in_circle(in, o.x, dir.x, s.a.x, o.y, dir.y, s.a.y, s.hole, kSideFace);
                             if (in.empty()) {
                                 seen = false;
                                 break;
                             }
                             // (the hole goes on below the shape, as a flue goes on down a stack, to the floor)
-                            t = in.t0;
-                            if (1 - s.floor_slope > 0) t = std::max(t, (s.floor_z0 + s.floor_slope * (o.y - s.floor_y0)) / (1 - s.floor_slope));
-                            f.p = along(o, kView, t);
+                            t = std::max(in.t0, above_floor(s.floor_y0, s.floor_z0, s.floor_slope, o, dir));
+                            f.p = along(o, dir, t);
                             const double ix = f.p.x - s.a.x, iy = f.p.y - s.a.y, r = std::max(1e-6, std::sqrt(ix * ix + iy * iy));
                             f.face = Face::inside;
                             f.n = V3{-ix / r, -iy / r, 0};
@@ -499,21 +533,36 @@ void Solids::draw(int id, const Skin& skin) {
                         }
                         break;
                     }
+                    case Shape::convex: {
+                        const int k = sp.face - kPlaneFace;
+                        if (k < 0 || k >= static_cast<int>(s.planes.size())) {
+                            seen = false;
+                            break;
+                        }
+                        const HalfSpace& h = s.planes[static_cast<std::size_t>(k)];
+                        const V3 rel = minus(f.p, h.o);
+                        f.face = h.face;
+                        f.slope = h.slope;
+                        f.n = unit(h.n);
+                        f.u = dot(rel, h.du);
+                        f.v = dot(rel, h.dv);
+                        break;
+                    }
                     default:
                         break;
                 }
                 if (!seen) continue;
             }
-            const double d = f.p.y + f.p.z;
+            const double d = view_.depth(f.p);
             const std::size_t i = p_.at(x, y);
             if (!(d > depth_[i])) continue;
-            f.band = light_band(f.n);
+            f.band = light_band(f.n, light_);
             const Paint paint = skin(f);
             if (paint.ramp == kAir) continue;
             p_.put(x, y, paint.ramp, paint.tone);
             depth_[i] = d;
             owner_[i] = id;
-            facing_[i] = dot(f.n, light()) > 0.05 ? 1 : 0;
+            facing_[i] = dot(f.n, light_) > 0.05 ? 1 : 0;
         }
 }
 
@@ -521,10 +570,7 @@ double Solids::depth(int x, int y) const { return p_.in(x, y) ? depth_[p_.at(x, 
 
 int Solids::owner(int x, int y) const { return p_.in(x, y) ? owner_[p_.at(x, y)] : -1; }
 
-V3 Solids::point(int x, int y) const {
-    const double d = depth(x, y), row = y + 0.5;
-    return V3{x + 0.5, 0.5 * (d + row), 0.5 * (d - row)};
-}
+V3 Solids::point(int x, int y) const { return view_.point(x + 0.5, y + 0.5, depth(x, y)); }
 
 // ============================================================ the light ==
 
@@ -554,24 +600,25 @@ bool Solids::lit(const V3& q, int except) const {
     for (std::size_t k = 0; k < shapes_.size(); ++k) {
         if (static_cast<int>(k) == except) continue;
         const Shape& s = shapes_[k];
+        const V3& L = to_light_;
         double b0 = 0, b1 = 0;
-        if (!through_box(s.lo, s.hi, q, kToLight, 1e-6, b0, b1)) continue;
+        if (!through_box(s.lo, s.hi, q, L, 1e-6, b0, b1)) continue;
         if (s.type == Shape::revolve) {
             for (double t = b0; t <= b1; t += 0.25)
-                if (in_revolve(along(q, kToLight, t), s.a, s.h, s.profile, s.floor_y0, s.floor_z0, s.floor_slope)) return false;
+                if (in_revolve(along(q, L, t), s.a, s.h, s.profile, s.floor_y0, s.floor_z0, s.floor_slope)) return false;
             continue;
         }
         if (s.type == Shape::disc) {
-            const double t = (s.a.z - q.z) / kToLight.z;
+            const double t = (s.a.z - q.z) / L.z;
             if (t <= 1e-6) continue;
-            const V3 at = along(q, kToLight, t);
+            const V3 at = along(q, L, t);
             const double ex = at.x - s.a.x, ey = at.y - s.a.y, d2 = ex * ex + ey * ey;
             if (d2 <= s.r * s.r && d2 >= s.hole * s.hole) return false;
             continue;
         }
         Span sp;
-        if (span(s, q, kToLight, sp) && sp.t1 > 1e-6) {
-            if (s.open && s.open(along(q, kToLight, 0.5 * (std::max(sp.t0, 1e-6) + sp.t1)))) continue;
+        if (span(s, q, L, sp) && sp.t1 > 1e-6) {
+            if (s.open && s.open(along(q, L, 0.5 * (std::max(sp.t0, 1e-6) + sp.t1)))) continue;
             return false;
         }
     }
@@ -621,40 +668,41 @@ void Solids::outline(int first, int last) {
 
 void Solids::shadow(int first, int last, uint8_t core_ink, uint8_t fringe_ink) {
     if (first >= last) return;
-    // the box the shadow may fall in: under the shapes and beyond them, away from the light
+    // the box the shadow may fall in: under the shapes and beyond them, away from the light (on the ground)
+    const V3& L = to_light_;
     double x0 = kInf, y0 = kInf, x1 = -kInf, y1 = -kInf;
     for (int k = first; k < last; ++k) {
         const Shape& s = shapes_[static_cast<std::size_t>(k)];
         x0 = std::min(x0, s.lo.x);
         y0 = std::min(y0, s.lo.y);
-        x1 = std::max(x1, s.hi.x + kShadowEast * std::max(0.0, s.hi.z));
-        y1 = std::max(y1, s.hi.y + kShadowSouth * std::max(0.0, s.hi.z));
+        x1 = std::max(x1, s.hi.x - L.x * std::max(0.0, s.hi.z));
+        y1 = std::max(y1, s.hi.y - L.y * std::max(0.0, s.hi.z));
     }
     const int M = p_.M;
     const int gx0 = std::max(-M, static_cast<int>(std::floor(x0)) - 1), gx1 = std::min(p_.c.w - M - 1, static_cast<int>(std::ceil(x1)) + 1);
-    const int gy0 = std::max(-M, static_cast<int>(std::floor(y0)) - 1), gy1 = std::min(p_.c.h - M - 1, static_cast<int>(std::ceil(y1)) + 1);
+    const int gy0 = std::max(-M, static_cast<int>(std::floor(view_.row(V3{0, y0, 0}))) - 1), gy1 = std::min(p_.c.h - M - 1, static_cast<int>(std::ceil(view_.row(V3{0, y1, 0}))) + 1);
     if (gx0 > gx1 || gy0 > gy1) return;
     const int w = gx1 - gx0 + 1, h = gy1 - gy0 + 1;
     std::vector<uint8_t> core(static_cast<std::size_t>(w) * h, 0);
     const auto in_core = [&](int x, int y) { return x >= gx0 && x <= gx1 && y >= gy0 && y <= gy1 && core[static_cast<std::size_t>(y - gy0) * w + (x - gx0)]; };
     for (int y = gy0; y <= gy1; ++y)
         for (int x = gx0; x <= gx1; ++x) {
-            const V3 g{x + 0.5, y + 0.5, 0};
+            const V3 g = view_.ground(x + 0.5, y + 0.5);
             for (int k = first; k < last; ++k) {
                 const Shape& s = shapes_[static_cast<std::size_t>(k)];
                 double b0 = 0, b1 = 0;
-                if (!through_box(s.lo, s.hi, g, kToLight, 1e-6, b0, b1)) continue;
+                if (!through_box(s.lo, s.hi, g, L, 1e-6, b0, b1)) continue;
                 bool hit = false;
                 if (s.type == Shape::revolve) {
-                    for (double t = b0; t <= b1 && !hit; t += 0.25) hit = in_revolve(along(g, kToLight, t), s.a, s.h, s.profile, s.floor_y0, s.floor_z0, s.floor_slope);
+                    for (double t = b0; t <= b1 && !hit; t += 0.25) hit = in_revolve(along(g, L, t), s.a, s.h, s.profile, s.floor_y0, s.floor_z0, s.floor_slope);
                 } else if (s.type == Shape::disc) {
-                    const double t = s.a.z / kToLight.z;
-                    const V3 at = along(g, kToLight, t);
+                    const double t = (s.a.z - g.z) / L.z;
+                    const V3 at = along(g, L, t);
                     const double ex = at.x - s.a.x, ey = at.y - s.a.y, d2 = ex * ex + ey * ey;
                     hit = t > 1e-6 && d2 <= s.r * s.r && d2 >= s.hole * s.hole;
                 } else {
                     Span sp;
-                    hit = span(s, g, kToLight, sp) && sp.t1 > 1e-6 && !(s.open && s.open(along(g, kToLight, 0.5 * (std::max(sp.t0, 1e-6) + sp.t1))));
+                    hit = span(s, g, L, sp) && sp.t1 > 1e-6 && !(s.open && s.open(along(g, L, 0.5 * (std::max(sp.t0, 1e-6) + sp.t1))));
                 }
                 if (hit) {
                     core[static_cast<std::size_t>(y - gy0) * w + (x - gx0)] = 1;
@@ -668,6 +716,143 @@ void Solids::shadow(int first, int last, uint8_t core_ink, uint8_t fringe_ink) {
             if (in_core(x, y)) p_.put(x, y, core_ink, 4);
             else if ((in_core(x - 1, y) || in_core(x, y - 1)) && p_.get(x, y).ramp != core_ink) p_.put(x, y, fringe_ink, 4);
         }
+}
+
+// ============================================================== roofs ==
+
+namespace {
+
+HalfSpace plane(V3 n, V3 at, Face face = Face::side, int slope = 0, V3 o = {}, V3 du = {1, 0, 0}, V3 dv = {0, 0, 1}) {
+    HalfSpace h;
+    h.n = n, h.at = at, h.face = face, h.slope = slope, h.o = o, h.du = du, h.dv = dv;
+    return h;
+}
+
+// A slope of a roof that falls toward `way` (0 south, 1 east, 2 west, 3 north), its outer surface at z_e over the line
+// of its eaves at `at` (y for a slope that falls south or north, x for one that falls east or west); u runs along the
+// eaves from `from` (x or y), v inward from the eaves.
+HalfSpace slope_plane(int way, double p, double at, double z_e, double from) {
+    switch (way) {
+        case 0: return plane(V3{0, p, 1}, V3{from, at, z_e}, Face::roof, 0, V3{from, at, z_e}, V3{1, 0, 0}, V3{0, -1, 0});
+        case 3: return plane(V3{0, -p, 1}, V3{from, at, z_e}, Face::roof, 3, V3{from, at, z_e}, V3{1, 0, 0}, V3{0, 1, 0});
+        case 1: return plane(V3{p, 0, 1}, V3{at, from, z_e}, Face::roof, 1, V3{at, from, z_e}, V3{0, 1, 0}, V3{-1, 0, 0});
+        default: return plane(V3{-p, 0, 1}, V3{at, from, z_e}, Face::roof, 2, V3{at, from, z_e}, V3{0, 1, 0}, V3{1, 0, 0});
+    }
+}
+
+// The underside of that slope, `t` under it: the points above it are inside.
+HalfSpace under_plane(int way, double p, double at, double z_e, double t) {
+    const HalfSpace s = slope_plane(way, p, at, z_e - t, 0);
+    return plane(V3{-s.n.x, -s.n.y, -s.n.z}, s.at);
+}
+
+// The planes x <= a, x >= a, y <= a, y >= a, z >= a (on the ground of a box: x and y of `at` are not looked at).
+HalfSpace east_of(double a) { return plane(V3{1, 0, 0}, V3{a, 0, 0}); }
+HalfSpace west_of(double a) { return plane(V3{-1, 0, 0}, V3{a, 0, 0}); }
+HalfSpace north_of(double a) { return plane(V3{0, -1, 0}, V3{0, a, 0}); }
+HalfSpace above(double a) { return plane(V3{0, 0, -1}, V3{0, 0, a}); }
+
+}  // namespace
+
+double Roof::ridge() const {
+    const double ze = eaves(), X = x1 - x0 + 2 * over, Y = y1 - y0 + 2 * over;
+    switch (kind) {
+        case gable_x: return ze + pitch * Y / 2;
+        case gable_y: return ze + pitch * X / 2;
+        case hip: return ze + pitch * std::min(X, Y) / 2;
+        case lean_e:
+        case lean_w: return zw + thick;
+        default: return zw + thick;
+    }
+}
+
+double Roof::wall_top(double x, double y) const {
+    switch (kind) {
+        case gable_y: return zw + pitch * std::min(x - x0, x1 - x);
+        case lean_e: return zw - pitch * (x - x0);
+        case lean_w: return zw - pitch * (x1 - x);
+        case lean_s: return zw - pitch * (y - y0);
+        default: return zw;
+    }
+}
+
+int add_roof(Solids& so, const Roof& r, const Skin& skin) {
+    const double p = r.pitch, ov = r.over, t = r.thick;
+    const double X0 = r.x0 - ov, X1 = r.x1 + ov, Y0 = r.y0 - ov, Y1 = r.y1 + ov;
+    const double ze = r.eaves();
+    const HalfSpace south = plane(V3{0, 1, 0}, V3{0, Y1, 0}, Face::south, 0, V3{X0, Y1, 0}, V3{1, 0, 0}, V3{0, 0, 1});
+    const HalfSpace north = north_of(Y0), east = east_of(X1), west = west_of(X0);
+    switch (r.kind) {
+        case Roof::gable_x:
+        case Roof::hip: {
+            std::vector<HalfSpace> planes = {slope_plane(0, p, Y1, ze, X0), slope_plane(3, p, Y0, ze, X0), above(ze - t), south, north, east, west};
+            planes[3].o.z = ze - t;  // the boards of the eaves: v up from their foot
+            if (r.kind == Roof::hip) {
+                planes.push_back(slope_plane(1, p, X1, ze, Y0));
+                planes.push_back(slope_plane(2, p, X0, ze, Y0));
+            }
+            return so.convex(planes, V3{X0, Y0, ze - t}, V3{X1, Y1, r.ridge()}, skin);
+        }
+        case Roof::gable_y: {
+            // two slabs, each a slope with its underside, meeting along the ridge
+            const double xc = (r.x0 + r.x1) / 2;
+            HalfSpace end = south;
+            end.o.z = ze - t;
+            const std::vector<HalfSpace> west_slab = {slope_plane(2, p, X0, ze, Y0), under_plane(2, p, X0, ze, t), east_of(xc), west, end, north};
+            const std::vector<HalfSpace> east_slab = {slope_plane(1, p, X1, ze, Y0), under_plane(1, p, X1, ze, t), west_of(xc), east, end, north};
+            const int first = so.convex(west_slab, V3{X0, Y0, ze - t}, V3{xc, Y1, r.ridge()}, skin);
+            so.convex(east_slab, V3{xc, Y0, ze - t}, V3{X1, Y1, r.ridge()}, skin);
+            return first;
+        }
+        default: {
+            // a lean-to: one slab, its high side against a wall (where its underside is at zw), its eaves on the other
+            HalfSpace end = south;
+            const double top = r.zw + t;
+            std::vector<HalfSpace> slab;
+            V3 lo, hi;
+            if (r.kind == Roof::lean_e) {
+                const double z_e = top - p * (X1 - r.x0);
+                end.o = V3{r.x0, Y1, z_e - t};
+                slab = {slope_plane(1, p, X1, z_e, Y0), under_plane(1, p, X1, z_e, t), west_of(r.x0), east, end, north};
+                lo = V3{r.x0, Y0, z_e - t}, hi = V3{X1, Y1, top};
+            } else if (r.kind == Roof::lean_w) {
+                const double z_e = top - p * (r.x1 - X0);
+                end.o = V3{X0, Y1, z_e - t};
+                slab = {slope_plane(2, p, X0, z_e, Y0), under_plane(2, p, X0, z_e, t), east_of(r.x1), west, end, north};
+                lo = V3{X0, Y0, z_e - t}, hi = V3{r.x1, Y1, top};
+            } else {
+                const double z_e = top - p * (Y1 - r.y0);
+                end.o = V3{X0, Y1, z_e - t};
+                slab = {slope_plane(0, p, Y1, z_e, X0), under_plane(0, p, Y1, z_e, t), north_of(r.y0), end, east, west};
+                lo = V3{X0, r.y0, z_e - t}, hi = V3{X1, Y1, top};
+            }
+            return so.convex(slab, lo, hi, skin);
+        }
+    }
+}
+
+int add_walls(Solids& so, const Roof& r, double z0, const Skin& skin) {
+    const double p = r.pitch;
+    std::vector<HalfSpace> planes = {plane(V3{0, 1, 0}, V3{0, r.y1, 0}, Face::south, 0, V3{r.x0, r.y1, z0}, V3{1, 0, 0}, V3{0, 0, 1}), north_of(r.y0),
+                                     east_of(r.x1), west_of(r.x0), above(z0)};
+    double top = r.zw;
+    switch (r.kind) {
+        case Roof::gable_y:
+            planes.push_back(plane(V3{-p, 0, 1}, V3{r.x0, 0, r.zw}, Face::top));
+            planes.push_back(plane(V3{p, 0, 1}, V3{r.x1, 0, r.zw}, Face::top));
+            top = r.zw + p * (r.x1 - r.x0) / 2;
+            break;
+        case Roof::lean_e: planes.push_back(plane(V3{p, 0, 1}, V3{r.x0, 0, r.zw}, Face::top)); break;
+        case Roof::lean_w: planes.push_back(plane(V3{-p, 0, 1}, V3{r.x1, 0, r.zw}, Face::top)); break;
+        case Roof::lean_s: planes.push_back(plane(V3{0, p, 1}, V3{0, r.y0, r.zw}, Face::top)); break;
+        default: planes.push_back(plane(V3{0, 0, 1}, V3{0, 0, r.zw}, Face::top)); break;
+    }
+    return so.convex(planes, V3{r.x0, r.y0, z0}, V3{r.x1, r.y1, top}, skin);
+}
+
+int add_cone_roof(Solids& so, double cx, double cy, double r, double zw, double pitch, double over, double thick, const Skin& skin) {
+    const double R = r + over, foot = zw - pitch * over, high = thick + pitch * R;
+    return so.revolve(V3{cx, cy, foot}, high, [=](double s) { return s < thick ? R : R * (1 - (s - thick) / (high - thick)); }, skin);
 }
 
 }  // namespace spritegen::tiles::building_detail

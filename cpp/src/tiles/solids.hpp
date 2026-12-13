@@ -1,31 +1,37 @@
-// Tile generator: solids in the one projection (private; shared by the
-// buildings and the objects).
+// Tile generator: solids in a projection (private; shared by the buildings
+// and the objects).
 //
-// Everything that stands is seen in one projection (see buildings.hpp): a
-// point z pixels above the ground at a depth gy (down the screen, toward the
-// viewer, who looks from the south and from above) is drawn z rows above gy.
-// So a level circle stays a circle, a band round an upright cylinder is the
-// front half of a circle, and a wall that faces east or west is not seen.
+// Everything that stands is seen from the south and from above, in a
+// projection (see Projection below): a point z pixels above the ground at a
+// depth gy (down the screen, toward the viewer) is drawn b z rows above where
+// the ground at gy shows, and the ground at gy shows a (gy - yf) rows below
+// or above the front edge yf of its rectangle. The objects are seen with
+// a = b = 1: a level circle stays a circle, a band round an upright cylinder
+// is the front half of a circle. Houses are seen with their tops at a half
+// (a = 0.5): a level circle is an ellipse twice as wide as it is deep, and
+// walls stand as tall. In both a wall that faces east or west is not seen.
 //
 // A solid is drawn by casting a ray through every pixel: the points (x, y, z)
-// whose x and y - z are those of the pixel. What the pixel shows is the first
-// point of the solid that the ray meets, coming from the viewer. Each pixel
-// keeps the depth of what it shows, gy + z (larger is nearer), and a later
-// solid replaces it only where it is nearer: parts may be drawn in any order,
-// and the nearer one stays.
+// whose column and row are those of the pixel. What the pixel shows is the
+// first point of the solid that the ray meets, coming from the viewer. Each
+// pixel keeps the depth of what it shows (b gy + a z: larger is nearer), and
+// a later solid replaces it only where it is nearer: parts may be drawn in
+// any order, and the nearer one stays.
 //
 // A skin says what ink each point of a surface takes. It is told where the
 // point lies on its face (around and along a round one, across and up a flat
-// one) and the tone of the angle between the face and the light, in bands; so
-// courses of brick, the bands of a stack, staves and hoops, rows of rivets,
-// seams and corrugation follow the surface as it curves.
+// one), the pixel it is drawn on, and the tone of the angle between the face
+// and the light, in bands; so courses of brick, the bands of a stack, staves
+// and hoops, rows of rivets, seams and corrugation follow the surface as it
+// curves.
 //
 // The light is that of the lines (lines_internal.hpp): it comes from the
-// north-west and from above, and what stands z pixels up casts its shadow
-// 0.4 z to the east and 0.2 z to the south. The shadow of a solid on the
-// ground is worked out from that light, ray by ray, in two steps (a core, and
-// a fringe of a pixel along its far side); where one solid stands between the
-// light and another, the other is shaded too.
+// north-west and from above, and what stands so many rows up on the screen
+// casts its shadow 0.4 of them to the east and 0.2 of them to the south, on
+// the screen, in every view. The shadow of a solid on the ground is worked
+// out from that light, ray by ray, in two steps (a core, and a fringe of a
+// pixel along its far side); where one solid stands between the light and
+// another, the other is shaded too.
 #pragma once
 
 #include <cstdint>
@@ -47,11 +53,61 @@ struct V3 {
 // south, times z (the rule of the lines and the poles).
 constexpr double kShadowEast = 0.4, kShadowSouth = 0.2;
 
+// ====================================================== the projection ==
+//
+// How a point is seen, said in one place. A point (x, y, z) shows at column
+// x and row yf + a (y - yf) - b z: depth on the ground counts a, a height
+// counts b, and the view is anchored at the row yf, the front edge of the
+// rectangle the picture stands on (where the ground's y is the row), so that
+// a footprint shrinks toward its front. Its depth along the ray of its pixel
+// is b y + a z (larger: nearer the viewer), and that ray runs along (0, b, a).
+// The light stays where the lines and the poles have it on the screen: what
+// rises so many rows casts its shadow 0.4 of them to the east and 0.2 of them
+// to the south, on the screen (on the ground, 0.2 / a of them to the south).
+//
+// The objects are seen with depth on the ground in full (a = b = 1, as
+// everything that stands was at first: the anchor does not matter); houses
+// with their tops at a half (house_view: a = 0.5, b = 1, so that a tile of
+// their ground is a unit across and two deep, and a level circle shows as an
+// ellipse twice as wide as it is deep). What turns a point, a height or a run
+// on the ground into rows of the screen, or compares depths, goes through
+// these, never by hand.
+struct Projection {
+    double a = 1, b = 1;  // what a run straight back on the ground, and a height, count for on the screen
+    double yf = 0;        // the row of the front edge of the rectangle, where the view is anchored
+    double row(const V3& p) const { return a * p.y + (1 - a) * yf - b * p.z; }
+    double depth(const V3& p) const { return b * p.y + a * p.z; }
+    // The way the ray of a pixel runs from the screen toward the viewer: along
+    // it the column and the row stay, and the depth grows.
+    V3 ray() const { return V3{0, b, a}; }
+    // The point of column x at a row and a depth; the point of the ground
+    // (z = 0) on a row.
+    V3 point(double x, double r, double d) const {
+        const double R = r - (1 - a) * yf, n = a * a + b * b;
+        return V3{x, (a * R + b * d) / n, (a * d - b * R) / n};
+    }
+    V3 ground(double x, double r) const { return V3{x, (r - (1 - a) * yf) / a, 0}; }
+    // The rows that a height rises, and that a run straight back on the
+    // ground rises (the same wherever they stand); and the height, and the
+    // run, that rise so many rows.
+    double rows_up(double z) const { return b * z; }
+    double rows_back(double run) const { return a * run; }
+    double height_of_rows(double rows) const { return rows / b; }
+    double run_of_rows(double rows) const { return rows / a; }
+    // The way to the light: a step of it rises a unit.
+    V3 to_light() const { return V3{-kShadowEast * b, -kShadowSouth * b / a, 1.0}; }
+};
+
+// The view of houses, anchored at the row yf: their tops at a half.
+constexpr double kHouseTops = 0.5;
+inline Projection house_view(double yf) { return Projection{kHouseTops, 1.0, yf}; }
+
 enum class Face : uint8_t {
     top,     // what looks up: the top of a box, of a cylinder or a solid of revolution; a disc
     south,   // the south face of a box; the south end of a cylinder that lies north-south
     side,    // the round side of a cylinder or a solid of revolution; the slopes of a pyramid
     inside,  // the inside of the far wall of a hollow cylinder, seen through its mouth
+    roof,    // a slope of a roof (see Roof): u along its eaves, v the run up from them
 };
 
 // A point of a surface, as a skin is told of it.
@@ -74,10 +130,27 @@ struct Surf {
     //   a slope of a pyramid: u east of its middle, v up from its foot;
     //   a rod: u the arc round it from the side that faces up most, v along
     //     it from its first end; its ends: u and v across the end (face
-    //     south).
+    //     south);
+    //   a face of a convex shape: as the plane that makes it says (see
+    //     HalfSpace); a slope of a roof: u along its eaves (east on a slope
+    //     that faces south or north, south on one that faces east or west),
+    //     v the run up from its eaves, across the ground (see Roof).
     double u = 0, v = 0;
     int band = 5;  // the tone of the angle to the light, in bands: 2 (turned away) to 7 (toward it)
-    int slope = 0;  // which slope of a pyramid: 0 south, 1 east, 2 west, 3 north
+    int slope = 0;  // which slope of a pyramid or a roof: 0 south, 1 east, 2 west, 3 north
+    int sx = 0, sy = 0;  // the pixel of the screen it is drawn on (column, row)
+};
+
+// A plane that bounds a convex shape: the points P with n . (P - at) <= 0
+// lie inside (`at` a point of the plane: worked out so, a plane and its
+// mirror image east and west give mirror images, to the last bit). What it
+// tells a skin of the face it makes: what face that is (and which slope, for
+// a roof), and where a point lies on it: u = (P - o) . du, v = (P - o) . dv.
+struct HalfSpace {
+    V3 n, at;
+    Face face = Face::side;
+    int slope = 0;
+    V3 o, du{1, 0, 0}, dv{0, 0, 1};
 };
 
 // The ink a skin gives a point. A ramp of kAir: nothing shows there.
@@ -94,8 +167,11 @@ using Profile = std::function<double(double)>;
 // The tone of the angle between a surface (its outward normal) and the light,
 // in bands: 7 for what faces up, 6 for what faces the west, 4 for a wall that
 // faces the south, 3 for one that faces the east, 2 for what is turned away
-// below.
+// below. (The light of the objects' view; a Solids tells its skins the band
+// of the light of its own view: see Surf.)
 int light_band(const V3& n);
+// The same, by a light given as the way to it, of length 1.
+int light_band(const V3& n, const V3& light);
 // How near a normal comes to reflecting the light toward the viewer, in its
 // direction across the ground (1: the line of a highlight on a round side of
 // metal; 0 for what faces straight up).
@@ -103,7 +179,8 @@ double sheen(const V3& n);
 
 class Solids {
 public:
-    explicit Solids(Pic& p);
+    // On the picture, in a view (that of the objects unless it is given).
+    explicit Solids(Pic& p, const Projection& view = Projection{});
 
     // The shapes. Each draws itself where it is nearer than what is drawn
     // already, and is kept for the shadows; each returns its number. Lengths
@@ -139,6 +216,10 @@ public:
     // console). Its top (Face::top, its normal leaning toward the south) and
     // its south face show; u and v as on a box.
     int wedge(V3 lo, V3 hi, double back, const Skin& skin);
+    // The points inside all the planes: a convex shape that lies within the
+    // box lo, hi (the roofs of houses and the walls under them: see Roof).
+    // Each face is what its plane tells the skin.
+    int convex(const std::vector<HalfSpace>& planes, V3 lo, V3 hi, const Skin& skin);
     // Where a shape is open, for the light and the shadows: a spoked wheel is
     // a disc to the rays of the pixels (its skin leaves the gaps out), and
     // here it lets the light through between its spokes. `where` is asked of
@@ -152,8 +233,10 @@ public:
     int count() const { return static_cast<int>(shapes_.size()); }
     // The picture it draws on.
     Pic& pic() { return p_; }
-    // What a pixel shows: its depth (gy + z; lowest() where no shape is) and
-    // the number of its shape (-1 where none is).
+    // The view it draws in.
+    const Projection& view() const { return view_; }
+    // What a pixel shows: its depth (view().depth of its point; lowest()
+    // where no shape is) and the number of its shape (-1 where none is).
     double depth(int x, int y) const;
     int owner(int x, int y) const;
     static double lowest() { return -std::numeric_limits<double>::infinity(); }
@@ -178,7 +261,8 @@ public:
 
 private:
     struct Shape {
-        enum Type : uint8_t { box, cylinder, lying_x, lying_y, revolve, pyramid, disc, rod, wedge } type = box;
+        enum Type : uint8_t { box, cylinder, lying_x, lying_y, revolve, pyramid, disc, rod, wedge, convex } type = box;
+        std::vector<HalfSpace> planes;  // a convex shape
         V3 a, b;               // box, wedge: lo, hi; cylinder, revolve, pyramid: the foot; lying, rod: its ends; disc: its middle
         double r = 0, h = 0;   // radius (pyramid: half width), height (pyramid: half depth in b.x; rod: its length; wedge: its back)
         V3 axis, across;       // a rod: the way from a to b, and the way round it that u starts from (both of length 1)
@@ -196,12 +280,71 @@ private:
     void draw(int id, const Skin& skin);
 
     Pic& p_;
+    Projection view_;
+    V3 to_light_, light_;  // the way to the light in its view: a step of it rises a unit; of length 1
     std::vector<double> depth_;
     std::vector<int> owner_;
     std::vector<uint8_t> facing_;  // 1 where what is drawn faces the light
     std::vector<Shape> shapes_;
     double floor_y0_ = 0, floor_z0_ = 0, floor_slope_ = 0;
 };
+
+// ============================================================== roofs ==
+//
+// The roofs of houses, each made of convex shapes that the depth plane sorts,
+// so that where two roofs meet the nearer surface is drawn: a lower roof that
+// runs into a higher one meets it in a valley, and the planes of one roof meet
+// in its ridge and its hips, all from the geometry.
+//
+// A roof stands on walls from x0 to x1 and from y0 to y1, whose tops are at
+// zw (a lean-to: the wall it leans on). Its outer surface rises `pitch` of its
+// run from its eaves; the eaves reach `over` past the walls on every side and
+// are `thick` deep, up and down: so much shows of the boards at their edge.
+// Its underside meets the tops of the walls. Its slopes are Face::roof, told
+// which way they face (slope: 0 south, 1 east, 2 west, 3 north) and where a
+// point lies: u along the eaves (east on a slope that faces south or north,
+// south on one that faces east or west, from the end of the eaves), v the run
+// up from the eaves, across the ground (the same for all the slopes of one
+// roof at one height, so that the courses of each run along its eaves and
+// meet the next slope's in the hip or the valley). The ends that face the
+// south (the boards of the eaves, the barge boards of a gable that faces the
+// south) are Face::south, u east of the west end of the eaves, v up from the
+// foot of the boards.
+struct Roof {
+    enum Kind : uint8_t {
+        gable_x,  // the ridge runs east and west; its gables face east and west, and are not seen
+        gable_y,  // the ridge runs north and south: its gable faces the south and is seen whole
+        hip,      // four slopes (over a square, a pyramid)
+        lean_e,   // one slope, against a wall on the west, falling to the east
+        lean_w,   // ... against a wall on the east, falling to the west
+        lean_s,   // ... against a wall on the north, falling to the south
+    };
+    Kind kind = gable_x;
+    double x0 = 0, x1 = 0, y0 = 0, y1 = 0;  // the walls it stands on
+    double zw = 0;                          // the top of the walls; a lean-to: where its underside meets the wall it leans on
+    double pitch = 0.9;
+    double over = 4, thick = 3;
+    // The height of its outer surface over the line of its eaves, and of its ridge (a lean-to: its top, against the wall).
+    double eaves() const { return zw + thick - pitch * over; }
+    double ridge() const;
+    // How high the top of its walls is at (x, y): under a gable that faces the south, the gable; under a lean-to, its slope.
+    double wall_top(double x, double y) const;
+};
+// Adds the shapes of a roof (one for a gable that runs east and west and for a
+// hip, two for a gable that faces the south, one slab for a lean-to); returns
+// the number of the first, the others following.
+int add_roof(Solids& so, const Roof& r, const Skin& skin);
+// Adds the walls under a roof, standing on z0: a box whose top follows the
+// roof's underside, so that the gable of a roof whose ridge runs north and
+// south is a triangle of wall on its south face, and the south face under a
+// lean-to slopes with it. Its south face is Face::south (u east of x0, v up
+// from z0); its top is hidden under the roof.
+int add_walls(Solids& so, const Roof& r, double z0, const Skin& skin);
+// A cone over a round tower of radius r round (cx, cy), its walls' tops at zw:
+// its eaves reach `over` past the walls, a ring of boards `thick` deep, then it
+// rises `pitch` of its run to its point. Its slope is Face::side (u the arc
+// from the front, v up from the foot of the ring).
+int add_cone_roof(Solids& so, double cx, double cy, double r, double zw, double pitch, double over, double thick, const Skin& skin);
 
 // ============================================================ the stack ==
 //

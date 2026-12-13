@@ -273,7 +273,7 @@ int building_reach(int tile) { return scale_of(tile).px(kBuildingReach); }
 
 bool Building::operator==(const Building& o) const {
     return kind == o.kind && x == o.x && y == o.y && w == o.w && h == o.h && storeys == o.storeys && wall == o.wall && roof == o.roof && shape == o.shape &&
-           paint == o.paint && smoke == o.smoke && seed == o.seed;
+           paint == o.paint && smoke == o.smoke && plan == o.plan && adds == o.adds && seed == o.seed;
 }
 
 const std::vector<BuildingKind>& building_kinds() {
@@ -304,6 +304,8 @@ int* building_choice(Building& b, std::string_view key) {
     if (key == "shape") return &b.shape;
     if (key == "paint") return &b.paint;
     if (key == "smoke") return &b.smoke;
+    if (key == "plan") return &b.plan;
+    if (key == "adds") return &b.adds;
     return nullptr;
 }
 
@@ -333,7 +335,7 @@ bool check_building(const Building& b, int W, int H, std::string& error, int til
                 std::to_string(H) + " tiles";
         return false;
     }
-    for (const char* key : {"storeys", "wall", "roof", "shape", "paint", "smoke"}) {
+    for (const char* key : {"storeys", "wall", "roof", "shape", "paint", "smoke", "plan", "adds"}) {
         const int v = building_choice(b, key);
         std::size_t n = 0;
         for (const BuildingChoice& c : k->choices)
@@ -390,6 +392,22 @@ std::vector<Box> building_ground(const Building& b, uint64_t map_seed, int tile)
     return out;
 }
 
+std::vector<std::string> house_parts(const Building& b, uint64_t map_seed) {
+    if (b.kind != "house") return {};
+    const HousePlan P = plan_house(settled(b, map_seed));
+    std::vector<std::string> out;
+    for (const HousePlan::Volume& v : P.volumes)
+        switch (v.role) {
+            case HousePlan::wing: out.push_back("wing"); break;
+            case HousePlan::behind: out.push_back("wing behind"); break;
+            case HousePlan::annex: out.push_back("annex"); break;
+            case HousePlan::porch: out.push_back("porch"); break;
+            case HousePlan::tower: out.push_back(P.plan == 4 ? "tower" : "turret"); break;
+            default: break;
+        }
+    return out;
+}
+
 int building_frames(const std::vector<Building>& list, uint64_t map_seed) {
     for (const Building& b : list) {
         const Kind* k = kind_of(b.kind);
@@ -402,8 +420,14 @@ std::vector<Box> building_keep_out(const std::vector<Building>& list, uint64_t m
     const Scale S = scale_of(tile);
     const int T = S.T;
     std::vector<Box> out;
-    for (const Building& b : list)
+    for (const Building& b : list) {
+        if (b.kind == "house") {
+            // a house: every pixel it draws (but its smoke), with its shadow and its step; its garden is free
+            for (const Box& r : house_keep_out(S, settled(b, map_seed))) out.push_back({r.x0 + b.x * T, r.y0 + b.y * T, r.x1 + b.x * T, r.y1 + b.y * T});
+            continue;
+        }
         for (const Box& r : building_ground(b, map_seed, T)) out.push_back({r.x0 * T, r.y0 * T - S.px(16), r.x1 * T + S.px(10), r.y1 * T + S.px(10)});
+    }
     return out;
 }
 

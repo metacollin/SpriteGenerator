@@ -518,7 +518,12 @@ TileMap maze_map(uint64_t seed, const Staging& g) {
 
 namespace {
 
-// The town: its ground and its houses, laid out together.
+// The town: its ground and its houses, laid out together. Its size, the
+// column of its quay (the canal begins two corners east of it), and the rows
+// of the feet of its three rows of houses (where their streets begin).
+const int kTownW = 36, kTownH = 25, kQuay = 31;
+const int kTownFeet[3] = {7, 16, 24};
+
 struct TownPlan {
     TileMap ground;
     std::vector<Building> houses;
@@ -526,7 +531,7 @@ struct TownPlan {
 
 TownPlan town_plan(uint64_t seed, const Staging& g) {
     enum : uint8_t { kWater, kDirt, kGrass, kCobble, kMosaic, kGlazed };
-    TownPlan t{TileMap(32, 25, g, seed), {}};
+    TownPlan t{TileMap(kTownW, kTownH, g, seed), {}};
     TileMap& m = t.ground;
     FeatureRng r(seed, salt("town_plan"));
     const auto box = [&](int x0, int y0, int x1, int y1, uint8_t v) {
@@ -535,13 +540,13 @@ TownPlan town_plan(uint64_t seed, const Staging& g) {
     };
     // Grass, and a canal along the east side with a quay of cobbles beside it.
     box(0, 0, m.W, m.H, kGrass);
-    box(27, 0, 28, m.H, kCobble);
-    box(29, 0, m.W, m.H, kWater);
+    box(kQuay, 0, kQuay + 1, m.H, kCobble);
+    box(kQuay + 2, 0, m.W, m.H, kWater);
     // Three rows of houses, each with a street of cobbles before it: the
     // houses' fronts stand on its north side. The middle street is the main
     // one, a tile wider. All three cross the canal, and a street from north
     // to south crosses them all.
-    const int feet[3] = {7, 16, 24};
+    const int* feet = kTownFeet;
     box(0, feet[0], m.W, feet[0] + 1, kCobble);
     box(0, feet[1], m.W, feet[1] + 2, kCobble);
     box(0, feet[2], m.W, feet[2] + 1, kCobble);
@@ -550,19 +555,23 @@ TownPlan town_plan(uint64_t seed, const Staging& g) {
     // comes down to it, and in it a court of glazed tiles.
     box(11, feet[2] - 5, 20, feet[2], kMosaic);
     box(13, feet[2] - 4, 18, feet[2] - 2, kGlazed);
-    // The houses: along each row from west to east, of four to six tiles,
-    // with gardens of up to two tiles between them; none on the streets, the
-    // square or the canal.
+    // The houses: along each row from west to east, of five to eight tiles
+    // wide and five to seven deep (houses show their ground at a half, so
+    // that is room for wings and a garden), with gardens of up to two tiles
+    // between them; none on the streets, the square or the canal.
     for (int row = 0; row < 3; ++row) {
         const int foot = feet[row];
-        const int spans[2][2] = {{1, 14}, {17, 27}};
+        const int spans[2][2] = {{1, 14}, {17, kQuay}};
         for (const auto& span : spans) {
-            const int from = span[0], to = row == 2 ? (span[0] == 1 ? 10 : 27) : span[1];
+            const int from = span[0], to = row == 2 ? (span[0] == 1 ? 10 : kQuay) : span[1];
             const int start = row == 2 && span[0] == 17 ? 21 : from;
             int x = start + r.below(2);
-            while (x + 4 <= to) {
-                const int w = std::min(4 + r.below(3), to - x);
-                const int h = row == 2 ? 5 : 5 + r.below(2);
+            while (x + 5 <= to) {
+                // (a house of eight tiles where the row has room for it and one more, else as wide as is left)
+                int w = 5 + r.below(3);
+                if (to - x >= 8 + 6 && r.chance(0.3)) w = 8;
+                if (to - x - w < 5) w = std::min(8, to - x);
+                const int h = row == 2 ? 5 + r.below(2) : 5 + r.below(3);
                 Building b;
                 b.x = x;
                 b.y = foot - h;
@@ -570,7 +579,7 @@ TownPlan town_plan(uint64_t seed, const Staging& g) {
                 b.h = h;
                 t.houses.push_back(b);
                 const int garden = r.below(2);
-                const int wider = r.chance(0.25) ? 1 : 0;
+                const int wider = r.chance(0.15) ? 1 : 0;
                 x += w + garden + wider;
             }
         }
@@ -592,7 +601,8 @@ std::vector<MapLines> town_lines(uint64_t seed, const Staging& g) {
     // A railing along the edge of the quay, where the tiles are half quay and half canal; the bridges break it.
     LinePaint railing("railing", 0, m.W, m.H);
     for (int j = 0; j < m.H; ++j)
-        if (m.get(28, j) == kCobble && m.get(28, j + 1) == kCobble && m.get(29, j) == kWater && m.get(29, j + 1) == kWater) railing.set(28, j);
+        if (m.get(kQuay + 1, j) == kCobble && m.get(kQuay + 1, j + 1) == kCobble && m.get(kQuay + 2, j) == kWater && m.get(kQuay + 2, j + 1) == kWater)
+            railing.set(kQuay + 1, j);
     railing.tidy();
     // Pickets across the gardens between the houses of a row, along their fronts; each end goes under a house.
     LinePaint pickets("fence", 1, m.W, m.H);
@@ -671,7 +681,7 @@ std::vector<Building> town_objects(uint64_t seed, const Staging& g) {
     std::vector<Building> out;
     // Signs where the street from the north crosses the two upper streets, at the corners on their south side,
     // pointing along the street toward the canal.
-    for (const auto& [i, j, points] : {std::tuple<int, int, int>{14, 8, 0}, std::tuple<int, int, int>{16, 18, 1}}) {
+    for (const auto& [i, j, points] : {std::tuple<int, int, int>{14, kTownFeet[0] + 1, 0}, std::tuple<int, int, int>{16, kTownFeet[1] + 2, 1}}) {
         if (!taken.clear(i, j, out)) continue;
         Building sign = an_object("sign", i, j, 1, 1);
         sign.shape = 0;  // an arrow
@@ -725,18 +735,18 @@ std::vector<Building> town_objects(uint64_t seed, const Staging& g) {
     // street (they stand one behind another on the screen), none so near the top of the map that its lantern is cut off
     std::vector<std::pair<int, int>> quay;
     for (int j = 3; j <= m.H; ++j) {
-        const bool on = j < m.H && m.get(27, j) == kCobble && m.get(28, j) == kCobble && m.get(27, j + 1) == kCobble && m.get(28, j + 1) == kCobble &&
-                        m.get(29, j) == kWater && m.get(29, j + 1) == kWater;
-        if (on) quay.push_back({27, j});
+        const bool on = j < m.H && m.get(kQuay, j) == kCobble && m.get(kQuay + 1, j) == kCobble && m.get(kQuay, j + 1) == kCobble &&
+                        m.get(kQuay + 1, j + 1) == kCobble && m.get(kQuay + 2, j) == kWater && m.get(kQuay + 2, j + 1) == kWater;
+        if (on) quay.push_back({kQuay, j});
         else {
             lamps(quay, 0, 4);
             quay.clear();
         }
     }
     // along the south side of the two upper streets, west and east of the street from the north: one kind of lamp to a street
-    for (const int row : {8, 18}) {
+    for (const int row : {kTownFeet[0] + 1, kTownFeet[1] + 2}) {
         const int make = r.chance(0.5) ? 1 : 0;
-        for (const auto& [a, b] : {std::pair<int, int>{0, 13}, std::pair<int, int>{17, 26}}) {
+        for (const auto& [a, b] : {std::pair<int, int>{0, 13}, std::pair<int, int>{17, kQuay - 1}}) {
             std::vector<std::pair<int, int>> run;
             for (int i = a; i <= b; ++i) run.push_back({i, row});
             lamps(run, make, 3);

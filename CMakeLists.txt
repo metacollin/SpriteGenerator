@@ -187,6 +187,7 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_tiles_objects.cpp
     cpp/tests/test_tiles_machines.cpp
     cpp/tests/test_tiles_station.cpp
+    cpp/tests/test_tiles_houses.cpp
     cpp/tests/test_tiles_golden.cpp
   )
   target_link_libraries(spritegen_tests PRIVATE spritegen spritetiles Threads::Threads)
@@ -217,6 +218,7 @@ if(SPRITEGEN_BUILD_TESTS)
                 style_choice style_maps
                 lines_shapes lines_reach lines_seams lines_fittings lines_text lines_bake lines_poles lines_scenes lines_patterns
                 solids solids_stack objects_kinds objects_loop objects_maps objects_symmetry objects_motifs
+                houses_plans houses_symmetry houses_roofs houses_variety houses_dusk houses_maps houses_view
                 golden_tiles)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
