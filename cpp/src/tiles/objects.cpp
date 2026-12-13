@@ -203,14 +203,12 @@ int inlets(const Scale& S, Solids& so, const Building& b, const Look& look) {
     return first_beyond;
 }
 
-Image drawn_object(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, const std::vector<Inlet>& inlets,
-                   bool first_view) {
+Image drawn_object(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, const std::vector<Inlet>& inlets) {
     const ObjectDef* d = object_def(s.kind);
-    Pic p(S.T * s.w, S.T * s.h, S.px(d->info.reach) + (first_view ? S.T * s.h : 0));
+    Pic p(S.T * s.w, S.T * s.h, S.px(d->info.reach));
     Look look = look_of(tint, weather, frame, s.seed);
     look.tile = S.T;
     look.inlets = inlets;
-    look.first_view = first_view;
     d->draw(S, p, s, look);
     return render(p.c, inks, sprite_smoothing(S.T));
 }
@@ -328,12 +326,6 @@ Image draw_object(const Building& b, const Tint& tint, uint64_t map_seed, int we
     const Building s = settled_object(b, map_seed);
     if (!object_def(s.kind)) return Image{};
     return drawn_object(scale_of(tile), s, tint, building_inks(tint), weather, frame);
-}
-
-Image draw_object_first_view(const Building& b, const Tint& tint, uint64_t map_seed, int weather, int frame, int tile) {
-    const Building s = settled_object(b, map_seed);
-    if (!object_def(s.kind)) return Image{};
-    return drawn_object(scale_of(tile), s, tint, building_inks(tint), weather, frame, {}, true);
 }
 
 std::vector<Box> object_ground(const Building& b) { return {{b.x, b.y, b.x + b.w, b.y + b.h}}; }

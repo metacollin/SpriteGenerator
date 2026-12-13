@@ -697,7 +697,7 @@ void draw_machine(const Scale& S, Pic& p, const Building& b, const Look& look) {
     const Plan plan = plan_machine(b);
     const Metal metal = static_cast<Metal>(std::clamp(b.wall, 0, 2));
     const Grid waves = plan.station ? core_waves(b.seed) : Grid(16, 8);
-    Ctx c{S, plan, b, look, metal, coat_of(b.paint), static_cast<double>(S.T), view_of(S, b, look)};
+    Ctx c{S, plan, b, look, metal, coat_of(b.paint), static_cast<double>(S.T), object_view(S, b)};
     Solids so(p, c.V);
     const Projection& V = c.V;
     if (plan.station) {

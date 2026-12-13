@@ -18,10 +18,11 @@
 //
 // Top-down they stand in the view of what stands (see details_internal.hpp).
 // A crown is a body of leaves round in its north-south section: as wide as
-// it was, and as many rows tall as the view shows such a body that the first
-// view showed as tall as the crown was designed (a body round in that
-// section shows rows in the proportion of the view's depth and height
-// together: in the view of what stands 0.79 of what the first view showed).
+// it was, and as many rows tall as the view shows such a body that was
+// designed as tall as the crown (in the first view, where a run back counted
+// as a height does: a body round in that section shows rows in the
+// proportion of the view's depth and height together, in the view of what
+// stands 0.79 of what it was designed to show).
 // So a crown shows less tall than it did; a tree stands as tall as it did,
 // its top where it was, and more of its trunk shows. The lower edges of the
 // tiers of a pine, the front halves of level circles, sag half as far. The
@@ -47,13 +48,11 @@ int rounded(double v) { return static_cast<int>(v < 0 ? v - 0.5 : v + 0.5); }
 // ------------------------------------------------------------- the view --
 
 // The rows of the screen that a body round in its north-south section shows
-// in a view, for every row the first view shows of it (its depth counts as a
-// run back on the ground does, its height in full).
-double section_rows(const Projection& V) {
-    const Projection first = building_detail::hall_view();
-    return std::hypot(V.rows_back(1.0), V.rows_up(1.0)) / std::hypot(first.rows_back(1.0), first.rows_up(1.0));
-}
-// ... of a crown designed `ry` rows tall each way (in the first view).
+// in a view, for every row it was designed to show (in the first view, where
+// a run back counted as a height does: its depth counts as a run back on the
+// ground does, its height in full).
+double section_rows(const Projection& V) { return std::hypot(V.rows_back(1.0), V.rows_up(1.0)) / std::hypot(1.0, 1.0); }
+// ... of a crown designed `ry` rows tall each way.
 int crown_rows(const Projection& V, int ry) { return rounded(ry * section_rows(V)); }
 
 // A blot of shadow on the screen: its middle, and its reach across and down.
@@ -653,8 +652,8 @@ Sprite pine(const Scale& S, FeatureRng r, int half, int height, int tiers, int s
         const double ax = fx + slip * 0.5;       // the tip of the tier, from which its boughs fan out
         const double ay = y0 - S.d(2.0);
         // how far the lower edge sags in the middle: the front half of the level circle where the boughs end, as deep as
-        // it was designed in the first view, shown by the view
-        const double drop = V.rows_back(building_detail::hall_view().run_of_rows((y1 - y0) * 0.30));
+        // it was designed (0.3 of the tier, as many pixels of the ground), shown by the view
+        const double drop = V.rows_back((y1 - y0) * 0.30);
         for (int x = fx - half - 1; x <= fx + half + 1; ++x) {
             const double u = (x + 0.5 - ax) / wide;
             if (u < -1.0 || u > 1.0) continue;
@@ -941,12 +940,13 @@ void make_trees_snow(std::vector<Made>& out, const Inks& inks, const Tint& tint,
 // in the stem, and without the shadow on the ground, which does not show
 // from there. They need little level ground: a crown may hang out over a
 // slope or a drop. (They are drawn as they were designed: the side view sees
-// no depth, and its crowns are as tall as the first view shows them.)
+// no depth, and its crowns are as tall as they were designed, as a view in
+// which a run back counts as a height does shows them.)
 void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S) {
     const uint8_t bare = dress_bit(kBare), grassy = dress_bit(kInGrass);
     const Style& style = style_of(tint);
     const auto px = [&](int v) { return S.px(v); };
-    const Projection V = building_detail::hall_view();
+    const Projection V{1.0, 1.0, 0.0};  // (as designed: see above)
     const auto standing = [](Sprite s) {
         s.shade = Grid(s.w(), s.h());
         return s;

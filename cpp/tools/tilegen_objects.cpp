@@ -1,7 +1,6 @@
 // tilegen: objects that stand among the buildings (`tilegen objects`): a sheet
 // per kind with every choice, at 32, 24 and 16 pixels in four worlds and two
-// styles; every kind before and after the view of what stands (the ground in
-// full, then tops at a half) at 32; contact sheets of generated machines over
+// styles; contact sheets of generated machines over
 // many seeds and sizes, at 32 and at 16 pixels, of the works and of the
 // station; the sample maps that have objects; the loops of the lamps at dusk,
 // of a boiler's steam, of an engine, of the lights of racks, the light of an
@@ -279,32 +278,6 @@ Image shown(const Show& s, const World& w, int T, uint64_t seed, int frame = 0) 
     return render_map(spec, frame);
 }
 
-// An object on a patch of its ground at 32 pixels, drawn in the first view (the ground in full, as everything that
-// stood was seen at first) or in the view of what stands (tops at a half), its rectangle at the same place in both: the
-// patch reaches a tile beyond its rectangle to the west and the south, as far as its shadow may fall to the east, and
-// above it as far as its kind reaches and again as far as the rectangle is deep (where the first view shows it).
-Image on_its_ground(const Building& b, const World& w, const char* stack, uint8_t ground, uint64_t seed, bool first) {
-    const int T = 32, M = object_reach(b.kind, T), up = M + T * b.h;
-    const int side = 1, east = std::max(1, (2 * M / 5 + T - 1) / T), top = (up + T - 1) / T;
-    MapSpec spec;
-    spec.W = b.w + side + east;
-    spec.H = b.h + top + 1;
-    spec.tile = T;
-    spec.seed = seed;
-    spec.biome = w.biome;
-    spec.style = w.style;
-    spec.weather = w.weather;
-    spec.details = 0;
-    spec.layers = {{stack, std::vector<uint8_t>(static_cast<std::size_t>((spec.W + 1) * (spec.H + 1)), ground)}};
-    Image patch = render_map(spec, 0);
-    Building at = b;
-    at.x = side, at.y = top;  // (its place on the patch; the seed is its own)
-    const Tint tint{find_biome(w.biome), seed, w.style};
-    if (first) over_at(patch, draw_object_first_view(at, tint, seed, w.weather, 0, T), side * T - up, top * T - up);
-    else over_at(patch, draw_object(at, tint, seed, w.weather, 0, T), side * T - M, top * T - M);
-    return patch;
-}
-
 }  // namespace
 
 void run_objects(const Options& o) {
@@ -329,45 +302,6 @@ void run_objects(const Options& o) {
         const std::string name = std::string("objects_") + s.kind;
         save(dir + name + ".png", make_sheet(std::string(s.kind) + ": " + kind->note + " (" + s.what + ")", items, so));
         std::printf("%s.png  %zu pictures\n", name.c_str(), items.size());
-    }
-    // Every kind before and after the view of what stands, at 32 pixels: each object drawn as everything that stood was
-    // seen at first (the ground in full) and with its tops at a half, on a patch of its ground, its rectangle at the
-    // same place in both.
-    {
-        const struct {
-            Building b;
-            const char* stack;
-            uint8_t ground;
-        } kShow[] = {
-            {object("crate", 0, 0, 1, 1, {{"make", "boards"}, {"stack", "2"}}, seed * 31 + 1), "works", 2},
-            {object("barrel", 0, 0, 1, 1, {{"make", "drum"}, {"count", "2"}, {"paint", "blue"}}, seed * 37 + 1), "works", 2},
-            {object("lamp", 0, 0, 1, 1, {{"make", "lantern"}}, seed * 41 + 1), "town", 2},
-            {object("sign", 0, 0, 2, 1, {{"shows", "arrow"}, {"points", "east"}, {"paint", "blue"}}, seed * 43 + 1), "town", 2},
-            {object("goods", 0, 0, 3, 1, {{"high", "3"}}, seed * 47 + 1), "works", 2},
-            {object("boiler", 0, 0, 4, 1, {{"make", "riveted"}, {"stack", "brick"}, {"fire", "west"}, {"size", "large"}}, seed * 53 + 1), "works", 2},
-            {object("tank", 0, 0, 2, 1, {{"high", "3"}, {"roof", "dome"}, {"paint", "red"}}, seed * 59 + 1), "works", 2},
-            {object("engine", 0, 0, 3, 1, {{"bed", "stone"}, {"wheel", "east"}, {"paint", "green"}}, seed * 61 + 1), "works", 2},
-            {object("machine", 0, 0, 2, 1, {{"body", "upright"}, {"metal", "copper"}, {"paint", "blue"}}, seed * 67 + 1), "works", 2},
-            {object("machine", 0, 0, 3, 1, {{"body", "box"}, {"metal", "iron"}, {"paint", "ochre"}}, seed * 67 + 2), "works", 2},
-            {object("console", 0, 0, 2, 1, {{"screens", "row"}, {"shows", "grid"}, {"light", "lime"}, {"size", "large"}}, seed * 79 + 1), "station", 1},
-            {object("rack", 0, 0, 3, 1, {{"rule", "30"}, {"light", "cyan"}}, seed * 83 + 1), "station", 1},
-            {object("antenna", 0, 0, 2, 1, {{"make", "mast"}, {"paint", "bands"}}, seed * 89 + 1), "station", 1},
-            {object("coil", 0, 0, 2, 1, {{"arcs", "cyan"}}, seed * 97 + 1), "station", 1},
-            {object("machine", 0, 0, 3, 1, {{"make", "station"}, {"body", "lying"}, {"paint", "green"}}, seed * 101 + 1), "station", 1},
-        };
-        const World day{"temperate", 0, 1};
-        std::vector<SheetItem> items;
-        for (const auto& k : kShow) {
-            std::string what = std::string(k.b.kind) + " " + std::to_string(k.b.w) + " x " + std::to_string(k.b.h);
-            items.push_back({on_its_ground(k.b, day, k.stack, k.ground, seed, true), {what, "before: the ground in full"}, 0});
-            items.push_back({on_its_ground(k.b, day, k.stack, k.ground, seed, false), {what, "after: tops at a half"}, 0});
-        }
-        SheetOptions vo = so;
-        vo.zoom = 1;
-        vo.columns = 6;
-        save(dir + "objects_views.png",
-             make_sheet("Every kind before and after the view of what stands, at 32 pixels: the ground in full, then tops at a half (its rectangle where it was)", items, vo));
-        std::printf("objects_views.png  %zu pictures, before and after\n", items.size());
     }
     // Generated machines over many seeds and sizes, each on a patch of concrete (the works) or of plating (the station),
     // at 32 and at 16 pixels; those of the station by day and, every fourth, at dusk.

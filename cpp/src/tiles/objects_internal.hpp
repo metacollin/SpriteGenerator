@@ -48,14 +48,11 @@ struct Look {
     uint64_t seed = 1;  // the object's own
     int tile = 32;      // the pixels to a tile it is drawn for (the grain of its rust and flaking)
     std::vector<Inlet> inlets;  // the lines that run on into it
-    bool first_view = false;    // drawn in the first view (the ground in full), to compare with the view of what stands
 };
 
 // The view an object is drawn in: the view of what stands, anchored at the
 // front edge of its rectangle (row S.T h of its picture).
 inline Projection object_view(const Scale& S, const Building& b) { return standing_view(static_cast<double>(S.T) * b.h); }
-// The view an object is drawn in, in a world: object_view, or the first view where the world asks for it.
-inline Projection view_of(const Scale& S, const Building& b, const Look& look) { return look.first_view ? hall_view() : object_view(S, b); }
 
 // A round thing of an object, where the screen shows it, in pixels of its
 // rectangle (for the checks that nothing looks back like a face): a wheel or
@@ -114,10 +111,8 @@ const ObjectDef& coil_def();
 const ObjectDef* object_def(std::string_view name);
 // A settled object drawn alone for tiles of S.T pixels, on a picture of its
 // rectangle with its kind's reach around it, with the inlets of the lines that
-// run on into it. In the first view (to compare), with S.T h more pixels
-// round it: it stands higher on the screen.
-Image drawn_object(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, const std::vector<Inlet>& inlets = {},
-                   bool first_view = false);
+// run on into it.
+Image drawn_object(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, const std::vector<Inlet>& inlets = {});
 // The round things of a settled object in a frame, for tiles of S.T pixels.
 std::vector<Round> round_things(const Scale& S, const Building& s, int frame);
 

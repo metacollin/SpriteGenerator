@@ -1,14 +1,15 @@
 // Tile generator checks for buildings drawn for tiles of 16 and 24 pixels (sizes_buildings). For every kind, with
 // several seeds and choices, at either size:
 //  * the picture is the rectangle with building_reach(T) pixels around it, drawn the same way twice; nothing is
-//    drawn to the left of the rectangle; a house draws nothing at the edge of its picture (its shadow falls within
-//    the reach), the other kinds nothing further below or to the right than their step and their shadow reach
+//    drawn to the left of the rectangle (but the eaves of a tower's roof) nor at the edge of its picture (its shadow
+//    falls within the reach)
 //  * the openings are in pixels of that size: the door first, all of them inside the rectangle and apart, each where
-//    it is at 32, scaled; the door of a hall or a module in the middle of the foot of its front, which is its own
-//    mirror image (a house's fronts are checked in test_tiles_houses.cpp)
+//    it is at 32, scaled; the door of a hall, a module or a rampart at the foot of its rectangle, where its plan puts
+//    it (the windows of their fronts are checked in test_tiles_buildings.cpp and test_tiles_volumes.cpp, a house's in
+//    test_tiles_houses.cpp)
 //  * a building covers about (T / 32)^2 of what it covers at 32, and every design is drawn differently
 //  * it stands on the same tiles at every size; the boxes the detail layer keeps out of are in pixels of the size:
-//    a house's cover every pixel it draws (its smoke aside), inside its rectangle and its reach
+//    they cover every pixel a building draws (its smoke aside), inside its rectangle and its reach
 //  * a town wall is refused and passed alike at every size, and the height its refusal names is enough
 //  * smoke comes round in eight frames and stays above the roof; old roofs grow moss, frost lays snow, dusk lights
 //    the windows
@@ -17,15 +18,14 @@
 //  * a map of tiles of 16 or 24 draws its buildings for that size: baked, it is its ground with the buildings drawn
 //    for the size over it; the JSON gives the doors in its pixels; things keep clear of the buildings; drawn whole,
 //    it is the map baked
-// and that every building is seen in one projection, at 16, 24 and 32 (buildings_perspective): a point z above the
-// ground at a depth gy is drawn z rows above gy, so that what lies flat keeps its shape and what runs straight back
-// runs straight up the screen
+// and that every building is seen in one view, at 16, 24 and 32 (buildings_perspective), what runs straight back running
+// straight up the screen
 //  * a main roof whose gable faces the front runs straight back up the screen: its top edge rises from either eave to
 //    the ridge in the middle of the block, never falling toward it; its slope to the west is lit, the one to the east
 //    in shade; the seed gives a house one only where it has room, and a map that asks for one where it has none is
 //    refused, the reason naming the height it needs
-//  * a pyramid of slate covers all the top of its tower, its point above the middle of the top
-//  * the crown of a hall's round stack is seen whole from above: a circle, not a sliver
+//  * a pyramid of slate on a tower of a town wall covers all the top of the tower, its point (with its finial) over
+//    the middle of the top, its west face lighter than its east
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "../src/tiles/buildings_internal.hpp"
+#include "../src/tiles/solids.hpp"
 #include "check.hpp"
 #include "spritegen/tiles.hpp"
 
@@ -133,15 +134,14 @@ TEST_SUITE(sizes_buildings) {
             if (img.width != W + 2 * M || img.height != H + 2 * M) continue;
             if (d % 8 == 0) CHECK(differing_pixels(img, draw_building(b, tint, 9, 0, 0, T)) == 0, "%d: %s is not drawn the same way twice", T, name.c_str());
             looks[T == 16 ? 0 : 1].insert(image_hash(img));
-            // nothing to the left of the rectangle (but the eaves of a tower's roof, as at 32); below it and to its right
-            // no further than the step and the shadow (a house's shadow falls as an object's, within the reach)
+            // nothing to the left of the rectangle (but the eaves of a tower's roof, as at 32), nothing at the edge of its
+            // picture: its shadow falls as an object's, within the reach
             const int eaves = b.kind == "rampart" ? S.px(2) : 0;
-            const bool is_house = b.kind == "house";
             long stray = 0;
             for (int y = 0; y < img.height; ++y)
                 for (int x = 0; x < img.width; ++x) {
                     const bool edge = x == 0 || y == 0 || x == img.width - 1 || y == img.height - 1;
-                    if (x < M - eaves || (is_house ? edge : (y >= M + H + S.px(10) || x >= M + W + S.px(16)))) stray += alpha(img.get(x, y)) != 0;
+                    if (x < M - eaves || edge) stray += alpha(img.get(x, y)) != 0;
                 }
             CHECK(stray == 0, "%d: %s: %ld pixels drawn to the left of it, or far below or right of it", T, name.c_str(), stray);
             // about (T / 32)^2 of what it covers at 32
@@ -156,27 +156,29 @@ TEST_SUITE(sizes_buildings) {
             if (open.empty() || open.size() != open32.size()) continue;
             const int ox = T * b.x, oy = T * b.y;
             const BuildingOpening& door = open[0];
-            const bool house = b.kind == "house", front = b.kind != "rampart" && !house;
-            CHECK((house ? door.y1 <= oy + H && door.y0 >= oy : door.y1 == oy + H && door.x0 + door.x1 == 2 * ox + W) && door.x1 - door.x0 >= T / 2 && door.y1 - door.y0 >= T,
+            const bool house = b.kind == "house";
+            // (where the plan puts the middle of the door, in metres from the west edge)
+            const Building s = settled(b, 9);
+            const double plan_door = b.kind == "hall" ? building_detail::plan_hall(s).door
+                                     : b.kind == "module" ? building_detail::plan_module(s).door
+                                                          : (b.kind == "rampart" ? (building_detail::plan_rampart(s).gate.x0 + building_detail::plan_rampart(s).gate.x1) / 2 : 0.0);
+            CHECK((house ? door.y1 <= oy + H && door.y0 >= oy : door.y1 == oy + H && door.x0 + door.x1 == 2 * ox + 2 * static_cast<int>(std::lround(plan_door * T))) &&
+                      door.x1 - door.x0 >= T / 2 && door.y1 - door.y0 >= T,
                   "%d: %s: the door is at %d..%d, %d..%d", T, name.c_str(), door.x0 - ox, door.x1 - ox, door.y0 - oy, door.y1 - oy);
-            int doors = 0, outside = 0, overlaps = 0, unmatched = 0, moved = 0;
+            int doors = 0, outside = 0, overlaps = 0, moved = 0;
             for (std::size_t k = 0; k < open.size(); ++k) {
                 const BuildingOpening &o = open[k], &q = open32[k];
                 doors += o.door;
                 const int inset = house ? S.px(4) : 0;
                 outside += o.x0 < ox + inset || o.x1 > ox + W - inset || o.y0 < oy || o.y1 > oy + H || o.x0 >= o.x1 || o.y0 >= o.y1;
-                if (house || b.kind == "module")
-                    for (std::size_t j = k + 1; j < open.size(); ++j) overlaps += o.x0 < open[j].x1 && open[j].x0 < o.x1 && o.y0 < open[j].y1 && open[j].y0 < o.y1;
-                bool mirrored = !front;
-                for (const BuildingOpening& p : open) mirrored = mirrored || (p.door == o.door && p.y0 == o.y0 && p.y1 == o.y1 && p.x0 == 2 * ox + W - o.x1 && p.x1 == 2 * ox + W - o.x0);
-                unmatched += !mirrored;
+                for (std::size_t j = k + 1; j < open.size(); ++j) overlaps += o.x0 < open[j].x1 && open[j].x0 < o.x1 && o.y0 < open[j].y1 && open[j].y0 < o.y1;
                 // where it is at 32, scaled: its middle within a pixel, its size within two
                 const auto off = [&](int a32, int a) { return std::abs(a * 32 - a32 * T); };
                 moved += q.door != o.door || off(q.x0 + q.x1 - 2 * 32 * b.x, o.x0 + o.x1 - 2 * ox) > 2 * 32 || off(q.y0 + q.y1 - 2 * 32 * b.y, o.y0 + o.y1 - 2 * oy) > 2 * 32 ||
                          off(q.x1 - q.x0, o.x1 - o.x0) > 2 * 32 || off(q.y1 - q.y0, o.y1 - o.y0) > 2 * 32;
             }
-            CHECK(doors == 1 && outside == 0 && overlaps == 0 && unmatched == 0 && moved == 0,
-                  "%d: %s: %d doors, %d openings outside, %d overlap, %d not mirrored, %d not where they are at 32", T, name.c_str(), doors, outside, overlaps, unmatched, moved);
+            CHECK(doors == 1 && outside == 0 && overlaps == 0 && moved == 0, "%d: %s: %d doors, %d openings outside, %d overlap, %d not where they are at 32", T, name.c_str(), doors,
+                  outside, overlaps, moved);
 
             // the ground is the same in tiles; the boxes kept out are in pixels of T, as at 32 in proportion
             const std::vector<Box> ground = building_ground(b, 9, T), ground32 = building_ground(b, 9);
@@ -184,9 +186,9 @@ TEST_SUITE(sizes_buildings) {
             for (std::size_t k = 0; same && k < ground.size(); ++k)
                 same = ground[k].x0 == ground32[k].x0 && ground[k].y0 == ground32[k].y0 && ground[k].x1 == ground32[k].x1 && ground[k].y1 == ground32[k].y1;
             CHECK(same, "%d: %s stands on other tiles than at 32", T, name.c_str());
-            const std::vector<Box> keep = building_keep_out({b}, 9, T), keep32 = building_keep_out({b}, 9);
-            if (house) {
-                // a house: boxes inside its rectangle and its reach that cover every pixel it draws, its smoke aside
+            const std::vector<Box> keep = building_keep_out({b}, 9, T);
+            {
+                // boxes inside its rectangle and its reach that cover every pixel it draws, its smoke aside
                 Building cold = b;
                 cold.smoke = 0;
                 const Image still = draw_building(cold, Tint{0, settled(b, 9).seed}, 9, 0, 0, T);
@@ -203,16 +205,7 @@ TEST_SUITE(sizes_buildings) {
                         bare += alpha(still.get(x, y)) != 0 && !covered[static_cast<std::size_t>(y) * static_cast<std::size_t>(still.width) + static_cast<std::size_t>(x)];
                 CHECK(!keep.empty() && beyond == 0 && bare == 0, "%d: %s: %ld boxes kept free of things lie beyond its reach, %ld pixels it draws are not in one", T,
                       name.c_str(), beyond, bare);
-                continue;
             }
-            int wrong = keep.size() != ground.size() || keep32.size() != ground.size();
-            for (std::size_t k = 0; !wrong && k < keep.size(); ++k) {
-                const Box &r = keep[k], &r32 = keep32[k], &g = ground[k];
-                wrong += r.x0 != g.x0 * T || r.y0 != g.y0 * T - S.px(16) || r.x1 != g.x1 * T + S.px(10) || r.y1 != g.y1 * T + S.px(10);
-                wrong += std::abs(r.x0 * 32 - r32.x0 * T) > 32 || std::abs(r.y0 * 32 - r32.y0 * T) > 32 || std::abs(r.x1 * 32 - r32.x1 * T) > 32 ||
-                         std::abs(r.y1 * 32 - r32.y1 * T) > 32;
-            }
-            CHECK(wrong == 0, "%d: %s: the boxes kept free of things do not scale", T, name.c_str());
         }
     }
     CHECK(looks[0].size() == drawn[0] && looks[1].size() == drawn[1], "%zu and %zu designs draw %zu different pictures at 16, %zu at 24", drawn[0], drawn[1],
@@ -437,50 +430,33 @@ TEST_SUITE(buildings_perspective) {
             CHECK(n > 0 && west > east + 10.0 * n, "%d: a block %d wide: the slopes of its gable to the front are not lit and in shade (%.0f, %.0f)", T, w,
                   west / std::max(n, 1), east / std::max(n, 1));
         }
-        // A pyramid of slate covers all the top of its tower, its point above the middle; a tower of battlements
-        // shows its top as well.
-        for (const int roof : {0, 1}) {
-            const Building wall = make("rampart", 14, 16, 3, 0, 0, roof);
-            const Image img = draw_building(wall, tint, 9, 0, 0, T);
-            const int Tw = S.px(72), Ht = S.px(96) + S.px(32), gy0 = S.px(96) + S.px(32) - S.px(24), top = gy0 - Ht, front = gy0 + Tw - Ht;  // the tower behind on the left
-            long holes = 0;
-            for (int y = top; y < front; ++y)
-                for (int x = 0; x < Tw; ++x) holes += alpha(img.get(M + x, M + y)) != 255;
-            int high = 1 << 20, at = -1;
-            for (int x = -S.px(2); x < Tw + S.px(2); ++x)
-                if (top_of(img, M, x) < high) high = top_of(img, M, x), at = x;
-            CHECK(holes == 0, "%d: the top of a tower (%s) has %ld holes", T, roof ? "slate" : "battlements", holes);
-            if (roof == 1) {
-                CHECK(at >= Tw / 2 - 2 && at <= Tw / 2 + 1 && top - high >= Tw / 4 && top - high <= Tw, "%d: the point of a tower's roof is at column %d, %d rows above the top of %d",
-                      T, at, top - high, Tw);
-                double west = 0, east = 0;
-                int n = 0;
-                for (int y = top + Tw / 4; y < top + Tw / 2; ++y)
-                    for (int x = 1; x < Tw / 4 - 2; ++x, ++n) west += luma(img.get(M + x, M + y)), east += luma(img.get(M + Tw - 1 - x, M + y));
-                CHECK(n > 0 && west > east, "%d: the west face of a tower's roof is not lighter than the east (%.0f, %.0f)", T, west / std::max(n, 1), east / std::max(n, 1));
-            }
-        }
-        // The crown of a hall's stack, seen from above: narrow at its back, as wide as the stack across its middle.
+        // A pyramid of slate on a square corner tower of a town wall covers all the top of the tower (the square of the
+        // top of its walls, as the view shows it), its point (with its finial) over the middle of the top; its west face
+        // lighter than its east.
         {
-            Building hall = make("hall", 7, 7, 5, 0, 0, 0, 0);
-            hall.smoke = 0;
-            const Image img = draw_building(hall, tint, 9, 0, 0, T);
-            int hx = 0, hy = img.height;
-            for (int y = 0; y < img.height && hy == img.height; ++y)
-                for (int x = 0; x < img.width; ++x)
-                    if (alpha(img.get(x, y)) == 255) {
-                        hx = x, hy = y;
-                        break;
-                    }
-            const int sw = S.px(18);
-            const auto width = [&](int y) {
-                int n = 0;
-                for (int x = hx - sw; x <= hx + sw; ++x) n += x >= 0 && x < img.width && alpha(img.get(x, y)) == 255;
-                return n;
-            };
-            int widest = 0;
-            for (int y = hy; y <= hy + sw + S.px(4); ++y) widest = std::max(widest, width(y));
-            CHECK(width(hy) <= sw / 2 + 1 && widest >= sw, "%d: the crown of a stack is %d wide at its back and %d at the most (the stack: %d)", T, width(hy), widest, sw);
+            const Building wall = make("rampart", 14, 16, 3, 0, 0, 1, 0);
+            const Building s = settled(wall, 9);
+            const Image img = draw_building(wall, tint, 9, 0, 0, T);
+            const building_detail::RampartPlan P = building_detail::plan_rampart(s);
+            const building_detail::Projection V = building_detail::standing_view(T * s.h);
+            const building_detail::RampartPlan::Tower& t = P.towers[0];  // the north-west corner tower
+            const double cx = t.x * T, cy = t.y * T, a = t.half * T, z = t.zw * T;
+            long holes = 0;
+            const int r0 = static_cast<int>(std::ceil(V.row(building_detail::V3{0, cy - a, z}))), r1 = static_cast<int>(std::floor(V.row(building_detail::V3{0, cy + a, z})));
+            for (int y = r0; y < r1; ++y)
+                for (int x = static_cast<int>(std::ceil(cx - a)); x < static_cast<int>(std::floor(cx + a)); ++x) holes += alpha(img.get(M + x, M + y)) != 255;
+            int high = 1 << 20, at = -1;
+            for (int x = static_cast<int>(cx - a); x < static_cast<int>(cx + a); ++x)
+                if (top_of(img, M, x) < high) high = top_of(img, M, x), at = x;
+            const double point = V.row(building_detail::V3{cx, cy, z + 3.0 / 32 * T + 1.75 * (a + T / 16.0)});
+            CHECK(holes == 0 && t.roofed && !t.round, "%d: the top of a corner tower under a pyramid has %ld holes", T, holes);
+            CHECK(std::abs(at + 0.5 - cx) <= 2 && high <= point && high >= point - S.px(8), "%d: the top of a tower's roof is at column %d, row %d (its point at %.1f, row %.1f)", T,
+                  at, high, cx, point);
+            double west = 0, east = 0;
+            int n = 0;
+            for (int y = static_cast<int>(point) + S.px(8); y < static_cast<int>(point) + S.px(20); ++y)
+                for (int k = S.px(4); k < S.px(10); ++k, ++n) west += luma(img.get(M + static_cast<int>(cx) - k, M + y)), east += luma(img.get(M + static_cast<int>(cx) + k, M + y));
+            CHECK(n > 0 && west > east, "%d: the west face of a tower's roof is not lighter than the east (%.0f, %.0f)", T, west / std::max(n, 1), east / std::max(n, 1));
         }
     }
 

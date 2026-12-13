@@ -75,10 +75,8 @@ struct P3 {
     double x, y, z;
 };
 
-// The view a pole is seen in: that of what stands, anchored at the front edge of its tile; or the first view.
-Projection view_of(const Foot& f, int T, bool first_view) {
-    return first_view ? building_detail::hall_view() : building_detail::standing_view(static_cast<double>((f.y / T + 1) * T));
-}
+// The view a pole is seen in: that of what stands, anchored at the front edge of its tile.
+Projection view_of(const Foot& f, int T) { return building_detail::standing_view(static_cast<double>((f.y / T + 1) * T)); }
 
 // Where a point shows on the screen: its column, its row.
 double screen_row(const Projection& V, const P3& p) { return V.row(V3{p.x, V.ground(p.x, p.y).y, p.z}); }
@@ -176,7 +174,7 @@ bool check_poles(const PoleLine& line, int W, int H, std::string& error) {
     return true;
 }
 
-Image draw_poles(const std::vector<PoleLine>& lines, int W, int H, const Tint& tint, uint64_t map_seed, int weather, int tile, bool first_view) {
+Image draw_poles(const std::vector<PoleLine>& lines, int W, int H, const Tint& tint, uint64_t map_seed, int weather, int tile) {
     const int T = is_tile_size(tile) ? tile : 32;
     const Pole q = pole_of(T);
     const Inks inks = pole_inks(tint);
@@ -204,7 +202,7 @@ Image draw_poles(const std::vector<PoleLine>& lines, int W, int H, const Tint& t
         for (std::size_t k = 0; k < feet.size(); ++k) {
             double ax = 1, ay = 0;
             across(feet, k, ax, ay);
-            views.push_back(view_of(feet[k], T, first_view));
+            views.push_back(view_of(feet[k], T));
             stands.push_back({feet[k], ax, ay, mix64(map_seed ^ mix64(salt("pole") + l * 0x10001ull + k)), views.back()});
             held.push_back(holds(views.back(), feet[k], q, ax, ay));
         }

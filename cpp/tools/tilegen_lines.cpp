@@ -161,7 +161,7 @@ long differing(const Image& a, const Image& b) {
 
 }  // namespace
 
-Image line_scene(const std::string& kind, int design, const Tint& tint, int weather, int tile, uint64_t seed, int frame, bool first_view) {
+Image line_scene(const std::string& kind, int design, const Tint& tint, int weather, int tile, uint64_t seed, int frame) {
     const Under u = under(kind);
     MapSpec spec;
     spec.W = kSceneW;
@@ -181,7 +181,6 @@ Image line_scene(const std::string& kind, int design, const Tint& tint, int weat
     look.weather = weather;
     look.tile = tile;
     look.seed = seed;
-    look.first_view = first_view;
     const LineDrawer d(look);
     over(img, d.draw(scene_grid(d.kind(), seed), frame));
     return img;
@@ -299,43 +298,6 @@ void run_lines(const Options& o) {
             save(dir + name + ".png", make_sheet(std::string(kind.name) + ", " + kind.designs[design] + ": " + kind.note, items, so));
             std::printf("%s.png  %zu pictures\n", name.c_str(), items.size());
         }
-    // Every kind and design before and after the view of what stands, at 32 pixels: with the ground in full (a part as
-    // many rows deep as it is pixels deep), then with tops at a half; and the poles, a line from west to east that turns
-    // twice and one from north to south.
-    {
-        std::vector<SheetItem> items;
-        const Tint tint{0, seed, 0};
-        for (const LineKind& kind : line_kinds())
-            for (std::size_t design = 0; design < kind.designs.size(); ++design)
-                for (const bool first : {true, false})
-                    items.push_back({line_scene(kind.name, static_cast<int>(design), tint, 1, 32, seed, 0, first),
-                                     {std::string(kind.name) + ", " + kind.designs[design], first ? "before: the ground in full" : "after: tops at a half"}, 0});
-        const auto poles = [&](int W, int H, const PoleLine& line, const std::string& what) {
-            MapSpec spec;
-            spec.W = W;
-            spec.H = H;
-            spec.tile = 32;
-            spec.seed = seed;
-            spec.style = 0;
-            spec.details = 0;
-            spec.layers = {{"top", std::vector<uint8_t>(static_cast<std::size_t>((W + 1) * (H + 1)), 4)}};
-            const Image ground = render_map(spec);
-            for (const bool first : {true, false}) {
-                Image img = ground;
-                over(img, draw_poles({line}, W, H, tint_of(spec), spec.seed, spec.weather, 32, first));
-                items.push_back({img, {"poles, " + what, first ? "before: the ground in full" : "after: tops at a half"}, 0});
-            }
-        };
-        poles(16, 12, PoleLine{{{1, 7}, {6, 8}, {11, 8}, {14, 11}}}, "from west to east");
-        poles(8, 14, PoleLine{{{4, 6}, {4, 13}}}, "from north to south");
-        so.columns = 4;
-        so.zoom = 1;
-        save(dir + "lines_views.png", make_sheet("Every line before and after the view of what stands, at 32 pixels: the ground in full, then tops at a half "
-                                                 "(where a line runs is where it was; what stands along it keeps its height, its depth across shows half)",
-                                                 items, so));
-        so.zoom = 2;
-        std::printf("lines_views.png  %zu pictures, before and after\n", items.size());
-    }
     // The static sets at 32, 24 and 16 pixels: the 16 shapes, then the fittings.
     {
         std::vector<SheetItem> items;

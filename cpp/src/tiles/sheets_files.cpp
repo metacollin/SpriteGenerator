@@ -365,10 +365,10 @@ std::string baked_json(const Baked& b, const std::string& base) {
             if (v >= 0 && v < static_cast<int>(c.values.size())) s += ", " + quoted(c.key) + ": " + quoted(c.values[static_cast<std::size_t>(v)]);
         }
         s += ", \"seed\": " + std::to_string(bd.seed);
-        if (bd.kind == "house") {
-            // the parts of a house besides its main block
+        {
+            // the parts of a building besides its main volume
             s += ", \"parts\": [";
-            const std::vector<std::string> parts = house_parts(bd, b.seed);
+            const std::vector<std::string> parts = building_parts(bd, b.seed);
             for (std::size_t q = 0; q < parts.size(); ++q) s += std::string(q ? ", " : "") + quoted(parts[q]);
             s += "]";
         }

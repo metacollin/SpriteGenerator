@@ -1068,29 +1068,6 @@ namespace {
 
 // ============================================================ drawing ==
 
-// A front drawn flat: the pixels of the screen that its wall shows, in pixels of the rectangle.
-struct Flat {
-    int x0 = 0, y0 = 0, w = 0, h = 0;
-    std::vector<Ink> px;
-    Flat() = default;
-    Flat(int x0_, int y0_, int w_, int h_) : x0(x0_), y0(y0_), w(std::max(0, w_)), h(std::max(0, h_)), px(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), Ink{kAir, 0, 0}) {}
-    bool in(int x, int y) const { return x >= x0 && y >= y0 && x < x0 + w && y < y0 + h; }
-    std::size_t at(int x, int y) const { return static_cast<std::size_t>(y - y0) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x - x0); }
-    void put(int x, int y, uint8_t ramp, int tone) {
-        if (in(x, y)) px[at(x, y)] = Ink{ramp, static_cast<uint8_t>(std::clamp(tone, 0, kTones - 1)), 1};
-    }
-    Ink get(int x, int y) const { return in(x, y) ? px[at(x, y)] : Ink{kAir, 0, 0}; }
-    void shade(int x, int y, int d) {
-        if (!in(x, y)) return;
-        Ink& i = px[at(x, y)];
-        if (stands(i.ramp)) i.tone = Canvas::moved(i.tone, d);
-    }
-    void rect(int ax, int ay, int bx, int by, uint8_t ramp, int tone) {
-        for (int y = ay; y < by; ++y)
-            for (int x = ax; x < bx; ++x) put(x, y, ramp, tone);
-    }
-};
-
 // The world a house is drawn in.
 struct World {
     const Scale& S;
@@ -2535,49 +2512,6 @@ std::vector<HouseDetail> house_details_of(const Scale& S, const Building& s) {
 
 void draw_house_checked(const Scale& S, Pic& p, const Building& s, const Tint& tint, int weather, int frame, bool front_shade) {
     draw_house(S, p, s, tint, weather, frame, front_shade);
-}
-
-std::vector<Box> house_keep_out(const Scale& S, const Building& b) {
-    Building still = b;
-    still.smoke = 0;
-    // (as it is drawn, its edges smoothed on tiles of 24 and 32)
-    const Tint tint{0, b.seed};
-    const Image img = drawn(S, still, tint, building_inks(tint), 0, 0, 0);
-    const int M = S.px(kBuildingReach);
-    const auto at = [&](int x, int y) { return (img.get(x + M, y + M) >> 24) != 0; };
-    std::vector<Box> out;
-    // runs of what it draws, row by row; a run as the row above has it lengthens that box
-    std::vector<Box> open;
-    for (int y = -M; y < S.T * b.h + M; ++y) {
-        std::vector<Box> row;
-        for (int x = -M; x < S.T * b.w + M;) {
-            if (!at(x, y)) {
-                ++x;
-                continue;
-            }
-            int e = x;
-            while (e < S.T * b.w + M && at(e, y)) ++e;
-            row.push_back({x, y, e, y + 1});
-            x = e;
-        }
-        std::vector<Box> next;
-        for (Box r : row) {
-            bool joined = false;
-            for (Box& o : open)
-                if (!joined && o.x0 == r.x0 && o.x1 == r.x1 && o.y1 == y) {
-                    o.y1 = y + 1;
-                    next.push_back(o);
-                    o.x0 = o.x1 = 0;  // (taken)
-                    joined = true;
-                }
-            if (!joined) next.push_back(r);
-        }
-        for (const Box& o : open)
-            if (o.x1 > o.x0) out.push_back(o);
-        open = next;
-    }
-    for (const Box& o : open) out.push_back(o);
-    return out;
 }
 
 const Kind& house_kind() {

@@ -24,8 +24,7 @@
 // the casing of a conduit, the gauge of a track) shows half as many rows.
 // What repeats along a line or across a top (posts, pickets, sleepers,
 // courses, joints, the rails of a track) is laid out in rows and columns of
-// the screen. LineLook::first_view draws a line with the ground in full, to
-// compare.
+// the screen.
 //
 // A tile is drawn from what it may know: its own mask and fitting, and the
 // four edges it shares. Its picture is put together from pieces:
@@ -108,9 +107,6 @@ struct LineLook {
     int weather = 0;  // as for built grounds: 0 new, 1 worn, 2 old
     int tile = 32;    // pixels to a tile: 16, 24 or 32
     uint64_t seed = 1;
-    // Drawn in the first view, with the ground in full (a part as many rows
-    // deep as it is pixels deep), to compare with the view of what stands.
-    bool first_view = false;
 };
 
 // A tile of a line: its mask, the fitting at its node (0: none; a fitting on
@@ -249,9 +245,8 @@ struct PoleLine {
 std::vector<std::pair<int, int>> pole_sites(const PoleLine& line, int tile = 32);
 // Says what is wrong with a line of poles on a map of W x H tiles, if anything is.
 bool check_poles(const PoleLine& line, int W, int H, std::string& error);
-// All lines of poles of a map, drawn over a transparent picture of W x H tiles of `tile` pixels (in the first view,
-// with the ground in full, to compare: see LineLook::first_view).
-Image draw_poles(const std::vector<PoleLine>& lines, int W, int H, const Tint& tint, uint64_t map_seed, int weather = 0, int tile = 32, bool first_view = false);
+// All lines of poles of a map, drawn over a transparent picture of W x H tiles of `tile` pixels.
+Image draw_poles(const std::vector<PoleLine>& lines, int W, int H, const Tint& tint, uint64_t map_seed, int weather = 0, int tile = 32);
 // Where things of the detail layer may not stand: the foot of every pole and its shadow (pixels of the map).
 std::vector<Box> pole_keep_out(const std::vector<PoleLine>& lines, int tile = 32);
 

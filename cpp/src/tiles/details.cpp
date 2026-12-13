@@ -182,10 +182,10 @@ struct DetailSet::Impl {
     std::vector<Detail> details;
 };
 
-DetailSet::DetailSet(View view, const Tint& tint, uint64_t seed, int tile, bool first_view) : impl_(new Impl{view, tint, seed, Scale{tile}, {}, {}}) {
+DetailSet::DetailSet(View view, const Tint& tint, uint64_t seed, int tile) : impl_(new Impl{view, tint, seed, Scale{tile}, {}, {}}) {
     const Inks inks = detail::inks(view, tint);
     if (view == View::top)
-        detail::make_top(impl_->made, inks, tint, seed, impl_->S, first_view ? building_detail::hall_view() : building_detail::standing_view(0.0));
+        detail::make_top(impl_->made, inks, tint, seed, impl_->S, building_detail::standing_view(0.0));
     else detail::make_side(impl_->made, inks, tint, seed, impl_->S);
     const std::vector<detail::KindRule>& rules = view == View::top ? detail::kinds_top() : detail::kinds_side();
     for (detail::Made& m : impl_->made) {

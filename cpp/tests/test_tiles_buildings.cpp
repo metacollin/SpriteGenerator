@@ -7,8 +7,11 @@
 //    checked in test_tiles_houses.cpp); every wall, roof, shape of the main roof and number of storeys can be drawn
 //  * buildings_motion: smoke rises in a loop of eight frames; a cold chimney does not move
 //  * buildings_weather: an old roof has moss and gaps; frost lays snow on the roofs; at dusk windows are lit
-//  * buildings_kinds: a town wall stands on a ring round its court, which it leaves clear; halls and modules have
-//    their doors in the middle of their fronts and fronts that are mirror images; every kind has its own choices
+//  * buildings_kinds: a town wall stands on a ring round its court, which it leaves clear (its far side draws nothing
+//    in it but its shadow, its near side nothing but the tops of its gatehouse and its towers, which stand before it),
+//    its gate in the middle of its foot; halls and modules have their doors at the foot of their rectangles, where
+//    their plans put them, every front's windows mirrored about its axis, and those that are their own mirror images
+//    all their openings mirrored about the door; every kind has its own choices
 //  * buildings_walled: the sample walled town: a rampart, a moat crossed by one causeway to the gate, houses in the
 //    court with their doors on its street
 //  * buildings_bake: a map with houses bakes into a layer of what stands, cut from the houses drawn whole: the baked
@@ -20,6 +23,8 @@
 #include <string>
 #include <vector>
 
+#include "../src/tiles/buildings_internal.hpp"
+#include "../src/tiles/solids.hpp"
 #include "check.hpp"
 #include "spritegen/tiles.hpp"
 
@@ -286,7 +291,7 @@ TEST_SUITE(buildings_weather) {
 TEST_SUITE(buildings_kinds) {
     const Tint tint{0, 5};
     // every kind has its own choices: what it does not have, a map may not give it
-    CHECK(building_choices("rampart").size() == 4 && building_choices("hall").size() == 6 && building_choices("module").size() == 4 && building_choices("castle").empty(),
+    CHECK(building_choices("rampart").size() == 5 && building_choices("hall").size() == 6 && building_choices("module").size() == 4 && building_choices("castle").empty(),
           "the choices of the kinds");
     for (const char* kind : {"house", "rampart", "hall", "module"}) {
         Building b;
@@ -327,40 +332,112 @@ TEST_SUITE(buildings_kinds) {
         const long all = static_cast<long>(wall.w) * wall.h, inside = static_cast<long>(court.x1 - court.x0) * (court.y1 - court.y0);
         CHECK(ring.size() == 4 && area + inside == all && court.x1 - court.x0 >= 4 && court.y1 - court.y0 >= 3, "rampart %d: its ring covers %ld of %ld tiles, the court %ld",
               static_cast<int>(seed), area, all, inside);
-        const Image img = draw_building(wall, tint, 1);
-        long drawn = 0;
-        // (the roof of a tower covers all its top, its eaves overhanging its walls by two pixels)
-        for (int y = (court.y0 - wall.y) * 32 + 8; y < (court.y1 - wall.y) * 32 - 8; ++y)
-            for (int x = (court.x0 - wall.x) * 32 + 16; x < (court.x1 - wall.x) * 32 - 10; ++x) drawn += alpha(img.get(x + kBuildingReach, y + kBuildingReach)) > 130;
-        CHECK(drawn == 0, "rampart %d: %ld pixels drawn in its court", static_cast<int>(seed), drawn);
+        // the far side draws nothing in its court but its shadow; the near side nothing but the tops of its gatehouse and
+        // its towers, which stand before the court and rise above the walk of the south wall
+        const Building s = settled(wall, 1);
+        const Scale S{32};
+        const Inks inks = building_detail::building_inks(tint);
+        const Image far = building_detail::drawn(S, s, tint, inks, 0, 0, 1), near = building_detail::drawn(S, s, tint, inks, 0, 0, 2);
+        const building_detail::RampartPlan P = building_detail::plan_rampart(s);
+        const building_detail::Projection V = building_detail::standing_view(32.0 * s.h);
+        std::vector<std::pair<double, double>> before;  // the columns of what stands before the court, and its highest row
+        double highest = 1e9;
+        before.push_back({P.gate.x0 * 32 - 4, P.gate.x1 * 32 + 4});
+        highest = std::min(highest, V.row(building_detail::V3{0, P.gate.y0 * 32, P.gate.zw * 32 + 32}));
+        for (const building_detail::RampartPlan::Tower& t : P.towers)
+            if (t.part == 2) {
+                before.push_back({(t.x - t.half) * 32 - 4, (t.x + t.half) * 32 + 4});
+                highest = std::min(highest, V.row(building_detail::V3{0, (t.y - t.half) * 32, (t.zw + 2.0 * t.half + 0.5) * 32}));
+            }
+        long far_drawn = 0, near_drawn = 0;
+        const int M = kBuildingReach, margin = 4;
+        for (int y = (court.y0 - wall.y) * 32 + margin; y < (court.y1 - wall.y) * 32 - margin; ++y)
+            for (int x = (court.x0 - wall.x) * 32 + margin; x < (court.x1 - wall.x) * 32 - margin; ++x) {
+                // (what is solid: at 32 the smoothing gives a pixel of air at the inner corner of a shadow's edge a partial
+                // alpha of its own, which is no more than a speck of shadow)
+                far_drawn += alpha(far.get(x + M, y + M)) == 255;
+                bool in_front = y >= highest;
+                if (in_front) {
+                    in_front = false;
+                    for (const auto& [a, b] : before) in_front = in_front || (x >= a && x < b);
+                }
+                near_drawn += alpha(near.get(x + M, y + M)) == 255 && !in_front;
+            }
+        CHECK(far_drawn == 0 && near_drawn == 0, "rampart %d: %ld pixels of its far side drawn in its court, %ld of its near side but what stands before it",
+              static_cast<int>(seed), far_drawn, near_drawn);
         const std::vector<BuildingOpening> gate = building_openings(wall, 1);
         CHECK(gate.size() == 1 && gate[0].door && gate[0].y1 == 32 * (wall.y + wall.h) && gate[0].x0 + gate[0].x1 == 2 * 32 * wall.x + 32 * wall.w, "rampart %d: its gate",
               static_cast<int>(seed));
     }
-    // halls and modules: the door in the middle of the foot, the front a mirror image
+    // halls and modules: the door at the foot of the rectangle, where the plan puts it; every front's windows mirrored about
+    // its axis; one that is its own mirror image has all its openings mirrored about the door
+    int whole_mirrors = 0;
     for (const char* kind : {"hall", "module"})
-        for (uint64_t seed = 1; seed <= 8; ++seed) {
+        for (uint64_t seed = 1; seed <= 16; ++seed) {
             Building b;
             b.kind = kind;
             b.x = 3, b.y = 2, b.w = 5 + static_cast<int>(seed % 5), b.h = 7;
             b.seed = seed * 11;
+            const Building s = settled(b, 1);
             const std::vector<BuildingOpening> open = building_openings(b, 1);
-            const int ox = 32 * b.x, W = 32 * b.w;
+            const int ox = 32 * b.x;
+            double door = 0;
+            bool symmetric = false;
+            int fronts_odd = 0;
+            const auto mirrored_row = [](const std::vector<double>& slot, const std::vector<uint8_t>& win, double axis) {
+                for (std::size_t i = 0; i < slot.size(); ++i) {
+                    bool found = !win[i];
+                    for (std::size_t j = 0; j < slot.size() && !found; ++j) found = win[j] && std::fabs(slot[i] + slot[j] - 2 * axis) < 1e-9;
+                    if (!found) return false;
+                }
+                return true;
+            };
+            if (std::string(kind) == "hall") {
+                const building_detail::HallPlan P = building_detail::plan_hall(s);
+                door = P.door, symmetric = P.symmetric;
+                for (const building_detail::HallPlan::Front& f : P.fronts) {
+                    // (the two spans of a main front beside an entrance block are mirror images of each other about the door)
+                    std::vector<double> slot = f.slot;
+                    std::vector<uint8_t> win = f.window;
+                    if (f.mirror >= 0 && f.mirror != static_cast<int>(&f - &P.fronts[0])) {
+                        const building_detail::HallPlan::Front& o = P.fronts[static_cast<std::size_t>(f.mirror)];
+                        slot.insert(slot.end(), o.slot.begin(), o.slot.end()), win.insert(win.end(), o.window.begin(), o.window.end());
+                    }
+                    fronts_odd += !mirrored_row(slot, win, f.axis);
+                }
+            } else {
+                const building_detail::ModulePlan P = building_detail::plan_module(s);
+                door = P.door, symmetric = P.symmetric;
+                for (const building_detail::ModulePlan::Front& f : P.fronts) {
+                    std::vector<double> slot = f.slot;
+                    std::vector<uint8_t> win = f.window;
+                    if (f.mirror >= 0 && f.mirror != static_cast<int>(&f - &P.fronts[0])) {
+                        const building_detail::ModulePlan::Front& o = P.fronts[static_cast<std::size_t>(f.mirror)];
+                        slot.insert(slot.end(), o.slot.begin(), o.slot.end()), win.insert(win.end(), o.window.begin(), o.window.end());
+                    }
+                    fronts_odd += !mirrored_row(slot, win, f.axis);
+                }
+            }
+            const int dx2 = 2 * ox + 2 * static_cast<int>(std::lround(door * 32));
             int unmatched = 0, doors = 0;
             for (const BuildingOpening& o : open) {
                 doors += o.door;
                 bool mirrored = false;
-                for (const BuildingOpening& q : open) mirrored = mirrored || (q.door == o.door && q.y0 == o.y0 && q.y1 == o.y1 && q.x0 == 2 * ox + W - o.x1 && q.x1 == 2 * ox + W - o.x0);
+                for (const BuildingOpening& q : open) mirrored = mirrored || (q.door == o.door && q.y0 == o.y0 && q.y1 == o.y1 && q.x0 == dx2 - o.x1 && q.x1 == dx2 - o.x0);
                 unmatched += !mirrored;
             }
-            CHECK(!open.empty() && open[0].door && doors == 1 && open[0].y1 == 32 * (b.y + b.h) && open[0].x0 + open[0].x1 == 2 * ox + W && unmatched == 0,
-                  "%s %d: %zu openings, %d doors, %d not mirrored", kind, static_cast<int>(seed), open.size(), doors, unmatched);
+            whole_mirrors += symmetric;
+            CHECK(!open.empty() && open[0].door && doors == 1 && open[0].y1 == 32 * (b.y + b.h) && open[0].x0 + open[0].x1 == dx2 && fronts_odd == 0 &&
+                      (!symmetric || unmatched == 0),
+                  "%s %d: %zu openings, %d doors, the door at %d..%d (its middle wanted at %d), %d fronts not mirrored about their axes, %d openings of a whole mirror image not mirrored",
+                  kind, static_cast<int>(seed), open.size(), doors, open.empty() ? 0 : open[0].x0, open.empty() ? 0 : open[0].x1, dx2 / 2, fronts_odd, symmetric ? unmatched : 0);
             const Image img = draw_building(b, tint, 1);
             long left = 0;
             for (int y = 0; y < img.height; ++y)
                 for (int x = 0; x < kBuildingReach; ++x) left += alpha(img.get(x, y)) != 0;
             CHECK(left == 0, "%s %d: %ld pixels to the left of it", kind, static_cast<int>(seed), left);
         }
+    CHECK(whole_mirrors >= 4, "only %d of 32 halls and modules are their own mirror images", whole_mirrors);
     // a module's lights run, and a hall with a cold stack is still
     Building module;
     module.kind = "module";

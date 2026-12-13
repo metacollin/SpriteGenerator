@@ -65,8 +65,7 @@ struct LineCtx {
     uint64_t seed = 1;  // for patterns that every tile of the set shares
     int nx = 16, ny = 16;  // the node
     // The view the tile is seen in, in the frame of the tile: that of what
-    // stands, anchored at the tile's front edge (standing_view(T)); or, to
-    // compare, the first view, with the ground in full (hall_view()).
+    // stands, anchored at the tile's front edge (standing_view(T)).
     Projection V = building_detail::standing_view(32);
     // The rows of the screen that a part so many pixels deep from north to
     // south shows (rounded; one at least, for a part a pixel deep or more).

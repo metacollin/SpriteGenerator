@@ -553,20 +553,19 @@ open sky, and stalactites and stalagmites grow on the rock of caves.
 
 Top-down, trees, bushes and the things of the detail layer stand in the view
 of what stands (see Buildings). A crown is a body of leaves round in its
-north-south section: the view shows it 0.79 as many rows tall as the first
-view did (its depth counts half, its height in full), so the middles of its
-clusters lie that much nearer its middle, each cluster as large as it was. A
-tree stands as tall as it did, its top where it was, and shows a little more
-trunk; a bush, which stands on the ground, shows less tall. The lower edges
-of the tiers of a pine, the front halves of level circles, sag half as far.
+north-south section: the view shows it 0.79 as many rows tall as a view with
+the ground in full would (its depth counts half, its height in full), so the
+middles of its clusters lie that much nearer its middle, each cluster as
+large as it is. A tree stands as tall, its top where it would be, and shows
+a little more trunk; a bush, which stands on the ground, shows less tall.
+The lower edges of the tiers of a pine, the front halves of level circles,
+sag half as far.
 Shadows fall by the light of the poles: every cluster of a crown casts its
 own from where it lies on the crown, a pine as the cone it is, a trunk and
 the limbs of a bare tree from their heights. Rocks, grass, flowers and the
 rest were drawn with their tops about half as deep as they are wide, which is
 how the view shows them, and stay so. A hedge is ground of the map: its top
 is the ground the map gives it, and its front stands as tall as it is.
-`tilegen woods` writes trees, pines, dead trees, bushes and a piece of the
-woods and of the hedge maze before and after the view (`woods_views.png`).
 
 ![Woods: trees stand thick on the floor of a forest, and in groves on the grass](docs/tiles/woods.png)
 
@@ -687,29 +686,31 @@ is its garden, where the ground shows and the things of the detail layer
 grow. Its shadow, the step before its door and the smoke of its chimney
 reach a little beyond it.
 
-**The view of what stands.** Houses and objects are seen from the south and
-from above with their tops at a half ("flat tops, tall walls"): a height and
-a width show as they are, a run straight back on the ground half as long.
-So a tile of the rectangle of a house or an object holds a metre of ground
-across and two metres back; the top of a box shows half as deep as the box
-is, its front as tall; a level circle (the top of a tower, of a tank or a
-barrel, a ring rail) is an ellipse twice as wide as it is deep, and the
-bands and courses round a round thing are the front halves of such
-ellipses; a wheel that stands facing the south is a circle. A point x across,
-y back on the ground and z up shows at column x and row yf + (y - yf) / 2 - z,
-where yf is the front edge of its rectangle: the view is anchored there, so a
-footprint shrinks toward its front and the foot of a front on that edge
+**The view of what stands.** Everything that stands is seen from the south
+and from above with its tops at a half ("flat tops, tall walls"): a height
+and a width show as they are, a run straight back on the ground half as
+long. So a tile of the rectangle of a building or an object holds a metre of
+ground across and two metres back; the top of a box shows half as deep as
+the box is, its front as tall; a level circle (the top of a tower, of a tank
+or a barrel, a ring rail) is an ellipse twice as wide as it is deep, and the
+bands and courses round a round thing are the front halves of such ellipses;
+a wheel that stands facing the south is a circle. A point x across, y back
+on the ground and z up shows at column x and row yf + (y - yf) / 2 - z,
+where yf is the front edge of its rectangle: the view is anchored there, so
+a footprint shrinks toward its front and the foot of a front on that edge
 stands where the map has it. Everything that turns a point into a row of the
 screen, or compares how near two points are, goes through that one view
 (`Projection` in `solids.hpp`). Shadows fall as the poles cast theirs, 0.4 of
 the height to the east and 0.2 of it to the south on the screen, in two
 steps, and the tones of faces lie in the bands they were designed in (a
-front a tone lighter than a face to the east). Lines, poles, trees and the
-things of the detail layer stand in the same view (see Lines and Trees). The
-halls, ramparts and modules (and the stack of a hall) are still drawn as
-everything was at first, with the ground in full (a pixel of height lifts a
-point a pixel up the screen, and a run back on the ground shows as long as it
-is), until they are built for the view of what stands.
+front a tone lighter than a face to the east). There is one view, without
+exceptions: houses, halls, ramparts and modules, objects, lines and poles,
+trees and the things of the detail layer all stand in it (see Lines and
+Trees), so the stack of a hall, a pipe that runs into a boiler, the tower of
+a rampart and a barrel before a house are solids of one kind, under one
+light. (`tilegen buildings` draws the halls, ramparts and modules once more
+as they were before they were built for this view, with the ground in full,
+for a sheet of before and after; nothing else draws that way.)
 
 A wall that faces the front shows its face straight on, a wall that faces
 east or west is not seen, and a roof shows its slopes as seen from above. A
@@ -717,11 +718,11 @@ ridge that runs along the front is a line across the screen; a gable that
 faces the front stands straight on, with the ridge and the eaves running
 from it straight up the screen. The roofs of towers are cones and pyramids
 seen from above. The stack of a hall is a cylinder (see Objects and
-machines), in the view of its hall: its top is a whole ring round its mouth,
-its bands of stone and courses of brick are the front halves of circles, as
-the edge of its crown is, its foot follows the slope of the roof it stands
-on, and its shade falls on the roof by the light that casts every other
-shadow.
+machines): its top is an ellipse twice as wide as it is deep round its
+mouth, its bands of stone and courses of brick are the front halves of such
+ellipses, as the edge of its crown is, its foot follows the slope of the
+roof it stands on, and its shade falls on the roof by the light that casts
+every other shadow.
 
 ![A town at the scale of its houses](docs/tiles/town.png)
 
@@ -740,9 +741,9 @@ chooses. Buildings may not stand on the same tiles.
 | kind | tiles | choices |
 | --- | --- | --- |
 | `house` | 3 to 12 wide, 4 to 10 high | `plan` (`block`, `ell`, `tee`, `you`, `tower`: see below), `adds` (`0` to `3`: how many more parts), `storeys` (`1`, `2`: of the main block), `wall` (`timber`, `stone`, `brick`, `boards`) and `roof` (`shakes`, `slate`, `pantiles`, `thatch`), those of the main block (other parts may differ), `shape` (of the main roof: `gable`, its ridge along the front; `hip`; `facing`, its gable to the front), `paint` (of shutters and doors: `green`, `blue`, `red`, `ochre`), `smoke` (`no`, `yes`) |
-| `rampart` | 12 to 64 wide, 14 to 64 high | a town wall round a court, with a tower at each corner and a gatehouse in the south wall: `wall` (`stone`, `brick`), `roof` (of the towers: `battlements`, `slate`), `storeys` (`1`: three tiles high, `2`: four), `paint` (of the banners) |
-| `hall` | 5 to 16 wide, 5 to 12 high | a hall of the machine age with tall arched windows and a stack of brick: `wall` (`brick`, `iron`), `roof` (`tin`, `copper`, `slate`), `shape` (`gable`, `lantern`: a row of louvres along the ridge), `storeys`, `paint` (of the door), `smoke` (from the stack) |
-| `module` | 3 to 12 wide, 3 to 10 high | a module of a station: `wall` (`plating`, `housing`), `shape` (of its roof: `vents`, `solar`), `storeys`, `paint` (its lights: `cyan`, `amber`, `green`, `red`) |
+| `rampart` | 12 to 64 wide, 14 to 64 high | a town wall round a court, with a tower at each corner, towers on long walls and a gatehouse in the south wall (see below): `wall` (`stone`, `brick`), `roof` (of the towers: `battlements`, `slate`), `shape` (of the towers: `square`, `round`), `storeys` (`1`: walls three metres high, `2`: four), `paint` (of the banners) |
+| `hall` | 5 to 16 wide, 5 to 12 high | a hall of the machine age with tall arched windows and a round stack of brick, and as the seed and the room say an office, a lean-to, an entrance block or a loading canopy (see below): `wall` (`brick`, `iron`), `roof` (`tin`, `copper`, `slate`), `shape` (of the main roof: `gable`, its ridge along the front; `lantern`, a gable with a monitor of louvres along its ridge; `sawtooth`, teeth of north lights; `facing`, its gable to the front), `storeys` (`1`, `2`), `paint` (of the door), `smoke` (`no`, `yes`: from the stack) |
+| `module` | 3 to 12 wide, 4 to 10 high | a module of a station, and as the seed and the room say a lower wing, an airlock, a dome or a mast (see below): `wall` (`plating`, `housing`: darker), `shape` (of its roof: `vents`, `solar`), `storeys` (`1`, `2`), `paint` (its lights: `cyan`, `amber`, `green`, `red`) |
 
 #### Houses
 
@@ -930,8 +931,9 @@ refused, and the message names the width or the height it needs (a `you` 5
 tiles wide needs 6; a gable to the front on a house 7 tiles wide, one
 storey, 5 tiles of height); what the map leaves to the seed, the seed
 chooses so that it fits: a house without room for two storeys of the plan it
-asks for has one. `house_parts` names the parts of a house besides its main
-block, and the JSON of a baked map lists them.
+asks for has one. `building_parts` names the parts of a building besides its
+main volume (of a house its wings, annexes, porch, tower or turrets), and the
+JSON of a baked map lists them.
 
 ![The town at dusk](docs/tiles/town_dusk.png)
 
@@ -941,35 +943,164 @@ street from the north crossing them, a square of mosaic, and a canal with a
 quay along its east side; pickets run across the gaps between the houses of
 a row, along their fronts.
 
-A rampart stands on the ring of its walls: the court inside is the map's,
-and houses may stand in it. Its north wall shows its walk and the face it
-turns to the court, its side walls their walks, its south wall its walk and
-its outer face with the gate; the far side is drawn before every other
-building, the near side in its turn. The doors of halls and modules are in
-the middle of their fronts, which are their own mirror images.
+#### Halls
+
+A hall of a works is built as a house is: a few volumes on a plan in metres,
+grown from the seed and the rectangle by a small grammar and drawn as solids
+in the view of what stands, each front drawn flat in the skin of its wall,
+what stands out of it a solid of its own. The main hall has walls three
+metres high (four of two storeys) under a roof of one of four shapes
+(`shape`): a gable whose ridge runs along the front; a lantern, that gable
+with a monitor along its ridge, a box of louvres under a gable of its own
+that stops a metre short of the ends; a sawtooth, a row of teeth whose
+glazing faces the north and is not seen from the south, so that what shows
+is the slope of each tooth and a roll of lead along its ridge; or a gable to
+the street. It is as deep as the seed's share of the room allows, found an
+eighth of a metre at a time so that everything stays inside the rectangle on
+the screen and every shadow inside the reach. As the seed and the room say,
+up to three additions stand with it:
+
+* an office at one end, of brick whatever the hall, lower than the hall,
+  under a steeper gable of slate or of the hall's roofing, with sash windows
+  on one floor or two and a string course between them;
+* a lean-to along a side, of corrugated sheet under tin, with one window;
+* an entrance block before the middle of the front, its gable to the street,
+  the door in it and a half-round window in its gable (the main front stands
+  back behind it);
+* or, where there is no entrance block, a loading canopy over the door on
+  iron brackets.
+
+The stack is a round chimney of brick banded with stone (see Buildings,
+above): on the main ridge, near the back of a gable to the street, or on the
+back tooth of a sawtooth; it rises a metre and three quarters above the
+ridge (a metre where there is no room for more), its crown at the most a
+tile and a quarter above the rectangle, and smoke rises from it if the map
+says so (`smoke`), in the loop of eight frames, inside the picture.
+
+A front is laid out as a house's: bays a metre apart about the door, whose
+bay is two metres wide, which have tall arched windows of small panes in
+iron frames and which louvred vents, by a row of rule 90 or 150 from a start
+that is its own mirror image, so that every front is its own mirror image
+about the door or its middle. The walls are of brick in its bond or of
+riveted plates of iron (`wall`) on a plinth, with pilasters between the bays
+and at the ends and a cornice under the eaves, which stand out of the wall;
+every window is set into the wall, its reveal along its top and its west
+side, over a sill, and the door stands back under a lintel of iron. The
+roofs are of corrugated tin, of copper in standing seams or of slate in
+courses (`roof`); caps run along their ridges, gutters hang under their
+eaves with downpipes of copper down the corners of the main front, and there
+is lead where roofs meet each other or the stack. Tin rusts with the years,
+copper turns brown and then green, moss gathers on slate; in frost the roofs
+and what faces up are under snow. At dusk the windows are lit by the rule of
+the fronts: never two alone that are mirror images about the door or the
+middle of their front.
+
+A hall that asks for what does not fit is refused, and the message names the
+height it needs for its roof and its stack (a hall 5 x 5 of two storeys
+needs 6 tiles of height; one 6 x 5 of two storeys with a gable to the
+street, 8), or else the width; what the map leaves to the seed, the seed
+chooses so that it fits. `building_parts` names its additions (`office`,
+`lean-to`, `entrance`, `canopy`).
+
+#### Ramparts
+
+A rampart is built of volumes on a plan in metres too: walls two metres thick
+round a court, three metres high (four of two storeys), each with a walk of
+flagstones on top, which shows a tile deep, and merlons along its outer
+edge; a tower at each corner, square under a pyramid of slate, round under a
+cone, or open with battlements round its platform (`shape`, `roof`); towers
+between them on walls longer than nine metres, more often than not of
+another make than those at the corners; and in the middle of the south wall
+a gatehouse that stands out before it: a block with the gateway under an
+arch through it (voussoirs round the arch, the portcullis drawn up into it,
+and two banners in the paint of the rampart, mirror images of each other
+about the gate), with battlements or a hipped roof of slate on top; or a
+lower block between two round towers. The south wall stands half a metre
+behind the front edge of the rectangle, so that its towers and its
+gatehouse stand out before it; the north wall stands as far up as lets the
+towers behind stand inside the picture (their tops at the most a tile and a
+half above the rectangle); the corner towers stand in from the corners as
+far as keeps their shadows inside the reach. A rampart is its own mirror
+image about its gate, the battlements of every tower too.
+
+Seen from the south and above, the north wall shows its walk and the face it
+turns to the court, its merlons along its far edge; the side walls show
+their walks; the south wall its walk and its outer face with the gate. The
+court between them is the map's: its ground shows, and houses may stand in
+it. The far side (the north wall, the side walls and their towers) is drawn
+behind everything that stands in the court, the near side (the south wall,
+its towers and the gatehouse) in its turn. The faces are of dressed stone in
+courses of blocks or of brick (`wall`); a string course of stone runs under
+the walks and round the towers, a batter stands out at the foot of the outer
+face, square towers of brick have quoins of stone, and towers have arrow
+slits on their axes. The damp greens the feet of the faces with the years,
+and old walls have lost merlons, as many and as placed either side of the
+gate.
+
+A rampart whose court would show less than three tiles is refused, and the
+message names the height it needs (one 12 x 14 of two storeys with roofs of
+slate on its towers needs 16). `building_parts` names its gatehouse
+(`gatehouse`, or `gatehouse with towers`) and a `wall tower` for each tower
+between its corners.
 
 ![A walled town: a rampart with towers and a gatehouse, a moat, houses in the court](docs/tiles/walled.png)
+
+#### Modules
+
+A module of a station is a few volumes too: a main module under a flat roof
+with a rim, two metres high (three of two storeys) and two to eight metres
+deep, and, as the seed and the room say, up to three additions: a lower wing
+at one end, an airlock before the door (the main front stands back behind
+it), a dome of glass on the axis of the roof, a mast with a beacon at one
+end of it. On the roof,
+among them, are vents and a hatch, or panels of solar cells tilted to the
+south (`shape`). Every surface has the seams of its plating laid on it,
+panels a metre square on the walls and the roofs (`wall`: `housing` is
+darker); a skirt runs along the foot, pillars stand out at the corners, and
+a band of lights runs under the rim of the main module, its light running
+along it in the loop of eight frames. The door slides, set back in a lit
+frame over a sill of hazard stripes. A front has places for windows a metre
+apart about the door or its middle, which have them by a row of rule 90 or
+150, so that it is its own mirror image (a main front with room for windows
+has some); or its windows are one band from end to end (on a wing, or above
+the door of a main front of two storeys, which has one where it would have
+no windows). The windows are set into the plating with a reveal; by day
+their glass is dark, at dusk they are lit in the light of the module's
+paint (`paint`), never two alone that are mirror images about the door or
+the middle of their front (one of them is put out).
+
+A module that asks for more height than it has is refused, and the message
+names the height it needs (one 4 tiles high of two storeys needs 5).
+`building_parts` names its additions (`wing`, `airlock`, `dome`, `mast`).
+
+#### Buildings on a map
 
 A baked map with buildings has a layer `standing` after its ground and its
 lines: the buildings, with the objects among them (see Objects and machines),
 cut into tiles, every different tile once, with eight frames where smoke
-moves. The JSON lists every building with its choices (and a house its
-parts), the tiles it stands on (`ground`) and where its door and windows are
-(`openings`, in pixels of the map, the door first), so that a game can put
-the way in at the door. The things of the detail layer keep clear of
-buildings: of a house, of every pixel it draws (its smoke aside), so that its
-garden takes things. In C++, `draw_buildings` draws the buildings of a map
-over a transparent picture, `draw_standing` the buildings and the objects
-together, `building_openings` says where a door is, `house_parts` what a
-house is made of, and `render_map` draws a whole map (ground, what stands and
-things) without baking it; `house_details` says where the details of a
-house show (its door, a window, a dormer, a chimney, its ridge, a valley, its
-gutter). `tilegen buildings` writes the town in every palette and at three
-ages, its smoke in motion, every wall and roofing of a block in each shape of
-its main roof, contact sheets of houses over many seeds and every plan at 32
-and at 16 pixels, a sheet of the details of houses close at 32 and at 16
-pixels (`house_details.png`), a sheet of the roofs and where they meet, the
-walled town, and the halls, modules and ramparts in their choices.
+moves. The JSON lists every building with its choices and its parts, the
+tiles it stands on (`ground`; a rampart the ring of its walls) and where its
+door and windows are (`openings`, in pixels of the map, the door first), so
+that a game can put the way in at the door. The things of the detail layer
+keep clear of every pixel a building draws (its smoke aside), so that the
+garden of a house and the court of a rampart take things. In C++,
+`draw_buildings` draws the buildings of a map over a transparent picture,
+`draw_standing` the buildings and the objects together, `building_openings`
+says where a door is, `building_parts` what a building is made of, and
+`render_map` draws a whole map (ground, what stands and things) without
+baking it; `house_details` says where the details of a house show (its door,
+a window, a dormer, a chimney, its ridge, a valley, its gutter). `tilegen
+buildings` writes the town in every palette and at three ages, its smoke in
+motion, every wall and roofing of a block in each shape of its main roof,
+contact sheets of houses over many seeds and every plan at 32 and at 16
+pixels, a sheet of the details of houses close at 32 and at 16 pixels
+(`house_details.png`), a sheet of the roofs and where they meet, the walled
+town, the halls, modules and ramparts in their choices (`halls.png`,
+`modules.png`, `ramparts.png`), contact sheets of each over many seeds at 32
+and at 16 pixels (`halls_contact_32.png` and the others), and the halls,
+modules and ramparts as they were drawn before they were built for the view
+of what stands beside how they are drawn now
+(`buildings_before_after.png`).
 
 ### Lines
 
@@ -1011,9 +1142,7 @@ rails of a track) stays laid out in rows and columns of the screen, so that
 it reads as it did, at 16 pixels too; a line from north to south looks as it
 did. Shadows fall by the view's light, 0.4 of the height to the east and 0.2
 of it to the south on the screen; the tones of faces are those they were
-designed in. `tilegen lines` writes every line before and after the view
-(`lines_views.png`: with the ground in full, then with tops at a half;
-`LineLook::first_view` draws a line the first way).
+designed in.
 
 **What a tile may know.** Inside a tile the runs meet at its **node**: in the
 middle of the tile across and, for a line that stands up, low in it (on row
@@ -1152,8 +1281,7 @@ of the plant of its yard with a branch up into each console, rack, coil and mach
 has tracks from two adits under a mesa down to a yard, with a siding, a
 crossing, buffer stops and poles, one line of them from north to south over
 the siding. `tilegen lines` writes every kind and design at the three sizes
-in four worlds and two styles, every kind and design and the poles before and
-after the view of what stands, the static sets, the conduits in motion, the
+in four worlds and two styles, the static sets, the conduits in motion, the
 poles (a line that turns twice, one from north to south, one round a
 corner), and the sample maps with lines.
 
@@ -1443,10 +1571,7 @@ In C++, `tiles/objects.hpp` has the kinds (`object_kinds()`,
 kinds a pipe or a conduit runs on into) and `object_frames`; `line_section`
 in `tiles/lines.hpp` says where a pipe or a conduit lies across its tile.
 `tilegen objects` writes every kind with all its choices at 32, 24 and 16
-pixels in four worlds and two styles, every kind before and after the view of
-what stands at 32 pixels (`objects_views.png`: drawn with the ground in full,
-then with its tops at a half, on its ground; `draw_object_first_view` draws an
-object the first way), contact sheets of forty generated
+pixels in four worlds and two styles, contact sheets of forty generated
 machines of ten sizes at 32 and at 16 pixels, of the works and of the
 station, the sample maps with objects at the three sizes (the works, the
 town, the mine, the station), and the loops of the lamps at dusk, of boilers
@@ -1699,12 +1824,42 @@ that share it.
   from its gate, every part of the cave can be reached from the sky.
 * `buildings_draw`, `buildings_kinds`, `buildings_bake` and the others check
   that a building draws inside its rectangle and reach, that its door is
-  solid and the first of its openings, that a rampart leaves its court
-  clear, that the fronts of halls and modules are mirror images about their
-  doors, that smoke rises two pixels a frame and comes round in eight
+  solid and the first of its openings, at the foot of its front where its
+  plan has it, that a rampart leaves its court clear (its far side draws
+  nothing there, its near side only its gatehouse and its towers), that the
+  fronts of halls and modules are mirror images about their doors or their
+  middles, that smoke rises two pixels a frame and comes round in eight
   frames, that a baked map with buildings is its ground with the buildings
   drawn over it, in every frame, that no thing stands on a building, and
   that a map with buildings reads back from text.
+* The halls, ramparts and modules (`volumes_plans`, `volumes_draw`,
+  `volumes_symmetry`, `volumes_lights`, `volumes_view`, `volumes_maps`):
+  every shape, wall, roof and number of storeys on rectangles of several
+  sizes keeps its volumes inside the rectangle on the ground and on the
+  screen (the stack and the towers behind no higher above it than they may
+  rise) and every shadow inside the reach, is laid out the same twice, and
+  over the seeds every addition, every make of tower and both gatehouses
+  come; two buildings of a map differ, and so do the towers of a rampart.
+  Drawn at 16, 24 and 32 pixels each stays inside its rectangle and reach,
+  comes out the same twice, has its choices and its plan whatever the size of
+  the tiles and its openings where they are at 32, scaled, the door first,
+  stands on the same tiles at every size, and keeps the things of the detail
+  layer off every pixel it draws. A rampart drawn at 16 pixels is its own
+  mirror image about its gate, new and old, solid pixel for pixel; a hall or
+  a module that is its own mirror image has its openings mirrored about its
+  door, and the front of a module drawn at 16 by day the glass of its
+  windows. No front shows exactly two lit windows that are mirror images
+  about the door or the middle of the front: of halls and of modules at
+  dusk, in their plans and their pictures; by day no window of a module
+  glows; round windows stand alone on an axis. In the view of what stands,
+  the top of a hall's stack, of a module's dome and of a round tower are
+  level circles that show as ellipses twice as wide as they are deep, a
+  front shows as many rows as it is high, and the walk of a wall and the
+  roof of a module half as many as they are deep. Maps with every new choice
+  read back from text, the JSON lists their parts, the works, the walled
+  town and the station baked are the maps drawn whole, and what does not fit
+  is refused, the message naming the height it needs, which is enough, where
+  one less is not.
 * The houses (`houses_plans` and the others): every plan, shape of the main
   roof, number of storeys and of more parts, on rectangles of several sizes,
   keeps its volumes inside the rectangle on the ground and on the screen,
@@ -1729,8 +1884,7 @@ that share it.
   and the town baked is the town drawn whole. In the view of what stands
   (`houses_view`) a level circle is an ellipse twice as wide as it is deep,
   the top of a box shows half as deep and its front as tall, and the shadow
-  of a post ends 0.4 of its height east and 0.2 south on the screen, as in the
-  view of the halls, which is still exactly what it was.
+  of a post ends 0.4 of its height east and 0.2 south on the screen.
 * The dress of houses (`houses_fronts`, `houses_dormers`): the light of the
   fronts is the view's mirrored in the plane of a front, and a wall with a
   sill or a hood out of it, drawn as solids, is shaded pixel for pixel as the
@@ -1761,11 +1915,13 @@ that share it.
   ring rail) keeps the light off only under its ring, and its shadow is a
   ring; a box shows half as many rows of top as it is deep and as many of
   front as it is high, in the bands of the light of the tones (up 7, west 6,
-  south 4, east 3); and the view of the halls is still the first one, to the
-  bit. `solids_stack` checks that on the middle column of the stack of a
-  hall a band of stone lies lower than at its sides by about the radius,
-  that its foot follows the slope of the roof, that its crown is whole and
-  its shade falls on the roof away from the light.
+  south 4, east 3). `solids_stack` checks the stack of a hall at 16, 24 and
+  32 pixels: a band of stone lies on the front half of the ellipse of its
+  level circle, on the middle column lower than at its sides by as many rows
+  as that ellipse is deep there, its foot follows the slope of the roof, the
+  top of its crown is a whole ellipse twice as wide as it is deep (its
+  outline the back half of it), and its shade falls on the roof east and
+  south of it, none toward the light.
 * `objects_kinds` draws every kind of object with every choice and size at
   16, 24 and 32 pixels (for the kinds of many choices and sizes, every value
   and every size at least once): it stays inside its rectangle and its
@@ -1784,10 +1940,10 @@ that share it.
   tops as ellipses half as deep as they are wide and of what faces the south
   as circles; and so for lines and trees: a wall from west to east shows its
   face as many rows as it is high and its top half as many as it is deep, the
-  hand wheel lying level on a valve is an ellipse twice as wide as it is deep
-  (a circle in the first view), a pipe from west to east is the cylinder of
-  its section that the inlets of objects draw, and a tree stands as tall as in
-  the first view, every crown less tall, its shadow wider than deep. `objects_loop` checks that a
+  hand wheel lying level on a valve is an ellipse twice as wide as it is deep,
+  a pipe from west to east is the cylinder of its section that the inlets of
+  objects draw, and every crown of a tree shows less tall than it is wide,
+  its shadow wider than deep. `objects_loop` checks that a
   lamp lit at dusk flickers in a loop of eight frames, that a boiler and an
   engine move in every world with eight different frames, frame 8 frame 0,
   the flywheel itself turning, and that what does not move (a tank, a

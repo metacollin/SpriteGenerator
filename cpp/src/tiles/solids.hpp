@@ -5,15 +5,13 @@
 // projection (see Projection below): a point z pixels above the ground at a
 // depth gy (down the screen, toward the viewer) is drawn b z rows above where
 // the ground at gy shows, and the ground at gy shows a (gy - yf) rows below
-// or above the front edge yf of its rectangle. What stands (houses, objects,
-// lines and poles, trees and the things of the detail layer) is seen with
-// its tops at a half (standing_view: a = 0.5, b = 1):
-// a level circle is an ellipse twice as wide as it is deep, a band round an
-// upright cylinder the front half of such an ellipse, the top of a box shows
-// half as deep as it is, and walls stand as tall as they are. The halls,
-// ramparts and modules are still seen as everything was at first, with the
-// ground in full (hall_view: a = b = 1), until they are built anew. In every
-// view a wall that faces east or west is not seen.
+// or above the front edge yf of its rectangle. Everything that stands
+// (houses, halls, ramparts, modules, objects, lines and poles, trees and the
+// things of the detail layer) is seen in one view, with its tops at a half
+// (standing_view: a = 0.5, b = 1): a level circle is an ellipse twice as wide
+// as it is deep, a band round an upright cylinder the front half of such an
+// ellipse, the top of a box shows half as deep as it is, and walls stand as
+// tall as they are. A wall that faces east or west is not seen.
 //
 // A solid is drawn by casting a ray through every pixel: the points (x, y, z)
 // whose column and row are those of the pixel. What the pixel shows is the
@@ -60,16 +58,16 @@ struct V3 {
 // south, times z (the rule of the lines and the poles).
 constexpr double kShadowEast = 0.4, kShadowSouth = 0.2;
 
-// The way to the light of the tones, of length 1: the light of the first
-// view, where depth on the ground counted in full, from the west-north-west
-// and above. It sets the bands of the faces of what stands in every view (a
-// wall that faces the south takes band 4, one that faces the east band 3,
-// what faces the west 6, what faces up 7) and where metal catches its
-// highlight, as everything was designed. The shadows and the shade are cast
-// by the light of the view (Projection::to_light), which keeps them where the
-// poles cast theirs on the screen: on the ground of the view of what stands
-// it comes from the north-west, from where a wall that faces the south would
-// be as dark as one that faces the east.
+// The way to the light of the tones, of length 1: (-0.4, -0.2, 1) made of
+// length 1, from the west-north-west and above (the light everything that
+// stands was designed by, when depth on the ground still counted in full).
+// It sets the bands of the faces of what stands (a wall that faces the south
+// takes band 4, one that faces the east band 3, what faces the west 6, what
+// faces up 7) and where metal catches its highlight. The shadows and the
+// shade are cast by the light of the view (Projection::to_light), which keeps
+// them where the poles cast theirs on the screen: on the ground of the view
+// of what stands it comes from the north-west, from where a wall that faces
+// the south would be as dark as one that faces the east.
 V3 tone_light();
 
 // ====================================================== the projection ==
@@ -87,11 +85,9 @@ V3 tone_light();
 // Everything that stands is seen with its tops at a half (standing_view:
 // a = 0.5, b = 1, anchored at the front edge of its rectangle, so that a tile
 // of its ground is a unit across and two deep, and a level circle shows as an
-// ellipse twice as wide as it is deep), but for the halls, ramparts and
-// modules, which are still seen with the ground in full (hall_view: a = b = 1,
-// where the anchor does not matter). What turns a point, a height or a run on
-// the ground into rows of the screen, or compares depths, goes through these,
-// never by hand.
+// ellipse twice as wide as it is deep). What turns a point, a height or a run
+// on the ground into rows of the screen, or compares depths, goes through
+// these, never by hand.
 struct Projection {
     double a = 1, b = 1;  // what a run straight back on the ground, and a height, count for on the screen
     double yf = 0;        // the row of the front edge of the rectangle, where the view is anchored
@@ -123,9 +119,9 @@ struct Projection {
     }
 };
 
-// The view of what stands (houses, objects, lines, trees), anchored at the row
-// yf of the front edge of its rectangle (a line: of its tile): its tops at a
-// half.
+// The view of what stands (houses, halls, ramparts, modules, objects, lines,
+// trees), anchored at the row yf of the front edge of its rectangle (a line:
+// of its tile): its tops at a half.
 constexpr double kStandingTops = 0.5;
 inline Projection standing_view(double yf) { return Projection{kStandingTops, 1.0, yf}; }
 
@@ -144,12 +140,6 @@ inline V3 front_light(const Projection& view) {
     const V3 l = view.to_light();
     return V3{l.x, -l.y, l.z};
 }
-// The view of the halls, the ramparts and the modules (and of the stack of a
-// hall), until part 3 of the buildings pass builds them for the view of what
-// stands: depth on the ground in full, as everything that stood was at first.
-// (Lines and the things of the detail layer are drawn in it too, but only to
-// compare: see LineLook::first_view in lines.hpp.)
-inline Projection hall_view() { return Projection{1.0, 1.0, 0.0}; }
 
 enum class Face : uint8_t {
     top,     // what looks up: the top of a box, of a cylinder or a solid of revolution; a disc
@@ -228,7 +218,7 @@ double sheen(const V3& n);
 class Solids {
 public:
     // On the picture, in a view: standing_view of the front edge of the
-    // rectangle for a house or an object, hall_view for the stack of a hall.
+    // rectangle of what is drawn.
     Solids(Pic& p, const Projection& view);
 
     // The shapes. Each draws itself where it is nearer than what is drawn
@@ -279,6 +269,9 @@ public:
     // z = z0 + slope * (y - y0); a roof that falls to the south has a slope
     // below 0. They are cut off below it. Level ground (z = 0) at first.
     void floor(double y0, double z0, double slope);
+    // ... or the plane z = z0 + sx (x - x0) + sy (y - y0): a slope that
+    // falls to the east or the west too.
+    void floor(double x0, double y0, double z0, double sx, double sy);
 
     int count() const { return static_cast<int>(shapes_.size()); }
     // The picture it draws on.
@@ -330,7 +323,7 @@ private:
         V3 axis, across;       // a rod: the way from a to b, and the way round it that u starts from (both of length 1)
         double hole = 0;
         Profile profile;
-        double floor_y0 = 0, floor_z0 = 0, floor_slope = 0;
+        double floor_x0 = 0, floor_y0 = 0, floor_z0 = 0, floor_sx = 0, floor_slope = 0;
         V3 lo, hi;             // a box round it
         std::function<bool(const V3&)> open;  // where it lets the light through (see open())
     };
@@ -351,7 +344,7 @@ private:
     std::vector<uint8_t> facing_, facing_front_;  // 1 where what is drawn faces the light, the light of the fronts
     std::vector<int8_t> face_;                     // the Face of what is drawn (-1: nothing)
     std::vector<Shape> shapes_;
-    double floor_y0_ = 0, floor_z0_ = 0, floor_slope_ = 0;
+    double floor_x0_ = 0, floor_y0_ = 0, floor_z0_ = 0, floor_sx_ = 0, floor_slope_ = 0;
 };
 
 // ============================================================== roofs ==
@@ -410,30 +403,5 @@ int add_walls(Solids& so, const Roof& r, double z0, const Skin& skin);
 // rises `pitch` of its run to its point. Its slope is Face::side (u the arc
 // from the front, v up from the foot of the ring).
 int add_cone_roof(Solids& so, double cx, double cy, double r, double zw, double pitch, double over, double thick, const Skin& skin);
-
-// ============================================================ the stack ==
-//
-// The stack of a hall (buildings_works.cpp): a round chimney of brick banded
-// with stone, on the ridge of a roof that falls to the south. Its bands and
-// courses are level circles round it, so on the screen each is the front
-// half of a circle, as the edge of its crown is; its foot is where it meets
-// the slope of the roof; its crown is seen from above, whole.
-struct StackPlan {
-    double x = 0, gy = 0;               // its axis: across, and its depth on the ground
-    int r = 9, crown = 11, flue = 7;    // the radii of its shaft, its crown, its flue
-    int crown_h = 3;                    // the height of the crown's round side
-    double top = 0;                     // the height of its top
-    // the roof's south slope, which it stands on: z = roof_z0 + roof_slope * (y - roof_y0)
-    double roof_y0 = 0, roof_z0 = 0, roof_slope = 0;
-    // The middle of its top on the screen (where its smoke rises).
-    double mouth_x() const { return x; }
-    double mouth_y() const { return gy - top; }
-};
-// The stack of a hall H pixels high with a front Hf high, whose ridge ends
-// on row `ridge` of the screen, its axis at column x.
-StackPlan hall_stack(const Scale& S, int H, int Hf, int ridge, int x);
-// Draws a stack, and its shade on the roof, which lies on the rows
-// [roof_from, roof_to) of the picture.
-void draw_stack(const Scale& S, Pic& p, const StackPlan& st, uint64_t seed, bool snowy, int roof_from, int roof_to);
 
 }  // namespace spritegen::tiles::building_detail

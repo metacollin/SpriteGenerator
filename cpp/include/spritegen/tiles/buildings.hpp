@@ -2,12 +2,17 @@
 //
 // Ground is made of tiles that fit together at their corners. A building is
 // made the other way round: a map says where it stands, as a rectangle of
-// tiles, and the building is designed for that rectangle as a whole. A house
-// is a few volumes on a plan that a grammar grows from its seed and its
-// rectangle (a main block; wings toward the street, a tower, a wing behind,
-// annexes, a porch, a turret), each under a roof of its own. It is drawn over
-// the ground and cut into tiles with everything else when a map is baked (see
-// sheets.hpp).
+// tiles, and the building is designed for that rectangle as a whole: a few
+// volumes on a plan that a grammar grows from its seed and its rectangle, each
+// under a roof of its own. A house: a main block; wings toward the street, a
+// tower, a wing behind, annexes, a porch, a turret. A hall of a works: a main
+// hall under a gable, a lantern, a sawtooth of north lights or a gable to the
+// street; an office, a lean-to, an entrance block, a loading canopy; its
+// stack. A town wall: walls round a court with walks and battlements, towers
+// at the corners and along long walls, a gatehouse. A module of a station: a
+// main module and a lower wing, an airlock, a dome or a mast on its roof among
+// vents and solar cells. It is drawn over the ground and cut into tiles with
+// everything else when a map is baked (see sheets.hpp).
 //
 // The scale is that of the tiles. A tile is about a metre, whether it is 16,
 // 24 or 32 pixels wide: a person would be a tile wide and one and a half
@@ -22,18 +27,20 @@
 // shadow on the ground to the right and below, the step before its door, its
 // chimney and the smoke that rises from it.
 //
-// Every building is seen in one projection: a point z pixels above the
-// ground at a depth gy (on the map, down the screen) is drawn z rows above
-// gy. So a wall that faces the south is seen whole; what lies flat or slopes
-// is seen from above and keeps its shape, a square a square and a circle a
-// circle (the top of a chimney, of a tower, of a stack); a wall that faces
-// east or west is not seen; and a line that runs straight back, on the
-// ground or along a roof, runs straight up the screen. Roofs rise 0.9 of
-// their run: a gable that faces the front stands 0.9 of half its width above
-// its eaves, and its roof runs straight back from it; the cones and pyramids
-// of towers are steeper, and their north faces are not seen. Where the roofs
-// of a house meet, the nearer surface is drawn, so that a lower roof runs into
-// a higher one in a valley.
+// Every building is seen in one view, as everything that stands is (see
+// Projection in solids.hpp): a height shows as tall as it is, a run straight
+// back on the ground half as long (a tile of a building's rectangle holds a
+// metre of ground across and two back). So a wall that faces the south is
+// seen whole; what lies flat is seen from above, half as deep as it is, a
+// level circle an ellipse twice as wide as it is deep (the top of a stack, a
+// tower, a dome); a wall that faces east or west is not seen; and a line that
+// runs straight back, on the ground or along a roof, runs straight up the
+// screen. The roofs of houses rise 0.9 of their run, those of halls 0.5; a
+// gable that faces the front stands as high above its eaves as its pitch
+// makes half its width, and its roof runs straight back from it; the cones
+// and pyramids of towers are steeper. Where the roofs of a building meet, the
+// nearer surface is drawn, so that a lower roof runs into a higher one in a
+// valley.
 //
 // How a front is laid out: its places for windows are one to a tile, laid
 // about its middle or its door (an odd number of them about a door, the door
@@ -130,6 +137,12 @@ Building settled(const Building& b, uint64_t map_seed);
 // frame of the smoke's loop; `weather` as for built grounds (0 new, 1 worn,
 // 2 old).
 Image draw_building(const Building& b, const Tint& tint, uint64_t map_seed, int weather = 0, int frame = 0, int tile = kBuildingTile);
+// A hall, a rampart or a module drawn as it was before part 3 of the buildings
+// pass built it as volumes (one box, its front and roof flat on the screen,
+// the ground in full), to compare: for the before/after sheet of tilegen
+// buildings alone, which no map, bake or other picture draws. Empty for other
+// kinds.
+Image draw_building_before(const Building& b, const Tint& tint, uint64_t map_seed, int weather = 0, int frame = 0, int tile = kBuildingTile);
 // All buildings of a map of W x H tiles of `tile` pixels, drawn from north to
 // south (by the foot of their fronts), each over those behind it. Transparent
 // where none stands.
@@ -142,10 +155,13 @@ struct BuildingOpening {
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // [x0, x1) x [y0, y1)
 };
 std::vector<BuildingOpening> building_openings(const Building& b, uint64_t map_seed, int tile = kBuildingTile);
-// The parts of a house besides its main block, as its plan lays them out:
-// "wing" (each wing toward the street), "wing behind", "annex", "porch",
-// "tower" (of a house of plan tower), "turret". Empty for other kinds.
-std::vector<std::string> house_parts(const Building& b, uint64_t map_seed);
+// The parts of a building besides its main volume, as its plan lays them out:
+// of a house "wing" (each wing toward the street), "wing behind", "annex",
+// "porch", "tower" (of a house of plan tower), "turret"; of a hall "office",
+// "lean-to", "entrance", "canopy"; of a module "wing", "airlock", "dome",
+// "mast"; of a rampart its gatehouse ("gatehouse", "gatehouse with towers")
+// and a "wall tower" for each tower between its corners.
+std::vector<std::string> building_parts(const Building& b, uint64_t map_seed);
 // Where the details of a house show, in pixels of the map of tiles of `tile`
 // pixels (for sheets that show them close): "door", "window" (the first of
 // its main front), "dormer", "chimney", "ridge" (the middle of the main
@@ -170,10 +186,9 @@ struct Box {
 // size). Two buildings of a map may not stand on one tile.
 std::vector<Box> building_ground(const Building& b, uint64_t map_seed, int tile = kBuildingTile);
 // Where a thing of the detail layer may not stand, in pixels of the map of
-// tiles of `tile` pixels: of a house, every pixel it draws but its smoke
-// (which may drift over things), as runs along the rows, so that its garden
-// takes things; of the other kinds, what they stand on, with their shadows,
-// steps and chimneys.
+// tiles of `tile` pixels: every pixel a building draws but its smoke (which
+// may drift over things), its shadow and its step among them, as runs along
+// the rows, so that a garden or a court takes things.
 std::vector<Box> building_keep_out(const std::vector<Building>& list, uint64_t map_seed, int tile = kBuildingTile);
 
 }  // namespace spritegen::tiles

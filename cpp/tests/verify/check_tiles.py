@@ -36,7 +36,7 @@ For every baked map in DIR (a <base>.json of kind "map"):
     object group, each with its kind, its rectangle in pixels and its choices;
   * every building has one door, the first of its openings, and its openings
     lie inside its rectangle; a house has a plan and parts that a house may
-    have.
+    have, a hall, a module or a rampart the parts that its kind may have.
 For every static set of a line (a <base>.json of kind "lines"):
   * the tiles are the 16 shapes, the fittings and the patterns of each
     straight shape; every tile is in the cell that the formula of the JSON
@@ -382,7 +382,8 @@ def check_map(ck, folder, name, meta):
         ck.expect(sorted(set(p[0] for p in things["placed"])) == list(range(len(boxes))), f"{where}: not every thing of the sheet is placed, or a place names none")
         ck.expect(0 <= things["after_layer"] < len(meta["layers"]), f"{where}: the things come after a layer that is not there")
 
-    # The buildings: one door, the first of their openings, which lie inside their rectangles; a house's plan and parts.
+    # The buildings: one door, the first of their openings, which lie inside their rectangles; a house's plan and parts,
+    # the parts of the other kinds.
     for b in meta["buildings"]:
         name = f"the {b['kind']} at {b['x']}, {b['y']}"
         openings = b["openings"]
@@ -401,6 +402,17 @@ def check_map(ck, folder, name, meta):
             more = set(parts) - {"wing", "tower"}
             ck.expect(parts.count("wing") == wings and parts.count("tower") == (plan == "tower") and len(more) == int(b.get("adds", "0")),
                       f"{where}: {name} of plan {plan} with {b.get('adds')} more parts has the parts {parts}")
+        elif b["kind"] in ("hall", "module"):
+            # up to three additions, each once (a hall has an entrance block or a canopy over its door, not both)
+            known = ("office", "lean-to", "entrance", "canopy") if b["kind"] == "hall" else ("wing", "airlock", "dome", "mast")
+            parts = b["parts"]
+            ck.expect(all(p in known for p in parts) and len(set(parts)) == len(parts) <= 3 and not ("entrance" in parts and "canopy" in parts),
+                      f"{where}: {name} has the parts {parts}")
+        elif b["kind"] == "rampart":
+            # its gatehouse, then a tower for each it has between its corners
+            parts = b["parts"]
+            ck.expect(len(parts) >= 1 and parts[0] in ("gatehouse", "gatehouse with towers") and all(p == "wall tower" for p in parts[1:]),
+                      f"{where}: {name} has the parts {parts}")
 
     # The objects: on the map, no two on one tile, none on the ground of a building.
     objects = meta.get("objects", [])

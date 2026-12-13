@@ -58,9 +58,7 @@ void run_lines(const Options& o);
 // tilegen_objects.cpp
 void run_objects(const Options& o);
 // A small map of a line on its ground, and the line drawn whole over it, for
-// tiles of `tile` pixels: what the pictures of lines show it on (in the first
-// view, with the ground in full, to compare).
-spritegen::Image line_scene(const std::string& kind, int design, const spritegen::tiles::Tint& tint, int weather, int tile, uint64_t seed, int frame = 0,
-                            bool first_view = false);
+// tiles of `tile` pixels: what the pictures of lines show it on.
+spritegen::Image line_scene(const std::string& kind, int design, const spritegen::tiles::Tint& tint, int weather, int tile, uint64_t seed, int frame = 0);
 
 }  // namespace tilegen_tool

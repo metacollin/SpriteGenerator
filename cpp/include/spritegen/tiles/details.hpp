@@ -118,9 +118,8 @@ public:
     // `tile`: the size of the tiles of the maps it is for (16, 24 or 32): its
     // things are drawn at that scale, and scattered as far apart. Top-down
     // they are seen in the view of what stands (a height as tall as it is, a
-    // run back on the ground half as long), or with `first_view` with the
-    // ground in full, to compare.
-    DetailSet(View view, const Tint& tint, uint64_t seed, int tile = 32, bool first_view = false);
+    // run back on the ground half as long).
+    DetailSet(View view, const Tint& tint, uint64_t seed, int tile = 32);
     ~DetailSet();
     DetailSet(const DetailSet&) = delete;
     DetailSet& operator=(const DetailSet&) = delete;

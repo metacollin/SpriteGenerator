@@ -28,10 +28,10 @@ V3 unit(const V3& v) {
     return l > 0 ? V3{v.x / l, v.y / l, v.z / l} : V3{0, 0, 1};
 }
 
-// The light of the tones (see tone_light in solids.hpp): the way to the light of the first view, where depth on the
-// ground counted in full, of length 1.
+// The light of the tones (see tone_light in solids.hpp): the way to the light everything that stands was designed by,
+// 0.4 east and 0.2 south of a unit up (where depth on the ground still counted in full), of length 1.
 const V3& light() {
-    static const V3 l = unit(hall_view().to_light());
+    static const V3 l = unit(V3{-kShadowEast, -kShadowSouth, 1.0});
     return l;
 }
 
@@ -50,10 +50,10 @@ int light_band(const V3& n) { return light_band(n, light()); }
 V3 tone_light() { return light(); }
 
 double sheen(const V3& n) {
-    // half way between the way to the light of the tones and the way to the viewer it was designed for, across the
-    // ground (the highlight stays where it was designed, in every view)
+    // half way between the way to the light of the tones and the way to the viewer it was designed for (as far up as
+    // back), across the ground (the highlight stays where it was designed)
     static const V3 half = [] {
-        const V3 l = light(), v = unit(hall_view().ray());
+        const V3 l = light(), v = unit(V3{0, 1, 1});
         return V3{l.x + v.x, l.y + v.y, 0};
     }();
     const double across = std::sqrt(n.x * n.x + n.y * n.y);
@@ -196,7 +196,7 @@ bool Solids::span(const Shape& s, const V3& o, const V3& d, Span& sp) const {
         default:
             return false;
     }
-    half(sp, V3{0, s.floor_slope, -1}, s.floor_slope * s.floor_y0 - s.floor_z0, o, d, kFloorFace);
+    half(sp, V3{s.floor_sx, s.floor_slope, -1}, s.floor_sx * s.floor_x0 + s.floor_slope * s.floor_y0 - s.floor_z0, o, d, kFloorFace);
     return !sp.empty();
 }
 
@@ -210,15 +210,21 @@ void Solids::open(int shape, std::function<bool(const V3&)> where) {
     if (shape >= 0 && shape < count()) shapes_[static_cast<std::size_t>(shape)].open = std::move(where);
 }
 
-void Solids::floor(double y0, double z0, double slope) {
+void Solids::floor(double y0, double z0, double slope) { floor(0.0, y0, z0, 0.0, slope); }
+
+void Solids::floor(double x0, double y0, double z0, double sx, double sy) {
+    floor_x0_ = x0;
     floor_y0_ = y0;
     floor_z0_ = z0;
-    floor_slope_ = slope;
+    floor_sx_ = sx;
+    floor_slope_ = sy;
 }
 
 int Solids::add(Shape s, const Skin& skin) {
+    s.floor_x0 = floor_x0_;
     s.floor_y0 = floor_y0_;
     s.floor_z0 = floor_z0_;
+    s.floor_sx = floor_sx_;
     s.floor_slope = floor_slope_;
     shapes_.push_back(std::move(s));
     const int id = static_cast<int>(shapes_.size()) - 1;
@@ -351,18 +357,18 @@ int Solids::disc(V3 centre, double r, const Skin& skin, double hole) {
 
 namespace {
 
-// Where the ray o + t d comes up out of a floor z = z0 + slope (y - y0) (above it for any larger t); -inf if it never
-// does.
-double above_floor(double y0, double z0, double slope, const V3& o, const V3& d) {
-    const double rise = d.z - slope * d.y;
+// Where the ray o + t d comes up out of a floor z = z0 + sx (x - x0) + slope (y - y0) (above it for any larger t); -inf
+// if it never does.
+double above_floor(double x0, double y0, double z0, double sx, double slope, const V3& o, const V3& d) {
+    const double rise = d.z - sx * d.x - slope * d.y;
     if (!(rise > 0)) return -kInf;
-    return (z0 + slope * (o.y - y0) - o.z) / rise;
+    return (z0 + sx * (o.x - x0) + slope * (o.y - y0) - o.z) / rise;
 }
 
 // Is the point inside a solid of revolution (and above its floor)?
-bool in_revolve(const V3& q, const V3& foot, double h, const Profile& radius, double fy0, double fz0, double fs) {
+bool in_revolve(const V3& q, const V3& foot, double h, const Profile& radius, double fx0, double fy0, double fz0, double fsx, double fs) {
     const double s = q.z - foot.z;
-    if (s < 0 || s > h || q.z < fz0 + fs * (q.y - fy0)) return false;
+    if (s < 0 || s > h || q.z < fz0 + fsx * (q.x - fx0) + fs * (q.y - fy0)) return false;
     const double r = radius(s), dx = q.x - foot.x, dy = q.y - foot.y;
     return dx * dx + dy * dy <= r * r;
 }
@@ -389,9 +395,9 @@ void Solids::draw(int id, const Skin& skin) {
                 if (std::fabs(dx) > s.r) continue;
                 const double t_top = (s.a.z + s.h - o.z) / dir.z;
                 double hi = std::min(t_top, (s.a.y + s.r - o.y) / dir.y), lo = std::max((s.a.z - o.z) / dir.z, (s.a.y - s.r - o.y) / dir.y);
-                lo = std::max(lo, above_floor(s.floor_y0, s.floor_z0, s.floor_slope, o, dir));
+                lo = std::max(lo, above_floor(s.floor_x0, s.floor_y0, s.floor_z0, s.floor_sx, s.floor_slope, o, dir));
                 if (hi < lo) continue;
-                const auto inside = [&](double tt) { return in_revolve(along(o, dir, tt), s.a, s.h, s.profile, s.floor_y0, s.floor_z0, s.floor_slope); };
+                const auto inside = [&](double tt) { return in_revolve(along(o, dir, tt), s.a, s.h, s.profile, s.floor_x0, s.floor_y0, s.floor_z0, s.floor_sx, s.floor_slope); };
                 if (inside(hi)) {
                     t = hi;
                     seen = true;
@@ -466,7 +472,7 @@ void Solids::draw(int id, const Skin& skin) {
                                 break;
                             }
                             // (the hole goes on below the shape, as a flue goes on down a stack, to the floor)
-                            t = std::max(in.t0, above_floor(s.floor_y0, s.floor_z0, s.floor_slope, o, dir));
+                            t = std::max(in.t0, above_floor(s.floor_x0, s.floor_y0, s.floor_z0, s.floor_sx, s.floor_slope, o, dir));
                             f.p = along(o, dir, t);
                             const double ix = f.p.x - s.a.x, iy = f.p.y - s.a.y, r = std::max(1e-6, std::sqrt(ix * ix + iy * iy));
                             f.face = Face::inside;
@@ -615,7 +621,7 @@ bool Solids::lit(const V3& q, int except, const V3& L) const {
         if (!through_box(s.lo, s.hi, q, L, 1e-6, b0, b1)) continue;
         if (s.type == Shape::revolve) {
             for (double t = b0; t <= b1; t += 0.25)
-                if (in_revolve(along(q, L, t), s.a, s.h, s.profile, s.floor_y0, s.floor_z0, s.floor_slope)) return false;
+                if (in_revolve(along(q, L, t), s.a, s.h, s.profile, s.floor_x0, s.floor_y0, s.floor_z0, s.floor_sx, s.floor_slope)) return false;
             continue;
         }
         if (s.type == Shape::disc) {
@@ -708,7 +714,7 @@ void Solids::shadow(int first, int last, uint8_t core_ink, uint8_t fringe_ink) {
                 if (!through_box(s.lo, s.hi, g, L, 1e-6, b0, b1)) continue;
                 bool hit = false;
                 if (s.type == Shape::revolve) {
-                    for (double t = b0; t <= b1 && !hit; t += 0.25) hit = in_revolve(along(g, L, t), s.a, s.h, s.profile, s.floor_y0, s.floor_z0, s.floor_slope);
+                    for (double t = b0; t <= b1 && !hit; t += 0.25) hit = in_revolve(along(g, L, t), s.a, s.h, s.profile, s.floor_x0, s.floor_y0, s.floor_z0, s.floor_sx, s.floor_slope);
                 } else if (s.type == Shape::disc) {
                     const double t = (s.a.z - g.z) / L.z;
                     const V3 at = along(g, L, t);

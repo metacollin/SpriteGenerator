@@ -169,9 +169,9 @@ const Grid& smoke_waves() {
 // repeat every eight cells up, so the loop closes after kSmokeFrames at every
 // size. The puffs are lit on the side of the light and shaded on the other,
 // and thin out as they rise.
-void smoke(const Scale& S, Pic& p, int fx, int fy, int frame, bool heavy) {
+void smoke(const Scale& S, Pic& p, int fx, int fy, int frame, bool heavy, int high) {
     const Grid& waves = smoke_waves();
-    const int kHigh = S.px(46), kLeft = S.px(14), kWide = S.px(heavy ? 56 : 44), per16 = S.pick(32, 24, 32);
+    const int kHigh = high > 0 ? std::min(high, S.px(46)) : S.px(46), kLeft = S.px(14), kWide = S.px(heavy ? 56 : 44), per16 = S.pick(32, 24, 32);
     std::vector<int8_t> state(static_cast<std::size_t>(kWide) * (kHigh + 2), -1);  // -1: no smoke
     const auto cell = [&](int x, int y) -> int {
         const int i = x - (fx - kLeft), j = fy - y;
@@ -223,25 +223,6 @@ void smoke(const Scale& S, Pic& p, int fx, int fy, int frame, bool heavy) {
         }
 }
 
-// (Nine pixels long on tiles of 32, the first five strong; as long to a
-// tile on smaller ones.)
-void cast_shadow(const Scale& S, Pic& p, int W, int H) {
-    const Canvas before = p.c;
-    const auto stood = [&](int x, int y) {
-        if (!p.in(x, y)) return false;
-        return stands(before.px[p.at(x, y)].ramp);
-    };
-    const int reach = S.px(9), strong = S.px(5);
-    for (int y = -p.M; y < H + p.M; ++y)
-        for (int x = -p.M; x < W + p.M; ++x) {
-            if (stood(x, y)) continue;
-            int near = 0;
-            for (int k = 1; k <= reach && !near; ++k)
-                if (stood(x - k, y - (k + 1) / 2)) near = k;
-            if (near) p.put(x, y, near <= strong ? kShade : kShade2, 4);
-        }
-}
-
 namespace {
 
 const std::vector<const Kind*>& kinds() {
@@ -263,6 +244,49 @@ Image drawn(const Scale& S, const Building& s, const Tint& tint, const Inks& ink
     Pic p(S.T * s.w, S.T * s.h, S.px(kBuildingReach));
     kind_of(s.kind)->draw(S, p, s, tint, std::clamp(weather, 0, 2), ((frame % kSmokeFrames) + kSmokeFrames) % kSmokeFrames, part);
     return render(p.c, inks, sprite_smoothing(S.T));
+}
+
+std::vector<Box> drawn_keep_out(const Scale& S, const Building& b) {
+    Building still = b;
+    still.smoke = 0;
+    // (as it is drawn, its edges smoothed on tiles of 24 and 32)
+    const Tint tint{0, b.seed};
+    const Image img = drawn(S, still, tint, building_inks(tint), 0, 0, 0);
+    const int M = S.px(kBuildingReach);
+    const auto at = [&](int x, int y) { return (img.get(x + M, y + M) >> 24) != 0; };
+    std::vector<Box> out;
+    // runs of what it draws, row by row; a run as the row above has it lengthens that box
+    std::vector<Box> open;
+    for (int y = -M; y < S.T * b.h + M; ++y) {
+        std::vector<Box> row;
+        for (int x = -M; x < S.T * b.w + M;) {
+            if (!at(x, y)) {
+                ++x;
+                continue;
+            }
+            int e = x;
+            while (e < S.T * b.w + M && at(e, y)) ++e;
+            row.push_back({x, y, e, y + 1});
+            x = e;
+        }
+        std::vector<Box> next;
+        for (Box r : row) {
+            bool joined = false;
+            for (Box& o : open)
+                if (!joined && o.x0 == r.x0 && o.x1 == r.x1 && o.y1 == y) {
+                    o.y1 = y + 1;
+                    next.push_back(o);
+                    o.x0 = o.x1 = 0;  // (taken)
+                    joined = true;
+                }
+            if (!joined) next.push_back(r);
+        }
+        for (const Box& o : open)
+            if (o.x1 > o.x0) out.push_back(o);
+        open = next;
+    }
+    for (const Box& o : open) out.push_back(o);
+    return out;
 }
 
 }  // namespace building_detail
@@ -369,6 +393,12 @@ Image draw_building(const Building& b, const Tint& tint, uint64_t map_seed, int 
     return drawn(scale_of(tile), s, tint, building_inks(tint), weather, frame, 0);
 }
 
+Image draw_building_before(const Building& b, const Tint& tint, uint64_t map_seed, int weather, int frame, int tile) {
+    const Building s = settled(b, map_seed);
+    if (s.kind != "hall" && s.kind != "rampart" && s.kind != "module") return Image{};
+    return draw_before(scale_of(tile), s, tint, building_inks(tint), weather, frame, 0);
+}
+
 Image draw_buildings(const std::vector<Building>& list, int W, int H, const Tint& tint, uint64_t map_seed, int weather, int frame, int tile) {
     return draw_standing(list, {}, W, H, tint, map_seed, weather, frame, tile);
 }
@@ -392,19 +422,31 @@ std::vector<Box> building_ground(const Building& b, uint64_t map_seed, int tile)
     return out;
 }
 
-std::vector<std::string> house_parts(const Building& b, uint64_t map_seed) {
-    if (b.kind != "house") return {};
-    const HousePlan P = plan_house(settled(b, map_seed));
+std::vector<std::string> building_parts(const Building& b, uint64_t map_seed) {
     std::vector<std::string> out;
-    for (const HousePlan::Volume& v : P.volumes)
-        switch (v.role) {
-            case HousePlan::wing: out.push_back("wing"); break;
-            case HousePlan::behind: out.push_back("wing behind"); break;
-            case HousePlan::annex: out.push_back("annex"); break;
-            case HousePlan::porch: out.push_back("porch"); break;
-            case HousePlan::tower: out.push_back(P.plan == 4 ? "tower" : "turret"); break;
-            default: break;
-        }
+    if (b.kind == "house") {
+        const HousePlan P = plan_house(settled(b, map_seed));
+        for (const HousePlan::Volume& v : P.volumes)
+            switch (v.role) {
+                case HousePlan::wing: out.push_back("wing"); break;
+                case HousePlan::behind: out.push_back("wing behind"); break;
+                case HousePlan::annex: out.push_back("annex"); break;
+                case HousePlan::porch: out.push_back("porch"); break;
+                case HousePlan::tower: out.push_back(P.plan == 4 ? "tower" : "turret"); break;
+                default: break;
+            }
+    } else if (b.kind == "hall") {
+        const HallPlan P = plan_hall(settled(b, map_seed));
+        for (const int part : P.parts) out.push_back(hall_part_name(part));
+    } else if (b.kind == "module") {
+        const ModulePlan P = plan_module(settled(b, map_seed));
+        for (const int part : P.parts) out.push_back(module_part_name(part));
+    } else if (b.kind == "rampart") {
+        const RampartPlan P = plan_rampart(settled(b, map_seed));
+        out.push_back(P.gate.twin ? "gatehouse with towers" : "gatehouse");
+        for (const RampartPlan::Tower& t : P.towers)
+            if (t.role == RampartPlan::Tower::wall) out.push_back("wall tower");
+    }
     return out;
 }
 
@@ -429,12 +471,9 @@ std::vector<Box> building_keep_out(const std::vector<Building>& list, uint64_t m
     const int T = S.T;
     std::vector<Box> out;
     for (const Building& b : list) {
-        if (b.kind == "house") {
-            // a house: every pixel it draws (but its smoke), with its shadow and its step; its garden is free
-            for (const Box& r : house_keep_out(S, settled(b, map_seed))) out.push_back({r.x0 + b.x * T, r.y0 + b.y * T, r.x1 + b.x * T, r.y1 + b.y * T});
-            continue;
-        }
-        for (const Box& r : building_ground(b, map_seed, T)) out.push_back({r.x0 * T, r.y0 * T - S.px(16), r.x1 * T + S.px(10), r.y1 * T + S.px(10)});
+        // every pixel it draws (but its smoke), with its shadow and its step; a house's garden, a rampart's court are free
+        if (!kind_of(b.kind)) continue;
+        for (const Box& r : drawn_keep_out(S, settled(b, map_seed))) out.push_back({r.x0 + b.x * T, r.y0 + b.y * T, r.x1 + b.x * T, r.y1 + b.y * T});
     }
     return out;
 }

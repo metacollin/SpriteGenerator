@@ -20,10 +20,10 @@
 //  * houses_maps: maps with the new choices read back from text, and the JSON lists the parts of a house; what a
 //    house asks for that does not fit is refused, and the reason names the size it needs, which is enough; the town
 //    baked is the town drawn whole
-//  * houses_view: the view houses (and objects) are seen in (tops at a half): a level circle is an ellipse twice as wide
-//    as it is deep, at a height the same ellipse moved up as many rows; the top of a box shows half as deep as it is,
-//    its south face as tall; the shadow of a post falls 0.4 of its height east and 0.2 south on the screen, as in the
-//    view of the halls; that view is still y - z, exactly, and a point found from its row and depth is the point
+//  * houses_view: the view houses (and everything else that stands) are seen in (tops at a half): a level circle is an
+//    ellipse twice as wide as it is deep, at a height the same ellipse moved up as many rows; the top of a box shows half
+//    as deep as it is, its south face as tall; the shadow of a post falls 0.4 of its height east and 0.2 south on the
+//    screen; a point found from its row and depth is the point
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -322,7 +322,7 @@ TEST_SUITE(houses_roofs) {
     // is the same all along a row of the screen; on one that faces east or west, all down a column.
     for (const Roof::Kind kind : {Roof::gable_x, Roof::hip, Roof::gable_y}) {
         Pic p(200, 220, 0);
-        Solids so(p, hall_view());
+        Solids so(p, standing_view(200));
         Roof r;
         r.kind = kind;
         r.x0 = 40, r.x1 = 150, r.y0 = 90, r.y1 = 180, r.zw = 60;
@@ -380,12 +380,14 @@ TEST_SUITE(houses_roofs) {
         Roof main;
         main.kind = main_kind;
         main.x0 = 30, main.x1 = 190, main.y0 = 60, main.y1 = 150, main.zw = 64;
+        // (off the main roof's round numbers: where two surfaces pass through a pixel's point at exactly one depth, the order
+        // they are drawn in decides, and the test is of the geometry)
         Roof wing;
         wing.kind = Roof::gable_y;
-        wing.x0 = 40, wing.x1 = 100, wing.y0 = 105, wing.y1 = 210, wing.zw = 64;
+        wing.x0 = 40.3, wing.x1 = 100.3, wing.y0 = 105.2, wing.y1 = 210.2, wing.zw = 63.7;
         const auto skin_of = [](uint8_t ramp) { return [ramp](const Surf& f) { return building_detail::Paint{ramp, f.face == building_detail::Face::roof ? 5 : 3}; }; };
         Pic a(240, 260, 0), b(240, 260, 0), main_alone(240, 260, 0), wing_alone(240, 260, 0);
-        const Projection view = hall_view();
+        const Projection view = standing_view(240);
         Solids sa(a, view), sb(b, view), sm(main_alone, view), sw(wing_alone, view);
         add_walls(sa, main, 0, skin_of(kStone)), add_roof(sa, main, skin_of(kSlate)), add_walls(sa, wing, 0, skin_of(building_detail::kBrick)), add_roof(sa, wing, skin_of(kClay));
         add_walls(sb, wing, 0, skin_of(building_detail::kBrick)), add_roof(sb, wing, skin_of(kClay)), add_walls(sb, main, 0, skin_of(kStone)), add_roof(sb, main, skin_of(kSlate));
@@ -517,7 +519,7 @@ TEST_SUITE(houses_maps) {
           "the plans of the houses are not written");
     const Baked baked = bake(spec);
     const std::string json = baked_json(baked, "map");
-    const std::vector<std::string> parts = house_parts(spec.buildings[0], spec.seed);
+    const std::vector<std::string> parts = building_parts(spec.buildings[0], spec.seed);
     CHECK(parts.size() == 3 && std::count(parts.begin(), parts.end(), "wing") == 2 && json.find("\"plan\": \"you\"") != std::string::npos &&
               json.find("\"parts\": [\"wing\", \"wing\", ") != std::string::npos,
           "the JSON does not list the plan and the parts of a house (%zu parts)", parts.size());
@@ -619,33 +621,29 @@ TEST_SUITE(houses_view) {
         CHECK(top == 20 && south == 30 && first == 10 && last == 59, "a box 40 deep and 30 high shows a top %d rows deep and a front %d rows tall, from row %d to %d", top,
               south, first, last);
     }
-    // The shadow of a post ends 0.4 of its height east of its foot and 0.2 of it south, on the screen, as in the view of
-    // the halls (and as the poles cast theirs); the light is kept off the ground there.
+    // The shadow of a post ends 0.4 of its height east of its foot and 0.2 of it south, on the screen (as the poles cast
+    // theirs); the light is kept off the ground there.
     for (const int h : {8, 20, 37, 60}) {
-        for (const bool houses : {true, false}) {
-            Pic p(60, 60, 64);
-            const Projection view = houses ? standing_view(40) : hall_view();
-            Solids so(p, view);
-            const double fx = 10.5, fy = houses ? 30.5 : 20.5;
-            so.cylinder(V3{fx, fy, 0}, 1.2, h, [](const Surf&) { return building_detail::Paint{kIron, 5}; });
-            so.shadow(0, so.count(), kThingShade, kThingShade2);
-            const std::vector<std::pair<int, int>> core = drawn(p, kThingShade);
-            int far_x = -999, far_y = -999;
-            for (const auto& [x, y] : core)
-                if (x > far_x) far_x = x, far_y = y;
-            const double ex = fx + kShadowEast * h, ey = view.row(V3{fx, fy, 0}) + kShadowSouth * h;
-            CHECK(!core.empty() && std::fabs(far_x + 0.5 - ex) <= 1.5 && std::fabs(far_y + 0.5 - ey) <= 1.5, "%s: a post %d high: its shadow ends at %d, %d on the screen, "
-                  "not at %.1f, %.1f", houses ? "houses" : "halls", h, far_x, far_y, ex, ey);
-            const V3 behind = view.ground(fx + 0.2 * h, view.row(V3{fx, fy, 0}) + 0.1 * h);
-            CHECK(!so.lit(behind) && so.lit(V3{fx - 3, fy + 4, 0}), "%s: a post %d high does not keep the light off the ground behind it", houses ? "houses" : "halls", h);
-        }
+        Pic p(60, 60, 64);
+        const Projection view = standing_view(40);
+        Solids so(p, view);
+        const double fx = 10.5, fy = 30.5;
+        so.cylinder(V3{fx, fy, 0}, 1.2, h, [](const Surf&) { return building_detail::Paint{kIron, 5}; });
+        so.shadow(0, so.count(), kThingShade, kThingShade2);
+        const std::vector<std::pair<int, int>> core = drawn(p, kThingShade);
+        int far_x = -999, far_y = -999;
+        for (const auto& [x, y] : core)
+            if (x > far_x) far_x = x, far_y = y;
+        const double ex = fx + kShadowEast * h, ey = view.row(V3{fx, fy, 0}) + kShadowSouth * h;
+        CHECK(!core.empty() && std::fabs(far_x + 0.5 - ex) <= 1.5 && std::fabs(far_y + 0.5 - ey) <= 1.5, "a post %d high: its shadow ends at %d, %d on the screen, not at %.1f, %.1f",
+              h, far_x, far_y, ex, ey);
+        const V3 behind = view.ground(fx + 0.2 * h, view.row(V3{fx, fy, 0}) + 0.1 * h);
+        CHECK(!so.lit(behind) && so.lit(V3{fx - 3, fy + 4, 0}), "a post %d high does not keep the light off the ground behind it", h);
     }
-    // The view of the halls is still y - z and y + z, to the bit; in the view of houses a point is found again from its
-    // row and its depth, and the ground from its row.
-    const Projection halls = hall_view(), houses = standing_view(57);
+    // In the view of houses a point is found again from its row and its depth, and the ground from its row.
+    const Projection houses = standing_view(57);
     int off = 0;
     for (const V3 q : {V3{1.25, 33.5, 7.75}, V3{-4, 0.1, 0.3}, V3{80.5, 61.25, 0}, V3{3, 1e-3, 19.125}}) {
-        off += halls.row(q) != q.y - q.z || halls.depth(q) != q.y + q.z;
         const V3 back = houses.point(q.x, houses.row(q), houses.depth(q)), ground = houses.ground(q.x, houses.row(V3{q.x, q.y, 0}));
         off += std::fabs(back.x - q.x) > 1e-9 || std::fabs(back.y - q.y) > 1e-9 || std::fabs(back.z - q.z) > 1e-9 || std::fabs(ground.y - q.y) > 1e-9 || ground.z != 0;
         off += std::fabs(houses.row(q) - (57 + 0.5 * (q.y - 57) - q.z)) > 1e-9 || std::fabs(houses.depth(q) - (q.y + 0.5 * q.z)) > 1e-9;

@@ -208,11 +208,6 @@ Building settled_object(const Building& b, uint64_t map_seed);
 // of its rectangle with object_reach(kind, tile) pixels around it, in a frame
 // of the loop; `weather` 0 new, 1 worn, 2 old.
 Image draw_object(const Building& b, const Tint& tint, uint64_t map_seed, int weather = 0, int frame = 0, int tile = kBuildingTile);
-// The same object drawn as everything that stood was seen at first, with its
-// ground in full (a run straight back as long as it is), to compare with the
-// view of what stands: on a picture with h tiles more of room around it (it
-// stands higher on the screen).
-Image draw_object_first_view(const Building& b, const Tint& tint, uint64_t map_seed, int weather = 0, int frame = 0, int tile = kBuildingTile);
 // The tiles of the map an object stands on: its rectangle.
 std::vector<Box> object_ground(const Building& b);
 // Does a line of that kind (see lines.hpp) that ends beside an object of

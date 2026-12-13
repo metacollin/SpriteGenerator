@@ -18,9 +18,8 @@ namespace spritegen::tiles::detail {
 // tall as it is, a run straight back on the ground half as long; their
 // shadows fall by the view's light, 0.4 of the height of what casts them to
 // the east and 0.2 of it to the south on the screen. (The view is anchored
-// at a thing's foot: a thing is drawn from its foot up.) To compare, the
-// first view (DetailSet's first_view) shows the ground in full. The side
-// view sees no depth: its things are drawn as they were designed.
+// at a thing's foot: a thing is drawn from its foot up.) The side view sees
+// no depth: its things are drawn as they were designed.
 using building_detail::Projection;
 using building_detail::V3;
 

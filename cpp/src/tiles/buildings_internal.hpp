@@ -93,6 +93,31 @@ struct Pic {
     }
 };
 
+// A front drawn flat: the pixels of the screen that its wall shows, in pixels
+// of the rectangle. (A front faces the south, so it is seen straight on: it is
+// drawn flat first, and its wall's skin takes it from there.)
+struct Flat {
+    int x0 = 0, y0 = 0, w = 0, h = 0;
+    std::vector<Ink> px;
+    Flat() = default;
+    Flat(int x0_, int y0_, int w_, int h_) : x0(x0_), y0(y0_), w(std::max(0, w_)), h(std::max(0, h_)), px(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), Ink{kAir, 0, 0}) {}
+    bool in(int x, int y) const { return x >= x0 && y >= y0 && x < x0 + w && y < y0 + h; }
+    std::size_t at(int x, int y) const { return static_cast<std::size_t>(y - y0) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x - x0); }
+    void put(int x, int y, uint8_t ramp, int tone) {
+        if (in(x, y)) px[at(x, y)] = Ink{ramp, static_cast<uint8_t>(std::clamp(tone, 0, kTones - 1)), 1};
+    }
+    Ink get(int x, int y) const { return in(x, y) ? px[at(x, y)] : Ink{kAir, 0, 0}; }
+    void shade(int x, int y, int d) {
+        if (!in(x, y)) return;
+        Ink& i = px[at(x, y)];
+        if (stands(i.ramp)) i.tone = Canvas::moved(i.tone, d);
+    }
+    void rect(int ax, int ay, int bx, int by, uint8_t ramp, int tone) {
+        for (int y = ay; y < by; ++y)
+            for (int x = ax; x < bx; ++x) put(x, y, ramp, tone);
+    }
+};
+
 inline uint64_t hash3(uint64_t seed, int64_t a, int64_t b) { return mix64(seed ^ mix64(static_cast<uint64_t>(a) * 0x9E3779B97F4A7C15ull + static_cast<uint64_t>(b))); }
 inline int floor_mod(int a, int b) { return ((a % b) + b) % b; }
 
@@ -128,15 +153,9 @@ void line(int x0, int y0, int x1, int y1, F f) {
 
 // The loop of smoke from a flue at (fx, fy) (see buildings.cpp); heavy: the
 // wider, darker smoke of coal from a stack. The plume and its puffs are of
-// the size of the tiles.
-void smoke(const Scale& S, Pic& p, int fx, int fy, int frame, bool heavy = false);
-
-// ========================================================= the shadow ==
-
-// The shadow of what stands, on the ground: all that has been drawn of a
-// building in a rectangle of W x H pixels, moved right and a little down,
-// in two steps, as far as the size of the tiles says.
-void cast_shadow(const Scale& S, Pic& p, int W, int H);
+// the size of the tiles; `high`, if above 0, is as high as the plume may rise
+// (the room the picture has above the flue): it thins out below that.
+void smoke(const Scale& S, Pic& p, int fx, int fy, int frame, bool heavy = false, int high = 0);
 
 // ============================================================== kinds ==
 
@@ -274,10 +293,10 @@ std::vector<HouseDetail> house_details_of(const Scale& S, const Building& s);
 // A settled house drawn on its picture as Kind::draw draws it; for the checks, without the shade that the light of the
 // fronts casts (front_shade false), to see where it falls.
 void draw_house_checked(const Scale& S, Pic& p, const Building& s, const Tint& tint, int weather, int frame, bool front_shade);
-// Where the things of the detail layer may not stand near a settled house, in
-// pixels of its rectangle on tiles of S.T pixels: every pixel it draws (but
+// Where the things of the detail layer may not stand near a settled building,
+// in pixels of its rectangle on tiles of S.T pixels: every pixel it draws (but
 // its smoke), its shadow and its step, as runs along the rows.
-std::vector<Box> house_keep_out(const Scale& S, const Building& b);
+std::vector<Box> drawn_keep_out(const Scale& S, const Building& b);
 // The pitch of the roofs of houses, the reach of their eaves and their thickness, in metres; the top of the walls of one
 // storey and of two.
 constexpr double kHousePitch = 0.9, kHouseOver = 0.125, kHouseThick = 3.0 / 32;
@@ -288,6 +307,157 @@ constexpr double kHouseBehindShows = 0.875;
 // is the ridge, so it shows as a band along it, proud of the slopes, and the outline of a roof (and the room a plan
 // takes on the screen) is what it was without it.
 constexpr double kHouseCapR = 2.0 / 32, kHouseCapSink = kHouseCapR;
+
+// ============================================================== halls ==
+//
+// The plan of a settled hall of a works (see buildings_works.cpp), in metres
+// as what stands is seen (standing_view: a tile of the rectangle is a metre
+// across and two metres of ground back), x east from its west edge, y south
+// on the ground (the front edge of the rectangle at y = h, the ground of its
+// top row at y = -h), z up. The same at every size of tile.
+struct HallPlan {
+    enum Role : uint8_t { main, office, lean, entrance };
+    // Its roof: a gable whose ridge runs east and west (along the front) or north and south (its gable to the street), a
+    // hip, a lean-to falling east or west, a sawtooth of north lights (teeth whose slopes face the south, their glazing,
+    // upright, the north).
+    enum Top : uint8_t { gable_x, gable_y, hip, lean_e, lean_w, saw };
+    struct Volume {
+        Role role = main;
+        Top top = gable_x;
+        double x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+        double zw = 3;      // the top of its walls; a lean-to: where it meets the wall it leans on
+        double pitch = 0.5;
+        int wall = 0;       // 0 brick, 1 riveted iron, 2 corrugated sheet
+        int roof = 0;       // 0 corrugated tin, 1 copper, 2 slate
+        int teeth = 0;      // a sawtooth: how many teeth, each (y1 - y0) / teeth deep
+        int floors = 1;     // the floors of windows of an office
+    };
+    // A front that shows: the south face of a volume (or a span of it that nothing stands before), and its bays.
+    struct Front {
+        int volume = 0;
+        double x0 = 0, x1 = 0;  // the span its bays keep to
+        double axis = 0;        // they are laid out about it: the door's, or the middle of its volume
+        bool door = false;
+        std::vector<double> slot;          // the middles of its bays
+        std::vector<uint8_t> window, lit;  // which bays have a window (the rest a louvred vent), which are lit at dusk
+        bool lunette = false, lunette_lit = false;  // a half-round window on the axis of a gable that faces the street
+        int mirror = -1;        // the front that is its mirror image about the door (itself on the axis)
+    };
+    // The monitor of a lantern roof: a low box of louvres along the ridge of the main hall, under a gable of its own.
+    struct Lantern {
+        bool has = false;
+        double x0 = 0, x1 = 0, y0 = 0, y1 = 0, zw = 0;
+    };
+    // The stack: a round chimney of brick banded with stone, on the main roof (on its ridge; on its west or east slope
+    // near the back where the gable faces the street; on the slope of the back tooth of a sawtooth): its axis, its
+    // radii, its foot (the lowest point of the roof under its front) and its top; the plane of the slope it stands on,
+    // z = pz + sx (x - px) + sy (y - py).
+    struct Stack {
+        double x = 0, y = 0, r = 0, crown = 0, flue = 0, crown_h = 0, foot = 0, top = 0;
+        double px = 0, py = 0, pz = 0, sx = 0, sy = 0;
+    };
+    // A loading canopy over the door, on brackets: a slab from the wall (y0) out to y1, x0 to x1; its underside at the
+    // wall at z1, at its front z0.
+    struct Canopy {
+        bool has = false;
+        double x0 = 0, x1 = 0, y0 = 0, y1 = 0, z0 = 0, z1 = 0;
+    };
+    int w = 0, h = 0;
+    std::vector<int> parts;       // the additions: kOffice, kLeanTo, kEntrance, kCanopy
+    std::vector<Volume> volumes;  // the main hall first
+    std::vector<Front> fronts;    // the one with the door first
+    Lantern lantern;
+    Stack stack;
+    Canopy canopy;
+    double door = 0;              // the middle of the door, at the foot of the first front
+    double door_w = 1.5, door_h = 2.1875;
+    bool symmetric = false;       // the hall is its own mirror image about x = door
+    int downpipes = 0;            // at the corners of the main front: bit 1 the west, bit 2 the east
+};
+enum : int { kOffice = 0, kLeanTo = 1, kEntrance = 2, kCanopy = 3 };
+HallPlan plan_hall(const Building& b);
+// The names of the parts of a hall (its additions), as building_parts gives them.
+const char* hall_part_name(int part);
+// A settled hall drawn on its picture as Kind::draw draws it; for the checks, without the shade that the light of the
+// fronts casts (front_shade false), to see where it falls.
+void draw_hall_checked(const Scale& S, Pic& p, const Building& s, const Tint& tint, int weather, int frame, bool front_shade);
+
+// ============================================================ modules ==
+//
+// The plan of a settled module of a station (see buildings_station.cpp), in
+// metres as a hall's.
+struct ModulePlan {
+    enum Role : uint8_t { main, wing, airlock };
+    struct Volume {
+        Role role = main;
+        double x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+        double zw = 2;  // the top of its walls (its flat roof), under the rim
+    };
+    // A front that shows, laid out about its axis: its places for windows, and which are lit at dusk (by day their glass
+    // is dark). A band runs the length of the front, one window; the lit windows of a front are never two alone, mirror
+    // images about the door or its axis.
+    struct Front {
+        int volume = 0;
+        double x0 = 0, x1 = 0, axis = 0;
+        bool door = false;
+        bool band = false;  // its windows are one band of glass from end to end
+        std::vector<double> slot;
+        std::vector<uint8_t> window, lit;
+        int mirror = -1;
+    };
+    // What stands on a roof: a vent (a box of grilles), a hatch, a panel of solar cells tilted to the south, a dome (on
+    // the axis of the main module, alone), a mast with its beacon (at an end).
+    struct Kit {
+        enum What : uint8_t { vent, hatch, cells, dome, mast } what = vent;
+        int volume = 0;
+        double x0 = 0, x1 = 0, y0 = 0, y1 = 0;  // its footprint on the roof (a dome, a mast: the square round it)
+        double h = 0;                           // how high it stands over the roof (a mast: to its beacon)
+    };
+    int w = 0, h = 0;
+    std::vector<int> parts;  // the additions: kWing, kAirlock, kDome, kMast
+    std::vector<Volume> volumes;  // the main module first
+    std::vector<Front> fronts;    // the one with the door first
+    std::vector<Kit> kit;
+    double door = 0, door_w = 0.8125, door_h = 1.625;
+    bool symmetric = false;
+};
+enum : int { kWing = 0, kAirlock = 1, kDome = 2, kMast = 3 };
+ModulePlan plan_module(const Building& b);
+const char* module_part_name(int part);
+// A settled module drawn as Kind::draw draws it; for the checks, without the shade of the light of the fronts.
+void draw_module_checked(const Scale& S, Pic& p, const Building& s, const Tint& tint, int weather, int frame, bool front_shade);
+
+// =========================================================== ramparts ==
+//
+// The plan of a settled rampart (see buildings_walls.cpp), in metres as a
+// hall's: walls round a court, each with a walk on top and merlons along its
+// outer edge; towers at the corners and, on long walls, between them; a
+// gatehouse in the middle of the south wall.
+struct RampartPlan {
+    double t = 2;    // the thickness of the walls, on the ground
+    double zw = 3;   // the height of the walls (their walks)
+    double yn = 0;   // the outer (north) face of the north wall; its inner face at yn + t
+    double ys = 0;   // the inner face of the south wall; its outer face at ys + t, a little behind the front edge (y = h)
+    // A tower: square (its half width each way) or round (its radius), standing zw high; on top battlements round a
+    // platform, or a roof (a pyramid over a square, a cone over a round one). Part 1 is drawn behind what stands in the
+    // court, part 2 in front of it.
+    struct Tower {
+        enum Role : uint8_t { corner, wall, gate } role = corner;  // at a corner, between the corners on a long wall, beside the gate
+        double x = 0, y = 0, half = 1.25, zw = 4;
+        bool round = false, roofed = false;
+        int part = 1;
+    };
+    std::vector<Tower> towers;
+    // The gatehouse: a block that stands out before the south wall and rises above it, the gateway through it under an
+    // arch; flanked by two towers (twin) or one block with battlements (and a roof of its own, or none).
+    struct Gate {
+        double x0 = 0, x1 = 0, y0 = 0, y1 = 0, zw = 0;
+        double arch_w = 1.5, arch_h = 2.125;
+        bool twin = false, roofed = false;
+    } gate;
+    int w = 0, h = 0;
+};
+RampartPlan plan_rampart(const Building& b);
 
 const Kind& house_kind();
 const Kind& rampart_kind();
@@ -301,5 +471,9 @@ Scale scale_of(int tile);
 // A settled building, or a part of it (see Kind::draw), drawn alone for tiles
 // of S.T pixels on a picture of its rectangle with building_reach around it.
 Image drawn(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, int part);
+// A settled hall, rampart or module (or a part of it) drawn as it was before it
+// was built as volumes, for the before/after sheet of tilegen buildings alone
+// (see buildings_first.cpp): no map draws it so.
+Image draw_before(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, int part);
 
 }  // namespace spritegen::tiles::building_detail

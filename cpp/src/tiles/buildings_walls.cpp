@@ -1,461 +1,617 @@
-// Tile generator: a town wall, a rampart around a court (see buildings.hpp).
+// Tile generator: a town wall, a rampart round a court (see buildings.hpp),
+// built of volumes on a plan and drawn as solids in the view of what stands.
 //
-// The rectangle of a rampart is a ring: a wall along each of its sides, a
-// tower at each corner and a gatehouse in the middle of the south wall. The
-// court inside is left to the map: its ground shows, and houses may stand in
-// it. Seen from above and in front, the north wall shows its walk and the
-// face it turns to the court; the side walls show their walks; the south wall
-// shows its walk and its outer face, with the gate in it.
+// The plan (plan_rampart), in metres as a house's: walls two metres thick
+// round a court, three or four metres high, each with a walk of flagstones
+// on top and merlons along its outer edge; a tower at each corner (square
+// under a pyramid, round under a cone, or open with battlements round its
+// platform, as the choices say), towers between them on long walls (more
+// often than not of another make than those at the corners), and in the middle
+// of the south wall a gatehouse that stands out before it: a block with the
+// gateway under an arch through it, battlements or a roof on top, or a lower
+// block between two round towers. The south wall stands a little behind the
+// front edge of the rectangle, so that its towers and its gatehouse stand out
+// before it. The north wall is set as far up as lets its towers stand inside
+// the picture (their tops a little above the rectangle at the most): the
+// court is what lies between the walls, and is left to the map: its ground
+// shows, and houses may stand in it. Seen from the south and above, the north
+// wall shows its walk and the face it turns to the court, its merlons along
+// its far edge; the side walls their walks; the south wall its walk and its
+// outer face. The far side (the north wall, the side walls and their towers)
+// is drawn behind everything that stands in the court, the near side (the
+// south wall, its towers and the gatehouse) in its turn.
 //
-// The walls stand in a world that is seen at a slant: a point at height z
-// above the ground at (gx, gy) is drawn at (gx, gy - z). The ground plan is
-// laid so that the walk of the north wall starts at the top of the rectangle
-// and the foot of the south wall is its bottom.
-//
-// Its lengths are given for tiles of 32 pixels and scaled for the tile in
-// hand. Those of the plan are all multiples of eight, so that they come out
-// whole at every size and the court is the same in tiles at every size.
+// Faces are of dressed stone in courses of blocks, or of brick; a string
+// course of stone runs under the walks, a batter of stone stands out at the
+// foot of the outer face, square towers of brick have quoins of stone.
+// Towers have arrow slits on their axes, one to a storey, or in a row of three
+// on a broad face. The damp greens the feet of the faces with the years; old
+// walls have lost merlons. A gatehouse that is a block carries two banners in
+// the paint of the rampart, mirror images of each other about the gate, as the
+// whole rampart is.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <map>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "buildings_internal.hpp"
+#include "solids.hpp"
+#include "spritegen/detmath.hpp"
 #include "spritegen/tiles/layout.hpp"
 
 namespace spritegen::tiles::building_detail {
 
 namespace {
 
-const int kThick = 40;   // a wall, on the ground
-const int kTower = 72;   // a corner tower, on the ground, each way
-const int kMerlon = 10;  // how high the merlons stand above a walk
-const int kGate = 48;    // the gateway: its width ...
-const int kGateHigh = 68;  // ... and its height
+using Plan = RampartPlan;
+using Tower = RampartPlan::Tower;
 
-int face_of(const Scale& S, const Building& b) { return S.px(b.storeys == 1 ? 128 : 96); }
+// The walls: how thick, how high (one storey, two), how far the south wall stands behind the front edge.
+const double kWallT = 2.0, kWallOne = 3.0, kWallTwo = 4.0, kSouthBack = 0.5;
+// Merlons: how wide, how high, how deep, a step from one to the next.
+const double kMerlonW = 0.25, kMerlonH = 0.3125, kMerlonD = 0.375, kMerlonStep = 0.5;
+// Towers: at the corners (half their width, how far they rise above the walls), between them (the same), the pitch of
+// their roofs, the reach of their eaves and the thickness of their roofs.
+const double kCornerHalf = 1.375, kCornerUp = 1.25, kWallTowerHalf = 1.0, kWallTowerUp = 0.75, kTowerPitch = 1.75, kTowerOver = 0.0625, kTowerThick = 3.0 / 32;
+// The gatehouse: the gateway (its width, the height of the top of its arch), the block (its width, how far it rises above
+// the walls); twin towers (their radius); the pitch of its roof.
+const double kGateW = 1.5, kGateH = 2.125, kGateBlock = 4.5, kGateUp = 1.25, kTwinBlock = 3.0, kTwinR = 0.875, kGatePitch = 0.9;
+// How far above the rectangle the far side may rise (in tiles of the screen): the tops of the towers behind.
+const double kAbove = 1.5;
+// How far a shadow may fall beyond the rectangle (building_reach, in tiles: metres across), less its fringe.
+const double kShadowRoom = kBuildingReach / 32.0 - 0.125;
+// A wall longer than this between its corner towers has towers between them.
+const double kLongWall = 9.0;
 
-// Where the parts lie, in pixels of the rectangle (screen) and of the ground.
-struct Ring {
-    int W = 0, H = 0;
-    int top = 32;  // the walk of the north wall starts this far down, so that the towers behind have room above it
-    int Hf = 96;   // the height of the walls
-    int Ht = 128;  // of the towers
-    int G0 = 128;  // the ground row of the north wall's outer side
-    int thick = kThick, tower = kTower, merlon = kMerlon, gate = kGate, gate_high = kGateHigh;  // (at the size of the tiles)
-    // the court, on screen: [cx0, cx1) x [cy0, cy1)
-    int cx0 = 0, cx1 = 0, cy0 = 0, cy1 = 0;
-    int gate_x0 = 0, gate_x1 = 0;  // the gatehouse
-};
+int cell(double v) { return static_cast<int>(std::floor(v)); }
 
-Ring ring_of(const Scale& S, const Building& b) {
-    Ring r;
-    r.W = S.T * b.w;
-    r.H = S.T * b.h;
-    r.thick = S.px(kThick);
-    r.tower = S.px(kTower);
-    r.merlon = S.px(kMerlon);
-    r.gate = S.px(kGate);
-    r.gate_high = S.px(kGateHigh);
-    r.top = S.px(32);
-    r.Hf = face_of(S, b);
-    r.Ht = r.Hf + S.px(32);
-    r.G0 = r.Hf + r.top;
-    r.cx0 = r.thick;
-    r.cx1 = r.W - r.thick;
-    r.cy0 = r.top + r.thick + r.Hf;   // below the face of the north wall
-    r.cy1 = r.H - r.thick - r.Hf;     // above the walk of the south wall
-    r.gate_x0 = r.W / 2 - r.gate / 2 - S.px(20);
-    r.gate_x1 = r.W / 2 + r.gate / 2 + S.px(20);
-    return r;
+// The top of a tower: its battlements' merlons, or the point of its roof.
+double tower_top(const Tower& t) {
+    if (!t.roofed) return t.zw + kMerlonH;
+    return t.zw + kTowerThick + kTowerPitch * (t.half + kTowerOver);
 }
 
-// ----------------------------------------------------------- materials --
+// What the choices and the seed make of a rampart (but where its north wall stands).
+struct Spec {
+    int w = 20, h = 18, storeys = 1, roof = 0, shape = 0;
+    bool twin = false, gate_roofed = false, wall_round = false, wall_roofed = false;
+};
 
-struct Mason {
+// Lays a rampart out; how many rows of the court's ground show on the screen, in tiles.
+double lay_out(const Spec& s, Plan& P) {
+    P = Plan{};
+    P.w = s.w, P.h = s.h;
+    const double W = s.w, H = s.h;
+    const Projection V = standing_view(H);
+    P.t = kWallT;
+    P.zw = s.storeys >= 2 ? kWallTwo : kWallOne;
+    const double so = H - kSouthBack;  // the south wall's outer face
+    P.ys = so - P.t;
+    // ---- the gatehouse, in the middle of the south wall, standing out before it to the front edge
+    Plan::Gate& g = P.gate;
+    g.twin = s.twin, g.roofed = s.gate_roofed && !s.twin;
+    const double gw = g.twin ? kTwinBlock : kGateBlock;
+    g.x0 = W / 2 - gw / 2, g.x1 = W / 2 + gw / 2, g.y1 = H, g.y0 = P.ys - (g.twin ? 0.0 : 0.5);
+    g.zw = P.zw + (g.twin ? kGateUp - 0.5 : kGateUp);
+    g.arch_w = kGateW, g.arch_h = kGateH;
+    const bool round = s.shape == 1, roofed = s.roof == 1;
+    const auto tower = [&](Tower::Role role, double x, double y, double half, double up, bool rnd, bool rf, int part) {
+        Tower t;
+        t.role = role, t.x = x, t.y = y, t.half = half, t.zw = P.zw + up, t.round = rnd, t.roofed = rf, t.part = part;
+        P.towers.push_back(t);
+    };
+    // (the shadow of a tower whose east side is at x: how far east it reaches, by the light of the view, its merlons or the
+    // eaves of its roof and its point)
+    const double east = -V.to_light().x;
+    const auto reach_of = [&](double x_east, double half, double zt, bool rf) {
+        if (!rf) return x_east + east * (zt + kMerlonH);
+        // (the rim of its eaves, as high as the top of a pyramid's; the point, with its finial)
+        return std::max(x_east + kTowerOver + east * (zt + kTowerThick), x_east - half + east * (zt + kTowerThick + kTowerPitch * (half + kTowerOver) + 0.25));
+    };
+    // the corner towers stand on the corners, or as far in from them (mirrored, east and west) as lets their shadow fall
+    // inside the reach
+    double inset = 0;
+    while (inset < 1.0 && reach_of(W - inset, kCornerHalf, P.zw + kCornerUp, roofed) > W + kShadowRoom + 1e-9) inset += 0.125;
+    const double cx0 = kCornerHalf + inset, cx1 = W - kCornerHalf - inset, span_x = cx1 - cx0 - 2 * kCornerHalf;
+    const int north_towers = span_x > kLongWall ? (span_x > 2 * kLongWall ? 2 : 1) : 0;
+    // ---- the north wall: as far up as lets the tops of its towers (at its corners and between them) stand kAbove above
+    // the rectangle at the most, its merlons inside it
+    const auto north_ok = [&](double yn) {
+        std::vector<Tower> tops;
+        Tower c;
+        c.y = yn + P.t / 2, c.half = kCornerHalf, c.zw = P.zw + kCornerUp, c.round = round, c.roofed = roofed;
+        tops.push_back(c);
+        if (north_towers > 0) {
+            Tower m = c;
+            m.half = kWallTowerHalf, m.zw = P.zw + kWallTowerUp, m.round = s.wall_round, m.roofed = s.wall_roofed;
+            tops.push_back(m);
+        }
+        for (const Tower& t : tops) {
+            const double back = t.roofed ? t.y : t.y - t.half;  // (a roof's point is over its middle; battlements stand on its back edge)
+            if (V.row(V3{0, back, tower_top(t)}) < -kAbove - 1e-9) return false;
+        }
+        return V.row(V3{0, yn, P.zw + kMerlonH}) >= -1e-9;
+    };
+    double yn = -H;
+    while (yn < H && !north_ok(yn)) yn += 0.125;
+    P.yn = yn;
+    // ---- the towers at the corners, and between them on long walls (within the side walls' thickness, so that they stand
+    // clear of the court), of the seed's make
+    const double ycn = yn + P.t / 2, ycs = P.ys + P.t / 2;
+    tower(Tower::corner, cx0, ycn, kCornerHalf, kCornerUp, round, roofed, 1);
+    tower(Tower::corner, cx1, ycn, kCornerHalf, kCornerUp, round, roofed, 1);
+    const double span_y = ycs - ycn - 2 * kCornerHalf;
+    for (int k = 1; k <= north_towers; ++k) {
+        // (those of the west half spaced along the wall, those of the east half their mirror images about the gate)
+        const int j = std::min(k, north_towers + 1 - k);
+        const double x = std::round((cx0 + (cx1 - cx0) * j / (north_towers + 1)) * 8) / 8;
+        tower(Tower::wall, 2 * k <= north_towers + 1 ? x : W - x, ycn, kWallTowerHalf, kWallTowerUp, s.wall_round, s.wall_roofed, 1);
+    }
+    if (span_y > kLongWall) {
+        // (on the side walls, as high as lets the shadow of the east one fall inside the reach)
+        double up = kWallTowerUp;
+        while (up > 0.25 && reach_of(W - P.t / 2 + kWallTowerHalf, kWallTowerHalf, P.zw + up, s.wall_roofed) > W + kShadowRoom + 1e-9) up -= 0.125;
+        for (const double x : {P.t / 2, W - P.t / 2}) tower(Tower::wall, x, std::round((ycn + ycs) / 2 * 8) / 8, kWallTowerHalf, up, s.wall_round, s.wall_roofed, 1);
+    }
+    tower(Tower::corner, cx0, ycs, kCornerHalf, kCornerUp, round, roofed, 2);
+    tower(Tower::corner, cx1, ycs, kCornerHalf, kCornerUp, round, roofed, 2);
+    if (g.twin)
+        for (const double side : {-1.0, 1.0}) tower(Tower::gate, W / 2 + side * (gw / 2 + kTwinR * 0.5), H - kTwinR, kTwinR, kGateUp + 0.25, true, roofed, 2);
+    // ---- the court: the rows of ground that show between the foot of the north wall's inner face and the back edge of
+    // the south wall's walk
+    return V.row(V3{0, P.ys, P.zw}) - V.row(V3{0, yn + P.t, 0});
+}
+
+Spec spec_of(const Building& b) {
+    FeatureRng rng(b.seed, salt("rampart_plan"));
+    Spec s;
+    s.w = b.w, s.h = b.h;
+    s.storeys = b.storeys == 1 ? 2 : 1;
+    s.roof = std::clamp(b.roof, 0, 1);
+    s.shape = std::clamp(b.shape, 0, 1);
+    s.twin = rng.chance(0.5);
+    s.gate_roofed = rng.chance(0.5);
+    // the towers between the corners: of another make than those at the corners, more often than not
+    s.wall_round = rng.chance(0.65) ? s.shape == 0 : s.shape == 1;
+    s.wall_roofed = rng.chance(0.5);
+    return s;
+}
+
+}  // namespace
+
+RampartPlan plan_rampart(const Building& b) {
+    Plan P;
+    lay_out(spec_of(b), P);
+    return P;
+}
+
+namespace {
+
+// ============================================================ drawing ==
+
+struct World {
+    const Scale& S;
     const Building& b;
-    Scale S;
-    uint8_t face, pale, joint;  // ramps
-    bool brick;
-    // A pixel of masonry on a face: (u, v) where it lies on the face, v
-    // counted up from the foot, and the tone the face has in its light.
-    // (Bricks of courses of four rows on tiles of 32, three on smaller ones;
-    // blocks of stone in courses of eight rows, and in proportion.)
-    void face_px(Pic& p, int x, int y, int u, int v, int light) const {
-        if (brick) {
-            const int bc = S.pick(3, 3, 4), bl = S.pick(6, 8, 10), bond = bl / 2;
-            const int course = v / bc, lv = v % bc;
-            const int lu = floor_mod(u + (course % 2) * bond, bl);
-            if (lv == bc - 1 || lu == bl - 1) {
-                p.put(x, y, joint, 4 + light);
-                return;
-            }
-            const uint64_t r = hash3(b.seed, course, floor_div(u + (course % 2) * bond, bl));
-            const uint8_t ramp = r % 9 == 0 ? static_cast<uint8_t>(kBrickBurnt) : (r % 9 == 1 ? static_cast<uint8_t>(kBrickOrange) : face);
-            p.put(x, y, ramp, (lv == bc - 2 ? 6 : (lv == 0 ? 4 : 5)) + light - ((r >> 8) % 3 == 0 ? 1 : 0));
-            return;
-        }
-        const int sc = S.px(8);
-        const int course = v / sc, lv = v % sc;
-        const int off = static_cast<int>(hash3(b.seed, course, 3) % static_cast<uint64_t>(S.px(16)));
-        // blocks of 14 to 25 pixels on tiles of 32, the joints of one course apart from those of the next
-        int start = -off, block = 0, len = 0;
-        for (;;) {
-            len = S.px(14) + static_cast<int>(hash3(b.seed, course * 977 + block, 5) % static_cast<uint64_t>(S.px(12)));
-            if (start + len > u) break;
-            start += len;
-            ++block;
-        }
-        const int lu = u - start;
-        if (lv == 0 || lu == len - 1) {
-            p.put(x, y, joint, 3 + light);
-            return;
-        }
-        const uint64_t r = hash3(b.seed, course * 977 + block, 9);
-        const uint8_t ramp = r % 6 == 0 ? pale : (r % 6 == 1 ? static_cast<uint8_t>(kStoneWarm) : face);
-        int tone = 5 + light + static_cast<int>((r >> 8) % 3) - 1;
-        if (lv == sc - 1) tone += 1;       // the top of a block, in the light
-        else if (lv == 1) tone -= 1;       // its foot
-        if (lu == 0) tone += 1;            // its left side
-        else if (lu == len - 2) tone -= 1;
-        p.put(x, y, ramp, tone);
+    const Plan& P;
+    Projection V;
+    int weather = 0;
+    bool snowy = false, brick = false;
+    TorusLayout L;
+    Grid damp;
+    World(const Scale& s, const Building& bb, const Plan& p, const Tint& tint, int w)
+        : S(s), b(bb), P(p), V(standing_view(p.h * s.T)), weather(w), brick(bb.wall == 1), L(patches_of(bb)) {
+        snowy = std::string_view(biome_of(tint).name) == "frost";
+        damp = L.blobs(1, life_rule("B4678/S35678"), 0.45, 30);
     }
-    // A pixel of a walk or a platform, seen from above: flagstones.
-    void top_px(Pic& p, int x, int y, int light) const {
-        const int fr = S.px(12), fl = S.px(18);  // a row of flags, a flag
-        const int row = floor_div(y, fr), ly = floor_mod(y, fr);
-        const int off = static_cast<int>(hash3(b.seed, row, 17) % static_cast<uint64_t>(fl));
-        const int col = floor_div(x + off, fl), lx = floor_mod(x + off, fl);
-        if (ly == fr - 1 || lx == fl - 1) {
-            p.put(x, y, joint, 4 + light);
-            return;
-        }
-        const uint64_t r = hash3(b.seed, row * 1013 + col, 21);
-        int tone = 6 + light + ((r & 3) == 0 ? -1 : ((r & 3) == 1 ? 1 : 0)) - 1;
-        if (ly == 0) tone += 1;
-        p.put(x, y, (r >> 4) % 9 == 0 ? pale : static_cast<uint8_t>(kStone), tone);  // the walks are of stone, also on a wall of brick
-    }
+    bool at(const Grid& g, int x, int y) const { return patch_at(S, g, x, y) != 0; }
 };
 
-// A merlon: a block of masonry standing on a walk, w wide and kMerlon high
-// (on tiles of 32), its foot on screen row y (the edge of the walk it stands
-// on), x0 its left. Its top shows above its front.
-void merlon(Pic& p, const Mason& m, int x0, int w, int y, int light) {
-    const int high = m.S.px(kMerlon);
-    for (int k = 0; k < high; ++k)
-        for (int u = 0; u < w; ++u) {
-            int tone = 5 + light;
-            if (u == 0) tone += 1;
-            if (u == w - 1) tone -= 2;
-            if (k == 0) tone -= 1;
-            p.put(x0 + u, y - 1 - k, m.brick ? m.face : m.face, tone);
-        }
-    for (int u = 0; u < w; ++u) p.put(x0 + u, y - 1 - high, m.pale, 7 + std::min(light, 0));  // the coping, in the light
+// A point of masonry on a face: (u, v) where it lies on the face (u along it, v up from its foot), in pixels; `light` a
+// tone more or less. Stone in courses of blocks of 14 to 25 pixels (on tiles of 32), the joints of one course apart from
+// those of the next; or brick in courses of four rows (three on smaller tiles). The damp greens its foot with the years.
+Paint masonry(const World& w, const Surf& f, double u, double v, int light, uint64_t seed) {
+    const Scale& S = w.S;
+    const int x = f.sx, y = f.sy;
+    if (w.weather > 0 && w.at(w.damp, x, y)) {
+        const double low = S.d(w.weather == 1 ? 6 : 14);
+        if (v < low) return Paint{kMoss, (x + y) % 5 == 0 ? 4 : (v > low - 1 ? 6 : 5)};
+    }
+    const int iu = cell(u) + 4096, iv = cell(v);
+    if (w.brick) {
+        const int bc = S.pick(3, 3, 4), bl = S.pick(6, 8, 10), bond = bl / 2;
+        const int course = floor_div(iv, bc), lv = floor_mod(iv, bc), lu = floor_mod(iu + (course % 2) * bond, bl);
+        if (lv == bc - 1 || lu == bl - 1) return Paint{kMortar, 4 + light};
+        const uint64_t r = hash3(seed, course, floor_div(iu + (course % 2) * bond, bl));
+        const uint8_t ramp = r % 9 == 0 ? static_cast<uint8_t>(kBrickBurnt) : (r % 9 == 1 ? static_cast<uint8_t>(kBrickOrange) : static_cast<uint8_t>(kBrick));
+        return Paint{ramp, (lv == bc - 2 ? 6 : (lv == 0 ? 4 : 5)) + light - ((r >> 8) % 3 == 0 ? 1 : 0)};
+    }
+    const int sc = S.px(8), course = floor_div(iv, sc), lv = floor_mod(iv, sc);
+    const int off = static_cast<int>(hash3(seed, course, 3) % static_cast<uint64_t>(S.px(16)));
+    // the blocks of the course: lengths from the seed, laid from a start before the face
+    const int period = S.px(14) * 64;
+    const int base = floor_div(iu, period) * period;
+    int start = base - off, block = floor_div(iu, period) * 64, len = 0;
+    for (int guard = 0; guard < 256; ++guard) {
+        len = S.px(14) + static_cast<int>(hash3(seed, course * 977 + block, 5) % static_cast<uint64_t>(S.px(12)));
+        if (start + len > iu) break;
+        start += len;
+        ++block;
+    }
+    const int lu = iu - start;
+    if (lv == 0 || lu == len - 1) return Paint{kJoint, 3 + light};
+    const uint64_t r = hash3(seed, course * 977 + block, 9);
+    const uint8_t ramp = r % 6 == 0 ? static_cast<uint8_t>(kStonePale) : (r % 6 == 1 ? static_cast<uint8_t>(kStoneWarm) : static_cast<uint8_t>(kStone));
+    int tone = 5 + light + static_cast<int>((r >> 8) % 3) - 1;
+    if (lv == sc - 1) tone += 1;  // the top of a block, in the light
+    else if (lv == 1) tone -= 1;  // its foot
+    if (lu == 0) tone += 1;       // its west side
+    else if (lu == len - 2) tone -= 1;
+    return Paint{ramp, tone};
 }
 
-// A square tower: its ground at [gx0, gx0 + tower) x [gy0, gy0 + tower),
-// standing Ht high; its top (battlements or a pyramid of slate) and its south
-// face, with arrow slits.
-void tower(const Scale& S, Pic& p, const Mason& m, const Ring& r, int gx0, int gy0, bool slate, bool snowy, int weather) {
-    const int kTower = r.tower, kMerlon = r.merlon;  // (at the size of the tiles)
-    const int top = gy0 - r.Ht, front = gy0 + kTower - r.Ht;  // screen rows: the top surface, the top of the face
-    // the face
-    for (int y = front; y < gy0 + kTower; ++y)
-        for (int x = gx0; x < gx0 + kTower; ++x) {
-            const int v = gy0 + kTower - 1 - y;
-            m.face_px(p, x, y, x - gx0, v, -1);
-            if (x == gx0) p.shade(x, y, 1);
-            if (x == gx0 + kTower - 1) p.shade(x, y, -2);
-        }
-    // a string course under the top, and the slits (a pixel wide on tiles of 16)
-    for (int x = gx0; x < gx0 + kTower; ++x) {
-        p.put(x, front + S.px(6), m.pale, 6);
-        p.put(x, front + S.px(6) + 1, m.pale, 4);
-        p.put(x, front + S.px(6) + 2, m.joint, 2);
-    }
-    const int slit = S.px(12), wide = S.small() ? 1 : 2;
-    for (const int sx : {gx0 + kTower / 2 - 1, gx0 + kTower / 4 - 1, gx0 + 3 * kTower / 4 - 1})
-        for (const int sy : {front + S.px(24), front + S.px(64)}) {
-            if (sy + slit > gy0 + kTower - slit) continue;
-            if (sx != gx0 + kTower / 2 - 1 && sy != front + S.px(24)) continue;
-            for (int k = 0; k < slit; ++k) {
-                p.put(sx, sy + k, m.joint, k < 2 ? 1 : 0);
-                if (wide == 2) p.put(sx + 1, sy + k, m.joint, 1);
-            }
-            for (int x = sx - 1; x <= sx + wide; ++x) p.put(x, sy - 1, m.pale, x == sx + wide ? 5 : 6);
-        }
-    if (slate) {
-        // A pyramid of slate on the top: four faces up to a point above its
-        // middle, kSpire times as high as half the top is wide (the eaves
-        // overhang the walls by two pixels on tiles of 32). Seen as everything
-        // is (a point z above the ground at a depth gy on row gy - z), its
-        // south face is a triangle from the front corners of the eaves up to
-        // the point; its west and east faces are seen from above, between the
-        // eaves along the sides of the top, straight up the screen, and the
-        // hips; its north face, steeper than the line of sight, is hidden.
-        // Courses run along each face's eave: across the south face, up the
-        // screen on the sides, their butts toward the eaves. The south face
-        // is in plain light, the west one lit, the east one in shade.
-        const double kSpire = 1.75;
-        const int e = S.px(2), ex0 = gx0 - e, ex1 = gx0 + kTower + e, ey0 = top - e, ey1 = front + e;  // the eaves
-        const double cx = gx0 + kTower / 2.0, half = cx - ex0, ay = (ey0 + ey1) / 2.0 - kSpire * half;  // the middle; the point
-        const int ch = S.px(6), sw = S.px(10), cs = S.px(5);  // a course of the south face, a slate; a course of a side
-        for (int y = static_cast<int>(std::floor(ay)); y < ey1; ++y)
-            for (int x = ex0; x < ex1; ++x) {
-                const double X = x + 0.5, Y = y + 0.5, off = std::abs(X - cx);
-                if (Y < ay + (ey0 - ay) * off / half) continue;  // above the hips behind
-                const int face = Y >= ay + (ey1 - ay) * off / half ? 0 : (X < cx ? 1 : 2);
-                int rr;      // where in its course: 0 under the course above, the last its butt
-                int last;    // the last of a course
-                uint64_t q;  // its slate
-                if (face == 0) {
-                    const int r = ey1 - 1 - y, course = r / ch;  // rows up from the eave
-                    rr = ch - 1 - r % ch, last = ch - 1;
-                    q = hash3(m.b.seed, course, floor_div(x + course * (sw / 2), sw));
-                } else {
-                    const int c = face == 1 ? x - ex0 : ex1 - 1 - x, course = c / cs;  // columns in from the eave
-                    rr = cs - 1 - c % cs, last = cs - 1;
-                    const int u = y + static_cast<int>(std::lround(kSpire * c));  // the depth, as on the ground: the same along a slate's joint
-                    q = hash3(m.b.seed, course + 1000 * face, floor_div(u + course * (sw / 2), sw));
-                }
-                if (snowy) {
-                    p.put(x, y, face == 2 ? kSnowShade : kSnow, rr == 0 ? 6 : 7);  // the courses show through faintly
-                    continue;
-                }
-                const int tone = (rr == 0 ? 3 : (rr == last ? 6 : 5)) + (face == 1 ? 1 : (face == 2 ? -2 : 0));
-                p.put(x, y, kSlate, tone - (q % 7 == 0 ? 1 : 0));
-            }
-        // the hips, in front and behind; the eaves along the front and the sides; a finial on the point
-        const int px = static_cast<int>(cx), py = static_cast<int>(std::floor(ay));
-        const uint8_t lit_hip = snowy ? static_cast<uint8_t>(kSnow) : static_cast<uint8_t>(kSlate), dark_hip = snowy ? static_cast<uint8_t>(kSnowShade) : static_cast<uint8_t>(kSlateDark);
-        const int lit_tone = snowy ? 8 : 7;
-        line(px - 1, py, ex0, ey1 - 1, [&](int x, int y) { p.put(x, y, lit_hip, lit_tone); });
-        line(px, py, ex1 - 1, ey1 - 1, [&](int x, int y) { p.put(x, y, dark_hip, snowy ? 4 : 2); });
-        line(px - 1, py, ex0, ey0, [&](int x, int y) { p.put(x, y, lit_hip, lit_tone); });
-        line(px, py, ex1 - 1, ey0, [&](int x, int y) { p.put(x, y, dark_hip, snowy ? 5 : 3); });
-        for (int y = ey0; y < ey1; ++y) p.put(ex0, y, lit_hip, snowy ? 8 : 6), p.put(ex1 - 1, y, kSlateDark, 1);
-        for (int x = ex0; x < ex1; ++x) p.put(x, ey1, kSlateDark, 1);
-        p.put(px - 1, py - 1, m.pale, 7), p.put(px, py - 1, m.pale, 6), p.put(px - 1, py - 2, m.pale, 6);
-    } else {
-        for (int y = top; y < front; ++y)
-            for (int x = gx0; x < gx0 + kTower; ++x) {
-                if (snowy) p.put(x, y, kSnow, 7 - ((x + y) % 9 == 0 ? 1 : 0));
-                else m.top_px(p, x, y, 0);
-            }
-        // battlements round the top: along the back, the sides, and the front
-        const int mw = S.px(8), step = S.px(16), side = S.px(3);  // a merlon, from one to the next; seen from the side
-        static const int lit[3] = {6, 5, 4}, dark[3] = {4, 3, 2};
-        for (int x = gx0; x + mw <= gx0 + kTower; x += step) merlon(p, m, x, mw, top + S.px(3), 0);
-        for (int y = top + S.px(3); y < front; y += step)
-            for (int k = 0; k < kMerlon; ++k)
-                for (int u = 0; u < side; ++u) {
-                    const int i = side == 3 ? u : (u == 0 ? 0 : 2);
-                    p.put(gx0 + u, y - k, m.face, lit[i]);
-                    p.put(gx0 + kTower - side + u, y - k, m.face, dark[i]);
-                }
-        for (int x = gx0; x + mw <= gx0 + kTower; x += step) {
-            if (weather >= 2 && hash3(m.b.seed, x, gy0) % 5 == 0) continue;  // a merlon fallen
-            merlon(p, m, x, mw, front, -1);
-        }
-    }
+// A point of a walk or a platform, seen from above: flagstones (of stone, also on a wall of brick); snow in a frost.
+Paint walk(const World& w, const Surf& f, uint64_t seed) {
+    const Scale& S = w.S;
+    if (w.snowy) return Paint{kSnow, (f.sx * 3 + f.sy) % 11 == 0 ? 6 : 7};
+    // flags a metre across and two thirds of a metre back (a third of a tile on the screen), in the light: paler than a
+    // face, their joints faint, the edge of a flag toward the light catching it
+    const int fr = S.px(21), fl = S.px(32);
+    const int iy = cell(f.p.y) + 8192, row = floor_div(iy, fr), ly = floor_mod(iy, fr);
+    const int off = static_cast<int>(hash3(seed, row, 17) % static_cast<uint64_t>(fl));
+    const int col = floor_div(cell(f.p.x) + off + 8192, fl), lx = floor_mod(cell(f.p.x) + off + 8192, fl);
+    const uint64_t r = hash3(seed, row * 1013 + col, 21);
+    const uint8_t ramp = (r >> 4) % 5 == 0 ? static_cast<uint8_t>(kStone) : static_cast<uint8_t>(kStonePale);
+    if (ly >= fr - 2 || lx == fl - 1) return Paint{ramp, 4};
+    int tone = 6 + ((r & 3) == 0 ? -1 : 0);
+    if (ly <= 1 || lx == 0) tone += 1;
+    return Paint{ramp, tone};
 }
 
-// --------------------------------------------------------------- choices --
+// A merlon: dressed stone (brick on a wall of brick), its coping of stone lit on top.
+Paint merlon(const World& w, const Surf& f, int light) {
+    if (f.face == Face::top) return w.snowy ? Paint{kSnow, 7} : Paint{kStonePale, 7 + std::min(light, 0)};
+    const uint8_t ramp = w.brick ? static_cast<uint8_t>(kBrick) : static_cast<uint8_t>(kStone);
+    if (f.face == Face::south) return Paint{ramp, 5 + light + (f.u < 1.0 ? 1 : 0) - (f.v < 1.0 ? 1 : 0)};
+    return Paint{ramp, f.band + light - 1};
+}
+
+// The slits of a tower's face, where (u from the middle of the face, v up from its foot) one is: 1 the slit, 2 its sill
+// of pale stone, 0 none. On its axis, one to a storey of its height; on a broad face a row of three on its lowest.
+int slit_at(const Scale& S, double u, double v, double z_top, bool three) {
+    const double half = S.pick(0.5, 1.0, 1.0), high = S.d(12);
+    for (double v0 = S.d(24); v0 + high < z_top - S.d(20); v0 += S.d(40)) {
+        if (three) {
+            for (const double c : {-S.d(18), 0.0, S.d(18)}) {
+                if (std::fabs(u - c) <= half && v >= v0 && v < v0 + high) return 1;
+                if (std::fabs(u - c) <= half + 1.0 && v >= v0 - 1.0 && v < v0) return 2;
+            }
+        } else {
+            if (std::fabs(u) <= half && v >= v0 && v < v0 + high) return 1;
+            if (std::fabs(u) <= half + 1.0 && v >= v0 - 1.0 && v < v0) return 2;
+        }
+        three = false;
+    }
+    return 0;
+}
+
+void draw_rampart(const Scale& S, Pic& p, const Building& s, const Tint& tint, int weather, int frame, int part) {
+    (void)frame;
+    const Plan P = plan_rampart(s);
+    const World w(S, s, P, tint, weather);
+    const double T = S.T, W = P.w * T;
+    const double t = P.t * T, zw = P.zw * T, so = (P.ys + P.t) * T;
+    Solids sol(p, w.V);
+    const uint64_t seed = hash3(s.seed, 1, 0xa11);
+    const double mw = kMerlonW * T, mh = kMerlonH * T, md = kMerlonD * T, step = kMerlonStep * T;
+    const bool far = part != 2, near = part != 1;
+    // the merlons an old wall has lost: a merlon falls as its mirror image about the gate does (k counts it so that the two
+    // count alike, wall names the row, or the pair of rows, it stands in)
+    const auto fallen = [&](int k, int wall) { return weather >= 2 && hash3(seed, k, wall) % 7 == 0; };
+    const auto wall_skin = [&w, seed](double x0) {
+        return [&w, seed, x0](const Surf& f) -> Paint {
+            if (f.face == Face::top) return walk(w, f, seed);
+            if (f.face == Face::south) return masonry(w, f, f.p.x - x0, f.v, -1, seed);
+            return Paint{w.brick ? kBrick : kStone, 3};
+        };
+    };
+    const auto merlon_skin = [&w](int light) { return [&w, light](const Surf& f) { return merlon(w, f, light); }; };
+    // a row of merlons along an edge of a walk that runs east and west, on the ground from y0 to y1, from x0 to x1: laid
+    // from its west end, or (from_east) from its east end, so that two rows either side of the gatehouse are mirror images
+    // (their merlons counted from the gatehouse); a row that is its own mirror image (own) counts its merlons from its
+    // nearer end
+    const auto merlons_x = [&](double x0, double x1, double y0, double y1, double z, int wall, bool from_east = false, bool own = false) {
+        int n = 0;
+        for (double d = (step - mw) / 2; d + mw <= x1 - x0 + 1e-9; d += step) ++n;
+        int k = 0;
+        for (double d = (step - mw) / 2; d + mw <= x1 - x0 + 1e-9; d += step, ++k) {
+            const double x = from_east ? x1 - d - mw : x0 + d;
+            if (!fallen(own ? std::min(k, n - 1 - k) : k, wall)) sol.box(V3{x, y0, z}, V3{x + mw, y1, z + mh}, merlon_skin(0));
+        }
+    };
+    // ... along an edge of a walk that runs north and south
+    const auto merlons_y = [&](double x0, double x1, double y0, double y1, int wall) {
+        int k = 0;
+        for (double y = y0 + step / 2; y + 2 * mw <= y1 + 1e-9; y += 2 * step, ++k)
+            if (!fallen(k, wall)) sol.box(V3{x0, y, zw}, V3{x1, y + 2 * mw, zw + mh}, merlon_skin(0));
+    };
+    // a string course of stone that stands out under a walk, along a face that looks to the south
+    const auto string_course = [&](double x0, double x1, double y, double z) {
+        const double out = S.pick(1.0, 1.5, 2.0);
+        sol.box(V3{x0, y, z - S.d(5)}, V3{x1, y + out, z - S.d(2)}, [&w](const Surf& f) -> Paint {
+            if (f.face == Face::top) return w.snowy ? Paint{kSnow, 7} : Paint{kStonePale, 7};
+            return Paint{kStonePale, f.v > 2.0 ? 6 : 4};
+        });
+    };
+    // ---- a tower: a square block or a round one, slits on its axis, quoins on a square one of brick; battlements round
+    // its platform, or a pyramid or a cone of slate with a finial
+    const auto draw_tower = [&](const Tower& tw) {
+        const double cx = tw.x * T, cy = tw.y * T, a = tw.half * T, z = tw.zw * T;
+        const bool three = tw.role == Tower::corner && !tw.round && !S.small();
+        const uint64_t ts = hash3(seed, cell(cx), cell(cy));
+        if (tw.round) {
+            sol.cylinder(V3{cx, cy, 0}, a, z, [&w, z, ts](const Surf& f) -> Paint {
+                if (f.face == Face::top) return walk(w, f, ts);
+                const int light = f.band >= 6 ? 1 : (f.band <= 3 ? -1 : 0);
+                const int sl = slit_at(w.S, f.u, f.v, z, false);
+                if (sl == 1) return Paint{kJoint, f.v < w.S.d(14) ? 1 : 0};
+                if (sl == 2) return Paint{kStonePale, 6};
+                return masonry(w, f, f.u, f.v, light, ts);
+            });
+        } else {
+            sol.box(V3{cx - a, cy - a, 0}, V3{cx + a, cy + a, z}, [&w, cx, a, z, three, ts](const Surf& f) -> Paint {
+                if (f.face == Face::top) return walk(w, f, ts);
+                const Scale& S2 = w.S;
+                const double u = f.p.x - cx;
+                const int sl = slit_at(S2, u, f.v, z, three);
+                if (sl == 1) return Paint{kJoint, f.v < S2.d(14) ? 1 : 0};
+                if (sl == 2) return Paint{kStonePale, 6};
+                if (w.brick) {
+                    // quoins of stone at its corners, long and short in turn
+                    const int q = cell(f.v / S2.d(8));
+                    const double qw = q % 2 ? S2.d(9) : S2.d(15);
+                    if (f.p.x - (cx - a) < qw || (cx + a) - f.p.x < qw) {
+                        if (floor_mod(cell(f.v), S2.px(8)) == 0) return Paint{kJoint, 3};
+                        return Paint{kStonePale, f.p.x - (cx - a) < 1.0 ? 7 : ((cx + a) - f.p.x < 1.0 ? 3 : 5)};
+                    }
+                }
+                return masonry(w, f, u, f.v, f.p.x - (cx - a) < 1.0 ? 0 : -1, ts);
+            });
+            // a string course round it under its top
+            sol.box(V3{cx - a - S.d(1), cy - a - S.d(1), z - S.d(8)}, V3{cx + a + S.d(1), cy + a + S.d(1), z - S.d(5)}, [&w](const Surf& f) -> Paint {
+                if (f.face == Face::top) return w.snowy ? Paint{kSnow, 7} : Paint{kStonePale, 7};
+                return Paint{kStonePale, f.v > 1.5 ? 6 : 4};
+            });
+        }
+        if (tw.roofed) {
+            // a roof of slate: a pyramid over a square, a cone over a round one; courses along its eaves; a finial on its point
+            const double over = kTowerOver * T, thick = kTowerThick * T;
+            const auto slate = [&w, ts](const Surf& f) -> Paint {
+                if (w.snowy) return Paint{f.n.x > 0.3 ? kSnowShade : kSnow, 7};
+                const int light = f.band >= 7 ? 1 : (f.band >= 5 ? 0 : -1);
+                const int ch = w.S.px(5), course = floor_div(cell(f.v), ch), rr = floor_mod(cell(f.v), ch);
+                const int lu = floor_mod(cell(f.u) + course * 3 + static_cast<int>(hash3(ts, course, 1) % 7), w.S.px(9));
+                int tone = rr == ch - 1 ? 6 : (rr == 0 ? 3 : 5);
+                if (lu == 0) tone = 3;
+                return Paint{kSlate, tone + light};
+            };
+            double top = 0;
+            if (tw.round) {
+                add_cone_roof(sol, cx, cy, a, z, kTowerPitch, over, thick, slate);
+                top = z - kTowerPitch * over + thick + kTowerPitch * (a + over);
+            } else {
+                sol.box(V3{cx - a - over, cy - a - over, z}, V3{cx + a + over, cy + a + over, z + thick}, [&w](const Surf& f) -> Paint {
+                    if (f.face == Face::top) return w.snowy ? Paint{kSnow, 7} : Paint{kSlateDark, 4};
+                    return Paint{kSlateDark, f.v > 1.0 ? 4 : 2};
+                });
+                sol.pyramid(V3{cx, cy, z + thick}, a + over, a + over, kTowerPitch * (a + over), slate);
+                top = z + thick + kTowerPitch * (a + over);
+            }
+            sol.cylinder(V3{cx, cy, top - S.d(2)}, S.pick(0.7, 0.9, 1.1), S.d(6), [&w](const Surf& f) -> Paint { return Paint{w.snowy ? kSnow : kStonePale, f.band}; });
+        } else if (tw.round) {
+            // battlements round the rim of its platform
+            const int n = 12;
+            for (int k = 0; k < n; ++k) {
+                double sn = 0, cs = 1;
+                detmath::sincos_sym(static_cast<double>(k) / n, sn, cs);
+                const double mx = cx + (a - mw) * sn, my = cy - (a - mw) * cs;
+                sol.box(V3{mx - mw / 2, my - mw / 2, z}, V3{mx + mw / 2, my + mw / 2, z + mh}, merlon_skin(0));
+            }
+        } else {
+            // battlements along the edges of its platform: the front and the back, from corner to corner as near a step
+            // apart as lets the row be its own mirror image; then the sides between them. (A merlon of the front falls as
+            // its mirror image does, on this tower and on the tower that is its mirror image about the gate.)
+            const int gaps = std::max(1, static_cast<int>(std::lround((2 * a - mw) / step)));
+            const double pitch = (2 * a - mw) / gaps;
+            const int row = 50 + 97 * static_cast<int>(std::lround(std::fabs(cx - W / 2) / (T / 8))) + static_cast<int>(std::lround(cy / (T / 8)));
+            for (int k = 0; k <= gaps; ++k) {
+                const double x = cx - a + k * pitch;
+                if (!fallen(std::min(k, gaps - k), row)) sol.box(V3{x, cy + a - md, z}, V3{x + mw, cy + a, z + mh}, merlon_skin(0));
+                sol.box(V3{x, cy - a, z}, V3{x + mw, cy - a + md, z + mh}, merlon_skin(0));
+            }
+            for (double y = cy - a + step; y + mw <= cy + a - step + 1e-9; y += step) {
+                sol.box(V3{cx - a, y, z}, V3{cx - a + mw, y + mw, z + mh}, merlon_skin(1));
+                sol.box(V3{cx + a - mw, y, z}, V3{cx + a, y + mw, z + mh}, merlon_skin(-1));
+            }
+        }
+    };
+    // ---- the far side: the north wall (its walk, the face it turns to the court with a string course under the walk, its
+    // merlons on its far edge), the side walls (their walks, merlons on their outer edges), the towers behind
+    if (far) {
+        const double y0 = P.yn * T, y1 = y0 + t;
+        sol.box(V3{0, y0, 0}, V3{W, y1, zw}, wall_skin(0));
+        merlons_x(0, W, y0, y0 + md, zw, 1, false, true);
+        string_course(t, W - t, y1, zw);
+        for (const bool east : {false, true}) {
+            const double x0 = east ? W - t : 0;
+            sol.box(V3{x0, y0, 0}, V3{x0 + t, so, zw}, wall_skin(x0));
+            merlons_y(east ? W - mw : 0, east ? W : mw, y1, P.ys * T, 2);
+        }
+        for (const Tower& tw : P.towers)
+            if (tw.part == 1) draw_tower(tw);
+    }
+    // ---- the near side: the south wall (its walk, its outer face with a batter at its foot and a string course under the
+    // walk, merlons on its outer edge, broken by the gatehouse), the towers before it, the gatehouse
+    if (near) {
+        const Plan::Gate& g = P.gate;
+        const double gx0 = g.x0 * T, gx1 = g.x1 * T;
+        sol.box(V3{0, P.ys * T, 0}, V3{W, so, zw}, wall_skin(0));
+        merlons_x(0, gx0, so - md, so, zw, 4, true);
+        merlons_x(gx1, W, so - md, so, zw, 4);
+        string_course(0, gx0, so, zw);
+        string_course(gx1, W, so, zw);
+        const double batter = S.d(6), bout = S.pick(1.0, 1.5, 2.0);
+        for (const auto& [a, b] : {std::pair<double, double>{0, gx0}, {gx1, W}})
+            sol.box(V3{a, so, 0}, V3{b, so + bout, batter}, [&w, batter](const Surf& f) -> Paint {
+                if (f.face == Face::top) return w.snowy ? Paint{kSnow, 7} : Paint{kStonePale, 6};
+                return Paint{kStonePale, f.v > batter - 1.5 ? 6 : 4};
+            });
+        for (const Tower& tw : P.towers)
+            if (tw.part == 2) draw_tower(tw);
+        // the gatehouse: a block of masonry over the gateway; the arch of voussoirs, dark inside, the portcullis drawn up
+        // into it; two banners down its front, mirror images about the gate; battlements, or a hipped roof of slate
+        const double gy0 = g.y0 * T, gy1 = g.y1 * T, gz = g.zw * T, gc = (gx0 + gx1) / 2, half = g.arch_w * T / 2, spring = g.arch_h * T - half;
+        const uint8_t cloth = static_cast<uint8_t>(kGreen + (s.paint == 0 ? 2 : (s.paint == 1 ? 1 : (s.paint == 2 ? 0 : 3))));
+        const double ring = S.d(6), bars = S.d(6), jamb = S.d(4);
+        const double stone_angle = S.pick(0.40, 0.32, 0.26), joint_angle = S.pick(0.09, 0.07, 0.05);
+        const bool banners = !g.twin;
+        sol.box(V3{gx0, gy0, 0}, V3{gx1, gy1, gz}, [&, gc, half, spring, ring, bars, jamb, stone_angle, joint_angle, cloth, gx0, gx1, gz, banners](const Surf& f) -> Paint {
+            if (f.face == Face::top) return walk(w, f, seed);
+            if (f.face != Face::south) return Paint{w.brick ? kBrick : kStone, 3};
+            const double dx = f.p.x + 0.0 - gc, dz = f.v - spring;
+            const bool inside = std::fabs(dx) < half && (f.v < spring || dx * dx + dz * dz < half * half);
+            const bool rim = !inside && (f.v < spring ? std::fabs(dx) < half + jamb : dx * dx + dz * dz < (half + ring) * (half + ring));
+            if (inside) {
+                // dark inside; the bars of the portcullis drawn up into the head of the arch
+                const double down = spring + half - f.v;
+                const int bx = floor_mod(cell(dx + w.S.d(3)) + 4096, w.S.px(7)), by = floor_mod(cell(down), w.S.px(8));
+                if (down < bars + half && (bx == 0 || by == 0)) return Paint{kIron, bx == 0 && by == 0 ? 5 : 3};
+                return Paint{w.brick ? kMortar : kJoint, down < w.S.d(10) ? 0 : 1};
+            }
+            if (rim) {
+                if (f.v < spring) return Paint{kStonePale, dx < 0 ? 6 : 4};  // the jambs
+                const double an = std::atan2(dz, dx) + 3.14159265358979;
+                const int stone = static_cast<int>(std::floor(an / stone_angle));
+                const bool joint = !w.S.small() && std::fmod(an, stone_angle) < joint_angle;
+                return Paint{joint ? kJoint : kStonePale, joint ? 3 : (dx < 0 ? 6 : 5) - (stone % 3 == 0 ? 1 : 0)};
+            }
+            if (banners) {
+                // the banners: from under the top down the front, either side of the arch, a chevron of ochre on each
+                const double bw = w.S.d(10), tail = w.S.d(24), chevron = w.S.d(8), drop = w.S.d(40);
+                for (const double bx : {gx0 + w.S.d(8), gx1 - w.S.d(8) - bw}) {
+                    const double u = f.p.x - bx, v = gz - w.S.d(12) - f.v;
+                    if (u < 0 || u >= bw || v < 0 || v >= drop) continue;
+                    const double across = std::fabs(u * 2 - (bw - 1));
+                    if (v > tail && across < (v - tail) * 2 - 1) break;  // the swallowtail
+                    int tone = u < 1 ? 6 : (u >= bw - 1 ? 3 : 5);
+                    if (v < 1) tone = 7;
+                    const bool mark = across + 2 * (v - chevron) >= 0 && across + 2 * (v - chevron) < w.S.d(4);
+                    return Paint{mark ? static_cast<uint8_t>(kOchre) : cloth, mark ? tone + 1 : tone};
+                }
+            }
+            return masonry(w, f, f.p.x - gx0, f.v, 0, seed ^ 0x6a7e);
+        });
+        string_course(gx0, gx1, gy1, gz);
+        if (g.roofed) {
+            Roof r;
+            r.kind = Roof::hip;
+            r.x0 = gx0, r.x1 = gx1, r.y0 = gy0, r.y1 = gy1, r.zw = gz, r.pitch = kGatePitch, r.over = S.d(2), r.thick = S.d(3);
+            add_roof(sol, r, [&w](const Surf& f) -> Paint {
+                if (f.face == Face::south) return Paint{kBeam, f.v > 1.0 ? 5 : 2};
+                if (w.snowy) return Paint{f.slope == 1 ? kSnowShade : kSnow, 7};
+                const int light = f.slope == 0 ? 0 : (f.slope == 1 ? -1 : 1);
+                const int ch = w.S.px(6), rr = floor_mod(cell(f.v * (f.slope == 0 ? 1.4 : 1.0)), ch);
+                return Paint{kSlate, (rr == 0 ? 3 : (rr == ch - 1 ? 6 : 5)) + light};
+            });
+        } else {
+            merlons_x(gx0, gx1, gy1 - md, gy1, gz, 6, false, true);
+            merlons_x(gx0, gx1, gy0, gy0 + md, gz, 7, false, true);
+        }
+    }
+    // ---- light and shadow
+    const int n = sol.count();
+    sol.shade(0, n);
+    sol.shade_front(0, n, [](int, int face) { return face == static_cast<int>(Face::south); });
+    sol.outline(0, n);
+    sol.shadow(0, n, kThingShade, kThingShade2);
+}
+
+// --------------------------------------------------------------- the kind --
 
 void settle_rampart(Building& s, FeatureRng& rng) {
     const bool tall = rng.chance(0.35);
-    if (s.storeys < 0) s.storeys = tall ? 1 : 0;
     const int wall = rng.chance(0.7) ? 0 : 1;
-    if (s.wall < 0) s.wall = wall;
     const int roof = rng.below(2);
-    if (s.roof < 0) s.roof = roof;
     const int paint = rng.below(4);
+    const int shape = rng.below(2);
+    if (s.storeys < 0) s.storeys = tall ? 1 : 0;
+    if (s.wall < 0) s.wall = wall;
+    if (s.roof < 0) s.roof = roof;
     if (s.paint < 0) s.paint = paint;
+    if (s.shape < 0) s.shape = shape;
 }
 
-// The court must be three tiles high at least (the walls are of the same
-// size in tiles at every size of tile, and so is this).
-std::string refuse_rampart(const Scale& S, const Building& b) {
-    const Ring r = ring_of(S, b);
-    const int T = S.T, least = S.px(96);
-    if (r.cy1 - r.cy0 < least)
-        return "its court would be " + std::to_string(std::max(0, r.cy1 - r.cy0) / T) + " tiles high; a rampart of this height needs " +
-               std::to_string((r.top + 2 * r.thick + 2 * r.Hf + least + T - 1) / T) + " tiles of height at least";
-    return "";
+// How many rows of the court show, for a rampart of these sizes and choices (the seed does not change them).
+double court_rows(const Building& b) {
+    Plan P;
+    Spec s = spec_of(b);
+    return lay_out(s, P);
 }
 
-std::vector<Box> rampart_ground(const Scale& S, const Building& b) {
-    const Ring r = ring_of(S, b);
-    const int T = S.T;
-    const int north = (r.cy0 + T - 1) / T, south = r.cy1 / T, side = (r.thick + T - 1) / T;
+// The court must show three tiles of ground at least. (Counted in tiles: the same at every size of tile.)
+std::string refuse_rampart(const Scale&, const Building& b) {
+    Building t = b;
+    if (t.storeys < 0) t.storeys = 0;
+    if (t.roof < 0) t.roof = 0;
+    if (t.shape < 0) t.shape = 0;
+    const double rows = court_rows(t);
+    if (rows >= 3.0 - 1e-9) return "";
+    int need = b.h + 1;
+    for (; need < 256; ++need) {
+        Building u = t;
+        u.h = need;
+        if (court_rows(u) >= 3.0 - 1e-9) break;
+    }
+    const int court = static_cast<int>(std::max(0.0, std::floor(rows + 1e-9)));
+    return "its court would be " + std::to_string(court) + (court == 1 ? " tile" : " tiles") + " high; a rampart of this height needs " + std::to_string(need) +
+           " tiles of height at least";
+}
+
+std::vector<Box> rampart_ground(const Scale&, const Building& b) {
+    const Plan P = plan_rampart(b);
+    const Projection V = standing_view(b.h);
+    // the tiles its walls cover on the screen: the north wall down to the foot of its inner face (and of its towers), the
+    // south wall from the back edge of its walk, the side walls between them, as wide as they are thick
+    double north_row = V.row(V3{0, P.yn + P.t, 0});
+    for (const Tower& t : P.towers)
+        if (t.part == 1 && t.role == Tower::corner) north_row = std::max(north_row, V.row(V3{0, t.y + t.half, 0}));
+    const int north = static_cast<int>(std::ceil(north_row - 1e-9)), south = static_cast<int>(std::floor(V.row(V3{0, P.ys, P.zw}) + 1e-9));
+    const int side = static_cast<int>(std::ceil(P.t - 1e-9));
     return {{0, 0, b.w, north}, {0, south, b.w, b.h}, {0, north, side, south}, {b.w - side, north, b.w, south}};
 }
 
 std::vector<BuildingOpening> rampart_openings(const Scale& S, const Building& b) {
-    const Ring r = ring_of(S, b);
-    return {{true, r.W / 2 - r.gate / 2, r.H - r.gate_high, r.W / 2 + r.gate / 2, r.H}};
+    const Plan P = plan_rampart(b);
+    const int T = S.T, cx = static_cast<int>(std::lround((P.gate.x0 + P.gate.x1) / 2 * T)), half = static_cast<int>(std::lround(P.gate.arch_w * T / 2));
+    return {{true, cx - half, T * b.h - static_cast<int>(std::lround(P.gate.arch_h * T)), cx + half, T * b.h}};
 }
 
 bool rampart_moves(const Building&) { return false; }
-
-// ------------------------------------------------------------------ draw --
-
-void draw_rampart(const Scale& S, Pic& p, const Building& s, const Tint& tint, int weather, int frame, int part) {
-    (void)frame;
-    const Ring r = ring_of(S, s);
-    const int W = r.W, H = r.H, Hf = r.Hf;
-    const int kThick = r.thick, kTower = r.tower, kMerlon = r.merlon, kGate = r.gate, kGateHigh = r.gate_high;  // (at the size of the tiles)
-    const bool snowy = std::string_view(biome_of(tint).name) == "frost";
-    const Mason m{s, S, s.wall == 1 ? kBrick : kStone, kStonePale, s.wall == 1 ? kMortar : kJoint, s.wall == 1};
-    const bool slate = s.roof == 1;
-    TorusLayout L = patches_of(s);
-    const Grid damp = L.blobs(1, life_rule("B4678/S35678"), 0.45, 30);
-    const auto walk = [&](int x0, int y0, int x1, int y1) {
-        for (int y = y0; y < y1; ++y)
-            for (int x = x0; x < x1; ++x) {
-                if (snowy) p.put(x, y, kSnow, 7 - ((x * 3 + y) % 11 == 0 ? 1 : 0));
-                else m.top_px(p, x, y, 0);
-            }
-    };
-    // merlons a quarter of a tile wide, half a tile apart
-    const int mw = S.px(8), step = S.px(16);
-    // moss and stains on a face where the damp stays: low down, where the weather has had years
-    const auto weathered_face = [&](int x0, int y0, int x1, int y1) {
-        if (weather == 0) return;
-        const int low = S.px(weather == 1 ? 6 : 14);
-        for (int y = y0; y < y1; ++y)
-            for (int x = x0; x < x1; ++x) {
-                const int up = y1 - 1 - y;
-                if (!patch_at(S, damp, x, y)) continue;
-                if (up < low) p.put(x, y, kMoss, (x + y) % 5 == 0 ? 4 : (up == low - 1 ? 6 : 5));
-                else if (weather == 2 && (floor_mod(x, S.px(11)) == S.px(3) || floor_mod(x, S.px(17)) == S.px(5)) && up < Hf - S.px(12)) p.shade(x, y, -1);  // streaks
-            }
-    };
-    if (part != 2) {
-        // ---- the far side: the north wall's walk and the face it turns to the court
-        const int t = r.top;
-        walk(0, t, W, t + kThick);
-        for (int x = S.px(4); x + mw <= W; x += step) merlon(p, m, x, mw, t + S.px(4), 0);  // the battlements on its outer edge
-        for (int y = t + kThick; y < r.cy0; ++y)
-            for (int x = r.cx0; x < r.cx1; ++x) m.face_px(p, x, y, x, r.cy0 - 1 - y, -1);
-        for (int x = r.cx0; x < r.cx1; ++x) p.put(x, t + kThick, m.pale, 6), p.put(x, t + kThick + 1, m.joint, 2);  // the edge of the walk
-        weathered_face(r.cx0, t + kThick, r.cx1, r.cy0);
-        // ---- the side walls: their walks, battlements on their outer edges
-        const int side = S.px(4);  // a merlon on a side wall, seen from above
-        for (const bool east : {false, true}) {
-            const int x0 = east ? W - kThick : 0;
-            walk(x0, t + kThick, x0 + kThick, r.cy1);
-            for (int y = t + kThick + S.px(12); y < r.cy1; y += step)
-                for (int k = 0; k < kMerlon; ++k)
-                    for (int u = 0; u < side; ++u) {
-                        const int x = east ? W - side + u : u;
-                        p.put(x, y - k, m.face, u == 0 ? 6 : (u == side - 1 ? 3 : 5));
-                    }
-            // the inner edge drops to the court
-            for (int y = t + kThick; y < r.cy1; ++y) p.put(east ? x0 : x0 + kThick - 1, y, m.joint, east ? 5 : 2);
-        }
-        // ---- the corner towers behind
-        tower(S, p, m, r, 0, r.G0 - S.px(24), slate, snowy, weather);
-        tower(S, p, m, r, W - kTower, r.G0 - S.px(24), slate, snowy, weather);
-        if (part == 1) {
-            cast_shadow(S, p, W, H);
-            return;
-        }
-    }
-    // ---- the near side: the south wall, its walk and its face, the gate
-    const int walk_top = H - kThick - Hf, face_top = H - Hf;
-    walk(0, walk_top, W, face_top);
-    for (int y = face_top; y < H; ++y)
-        for (int x = 0; x < W; ++x) m.face_px(p, x, y, x, H - 1 - y, -1);
-    const int batter = S.px(6);
-    for (int x = 0; x < W; ++x) {  // a string course under the walk, and a batter at the foot
-        p.put(x, face_top, m.pale, 7);
-        p.put(x, face_top + 1, m.pale, 5);
-        p.put(x, face_top + 2, m.joint, 2);
-        for (int k = 0; k < batter; ++k) p.put(x, H - batter + k, m.pale, k == 0 ? 6 : 4);
-    }
-    weathered_face(0, face_top, W, H);
-    for (int x = S.px(4); x + mw <= W; x += step) {
-        if (x + mw > r.gate_x0 && x < r.gate_x1) continue;
-        if (weather >= 2 && hash3(s.seed, x, 1) % 7 == 0) continue;
-        merlon(p, m, x, mw, face_top, 0);
-    }
-    // the gatehouse: two towers that stand 24 pixels above the wall (on tiles of 32), the gateway between them
-    {
-        const int g0 = r.gate_x0, g1 = r.gate_x1, gtop = face_top - S.px(24);
-        for (int y = gtop - kThick + S.px(8); y < gtop; ++y)
-            for (int x = g0; x < g1; ++x) {
-                if (snowy) p.put(x, y, kSnow, 7);
-                else m.top_px(p, x, y, 1);
-            }
-        for (int y = gtop; y < H; ++y)
-            for (int x = g0; x < g1; ++x) {
-                m.face_px(p, x, y, x, H - 1 - y, 0);
-                if (x == g0) p.shade(x, y, 1);
-                if (x == g1 - 1) p.shade(x, y, -2);
-            }
-        for (int x = g0; x + mw <= g1; x += S.px(12)) merlon(p, m, x, mw, gtop, 0);
-        // the gateway: an arch, dark inside, the portcullis drawn up into it
-        // (its voussoirs and the bars of the portcullis fewer on smaller tiles)
-        const int gx = W / 2, half = kGate / 2, spring = H - kGateHigh + half;
-        const int ring = S.px(6), jamb = S.px(4), bars = S.px(6);
-        const double stone_angle = S.pick(0.40, 0.32, 0.26), joint_angle = S.pick(0.09, 0.07, 0.05);
-        for (int y = H - kGateHigh - ring; y < H; ++y)
-            for (int x = gx - half - ring; x < gx + half + ring; ++x) {
-                const double dx = x + 0.5 - gx, dy = y + 0.5 - spring;
-                const bool inside = std::abs(dx) < half && (y >= spring || dx * dx + dy * dy < half * half);
-                const bool rim = !inside && std::abs(dx) < half + ring && (y >= spring ? std::abs(dx) < half + jamb : dx * dx + dy * dy < (half + ring) * (half + ring));
-                if (inside) {
-                    const int deep = y - (H - kGateHigh);
-                    int tone = deep < S.px(10) ? 0 : 1;
-                    const int bar_x = floor_mod(x - gx + S.px(3), S.px(7)), bar_y = floor_mod(y - (H - kGateHigh), S.px(8));
-                    if (y < spring + bars && (bar_x == 0 || bar_y == 0)) {
-                        p.put(x, y, kIron, bar_x == 0 && bar_y == 0 ? 5 : 3);  // the portcullis
-                        if (y == spring + bars - 1 && bar_x == 0) p.put(x, y + 1, kIron, 6);  // its spikes
-                        continue;
-                    }
-                    p.put(x, y, m.joint, tone);
-                } else if (rim) {
-                    // the voussoirs: stones that run out from the middle of the arch
-                    const double a = std::atan2(dy, dx);
-                    const int stone = static_cast<int>(std::floor((a + 3.1416) / stone_angle));
-                    const bool joint = y < spring && std::abs(std::fmod(a + 3.1416, stone_angle)) < joint_angle;
-                    p.put(x, y, joint ? m.joint : m.pale, joint ? 3 : (dx < 0 ? 6 : 5) - (stone % 3 == 0 ? 1 : 0));
-                }
-            }
-        // banners down the fronts of the two towers
-        const uint8_t cloth = static_cast<uint8_t>(kGreen + (s.paint == 0 ? 2 : (s.paint == 1 ? 1 : (s.paint == 2 ? 0 : 3))));
-        const int bw = S.px(10), tail = S.px(24), chevron = S.px(8);  // the banner's width; where its swallowtail starts; its chevron
-        for (const int bx : {g0 + S.px(6), g1 - S.px(16)})
-            for (int y = gtop + S.px(10); y < gtop + S.px(40); ++y)
-                for (int x = bx; x < bx + bw; ++x) {
-                    const int u = x - bx, v = y - (gtop + S.px(10)), across = std::abs(u * 2 - (bw - 1));
-                    if (v > tail && across < (v - tail) * 2 - 1) continue;  // the swallowtail
-                    int tone = u == 0 ? 6 : (u == bw - 1 ? 3 : 5);
-                    if (v == 0) tone = 7;
-                    const bool mark = across + 2 * (v - chevron) >= 0 && across + 2 * (v - chevron) < S.px(4);
-                    p.put(x, y, mark ? static_cast<uint8_t>(kOchre) : cloth, mark ? tone + 1 : tone);
-                }
-    }
-    // ---- the corner towers in front
-    tower(S, p, m, r, 0, H - kTower, slate, snowy, weather);
-    tower(S, p, m, r, W - kTower, H - kTower, slate, snowy, weather);
-    // the shadow; the court inside keeps the shadow of the wall to its west
-    cast_shadow(S, p, W, H);
-}
 
 }  // namespace
 
 const Kind& rampart_kind() {
     static const Kind kind = {
-        {"rampart", 12, 14, 64, 64, "a town wall round a court: a wall on each side, a tower at each corner, a gatehouse in the south wall"},
+        {"rampart", 12, 14, 64, 64, "a town wall round a court: walls with walks and battlements, towers at the corners and on long walls, a gatehouse in the south wall"},
         {
             {"storeys", {"1", "2"}},
             {"wall", {"stone", "brick"}},
             {"roof", {"battlements", "slate"}},
+            {"shape", {"square", "round"}},
             {"paint", {"red", "blue", "green", "ochre"}},
         },
         settle_rampart,

@@ -197,7 +197,7 @@ struct LineDrawer::Impl {
         base.weather = look.weather;
         base.design = look.design;
         base.seed = look.seed;
-        base.V = look.first_view ? building_detail::hall_view() : building_detail::standing_view(look.tile);
+        base.V = building_detail::standing_view(look.tile);
         const std::string_view biome = biome_of(look.tint).name;
         base.snowy = biome == "frost";
         base.dusk = biome == "twilight";

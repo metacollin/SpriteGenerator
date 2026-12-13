@@ -23,9 +23,7 @@
 //   tilegen woods [--out DIR]     things with height: woods (the floor of a
 //                                 forest with trees thick on it), a hedge
 //                                 maze, and a cave with dripstone in side
-//                                 view, each in every palette; swatches;
-//                                 trees, bushes and a hedge before and after
-//                                 the view of what stands
+//                                 view, each in every palette; swatches
 //   tilegen built [--out DIR]     more built grounds, and winter: a walled
 //                                 town (a rampart with battlements, roofs of
 //                                 shingles on half-timbered walls, a square
@@ -122,18 +120,18 @@ void usage(FILE* f) {
                  "           and the built grounds as laid, worn and old\n"
                  "  palettes the same scenes in every palette (biome): the two worlds, and the palettes\n"
                  "           painted over them\n"
-                 "  woods    things with height: woods, a hedge maze and a cave with dripstone, in every palette;\n"
-                 "           trees, bushes and a hedge before and after the view of what stands\n"
+                 "  woods    things with height: woods, a hedge maze and a cave with dripstone, in every palette\n"
                  "  built    more built grounds, and winter: a frozen pond in every palette; the designs of\n"
                  "           the floors and roofs; swatches\n"
                  "  machine  surfaces of the machine age: works and a station, in every palette and at three ages;\n"
                  "           the station in motion; designs; swatches\n"
                  "  lines    lines across tiles: every kind and design at 32, 24 and 16 pixels in four worlds and two\n"
-                 "           styles, every line before and after the view of what stands, the static sets, the\n"
-                 "           conduits in motion, poles with wires, the scenes with lines\n"
+                 "           styles, the static sets, the conduits in motion, poles with wires, the scenes with lines\n"
                  "  buildings buildings designed whole from their footprints: the town in every palette and at\n"
                  "           three ages, its smoke in motion; every wall, roof and shape of a house; contact sheets of\n"
-                 "           houses over many seeds and every plan at 32 and 16 pixels; the roofs and where they meet\n"
+                 "           houses over many seeds and every plan at 32 and 16 pixels; the roofs and where they meet;\n"
+                 "           halls, ramparts and modules in their choices, contact sheets of them over many seeds at 32\n"
+                 "           and 16 pixels, each kind before and after it was built as volumes\n"
                  "  objects  objects among the buildings (crates, barrels, lamps, signs, goods, boilers, tanks, engines,\n"
                  "           machines, consoles, racks, antennas, coils): every kind with all its choices at 32, 24 and 16\n"
                  "           pixels in four worlds and two styles, generated machines of the works and of the station over\n"
@@ -1269,8 +1267,7 @@ void run_palettes(const Options& o) {
 }
 
 // Woods and gardens: the floor of a forest with trees thick on it, and
-// hedges; a woods and a hedge maze as scenes, the same maps in every palette;
-// trees, bushes and a hedge before and after the view of what stands.
+// hedges; a woods and a hedge maze as scenes, the same maps in every palette.
 void run_woods(const Options& o) {
     Staging rich;
     if (o.codes > 0) rich.codes = o.codes;
@@ -1341,58 +1338,6 @@ void run_woods(const Options& o) {
             save(o.out + "/cave_" + file + ".png", scene);
             sheets[2].push_back({scene, {all[b].name, all[b].note}, 0});
         }
-    }
-    // Before and after the view of what stands, at 32 pixels, in the first palette: trees, pines, dead trees and bushes on
-    // the floor of a forest, each drawn with the ground in full and then with tops at a half; then a piece of the woods
-    // and of the hedge maze, the things where the view of what stands puts them, drawn both ways (the hedge is ground of
-    // the map, laid on its tiles: it stays as it was, its front as tall as it is)
-    {
-        const Tint tint{0, seed};
-        const DetailSet before(View::top, tint, seed, 32, true), after(View::top, tint, seed, 32);
-        std::vector<SheetItem> items;
-        Tiler floor(stack, rich, tint, seed);
-        const TileMap woods = woods_map(seed, rich);
-        // a patch of the forest's floor, 4 x 4 tiles, from the woods
-        int fx = 0, fy = 0;
-        for (int j = 0; j + 4 < woods.H && !fx; ++j)
-            for (int i = 0; i + 4 < woods.W && !fx; ++i) {
-                bool all = true;
-                for (int k = 0; k < 25 && all; ++k) all = woods.get(i + k % 5, j + k / 5) == 2;
-                if (all) fx = i, fy = j;
-            }
-        const Image patch = crop(floor.assemble(woods), fx * T, fy * T, 4 * T, 4 * T);
-        for (const char* kind : {"tree", "pine", "bare tree", "bush"}) {
-            // of the shapes of the kind for bare ground, the first, the fourth and the seventh: small, middling and large
-            int shape = 0;
-            for (std::size_t k = 0; k < after.details().size(); ++k) {
-                const Detail& d = after.details()[k];
-                if (d.kind != kind || !(d.suits & kOnBare)) continue;
-                if (shape++ % 3 != 0) continue;
-                for (const DetailSet* set : {&before, &after}) {
-                    const Detail& dd = set->details()[k];
-                    Image img = patch;
-                    over_at(img, dd.image, 2 * T - dd.foot_x, 3 * T - dd.foot_y);
-                    items.push_back({img, {kind, set == &before ? "before: the ground in full" : "after: tops at a half"}, 2});
-                }
-            }
-        }
-        for (int n = 0; n < 2; ++n) {
-            Tiler tiler(stack, rich, tint, seed);
-            const TileMap m = samples[n].map(seed, rich);
-            const Image ground = tiler.assemble(m);
-            const std::vector<Placed> placed = after.scatter(tiler.grounds(m), stack, seed);
-            for (const DetailSet* set : {&before, &after}) {
-                Image scene = ground;
-                set->draw(scene, placed);
-                items.push_back({crop(scene, 0, 0, 12 * T, 8 * T), {std::string(samples[n].name) + ", a corner", set == &before ? "before: the ground in full" : "after: tops at a half"}, 0});
-            }
-        }
-        SheetOptions so;
-        so.columns = 6;
-        so.zoom = 1;
-        save(o.out + "/woods_views.png", make_sheet("Trees, pines, dead trees, bushes and a hedge before and after the view of what stands, at 32 pixels: the ground in full, then "
-                                                    "tops at a half (a crown less tall, the tree as tall; shadows by the light of the poles)",
-                                                    items, so));
     }
     if (!o.biome.empty()) return;
     static const char* const kTitle[3] = {"Woods in every palette: the same map and the same shapes", "A hedge maze in every palette: the maze rule (B3/S1234) lays out the walls",
@@ -1651,8 +1596,10 @@ void run_machine(const Options& o) {
 // the town in every palette and at three ages, its smoke in motion; every
 // wall and roofing of a house in each of the three shapes of its main roof;
 // contact sheets of houses over many seeds and every plan at 32 and at 16
-// pixels; the roofs and where they meet; one house in the weathers and the
-// lights of the palettes.
+// pixels; the roofs and where they meet; halls, modules and ramparts in their
+// choices, contact sheets of them over many seeds at 32 and at 16 pixels, and
+// each kind before and after it was built as volumes; one house in the
+// weathers and the lights of the palettes.
 void run_buildings(const Options& o) {
     const uint64_t seed = o.seed;
     const std::vector<Biome>& all = biomes();
@@ -1732,7 +1679,7 @@ void run_buildings(const Options& o) {
     const auto about = [&](const Building& house) {
         const Building s = settled(house, seed);
         std::string parts;
-        for (const std::string& p : house_parts(house, seed)) parts += (parts.empty() ? "" : ", ") + p;
+        for (const std::string& p : building_parts(house, seed)) parts += (parts.empty() ? "" : ", ") + p;
         return std::vector<std::string>{value("plan", s.plan) + ", " + value("shape", s.shape) + ", " + (s.storeys ? "two storeys" : "one storey"),
                                         value("wall", s.wall) + ", " + value("roof", s.roof) + (parts.empty() ? "" : ": " + parts)};
     };
@@ -1869,7 +1816,7 @@ void run_buildings(const Options& o) {
             for (uint64_t tries = 0; tries < 200; ++tries) {
                 house.seed = seed * 7919 + static_cast<uint64_t>(k) * 211 + tries + 1;
                 if (std::string(want.part).empty()) break;
-                const std::vector<std::string> parts = house_parts(house, seed);
+                const std::vector<std::string> parts = building_parts(house, seed);
                 if (std::find(parts.begin(), parts.end(), std::string(want.part)) != parts.end()) break;
             }
             std::string why;
@@ -1905,12 +1852,19 @@ void run_buildings(const Options& o) {
         ws.zoom = 1;
         save(o.out + "/walled_palettes.png", make_sheet("A walled town in four palettes", moods, ws));
     }
-    // every wall and roofing of a hall and of a module, every wall and top of a rampart
+    // Halls, modules and ramparts, each built as volumes on a plan grown from its seed and its rectangle: every wall, roofing
+    // and shape of a hall; every wall and roof of a module; every wall, top and make of tower of a rampart; contact sheets of
+    // each over many seeds at 32 and at 16 pixels, each drawn anew for its size; each kind before and after it was built as
+    // volumes (as it was drawn before, over the same ground: draw_building_before)
     {
-        const auto on_ground = [&](const Building& b, const char* stack, uint8_t under, uint8_t street, const std::string& biome, int weather, int frame) {
+        // a building on a patch of its ground with a street before it, on tiles of T pixels; or as it was drawn before, over the
+        // same ground
+        const auto on_ground = [&](const Building& b, const char* stack, uint8_t under, uint8_t street, const std::string& biome, int weather, int frame, int T,
+                                   bool before = false) {
             MapSpec spec;
-            spec.W = b.x + b.w + 1;
+            spec.W = b.x + b.w + 2;
             spec.H = b.y + b.h + 2;
+            spec.tile = T;
             spec.seed = seed;
             spec.biome = biome;
             spec.weather = weather;
@@ -1918,47 +1872,133 @@ void run_buildings(const Options& o) {
             spec.layers = {{stack, std::vector<uint8_t>(static_cast<std::size_t>((spec.W + 1) * (spec.H + 1)), under)}};
             for (int j = b.y + b.h; j <= spec.H; ++j)
                 for (int i = 0; i <= spec.W; ++i) spec.layers[0].ground[static_cast<std::size_t>(j * (spec.W + 1) + i)] = street;
-            spec.buildings = {b};
-            return render_map(spec, frame);
+            if (!before) spec.buildings = {b};
+            Image img = render_map(spec, frame);
+            if (before) over_at(img, draw_building_before(b, tint_of(spec), spec.seed, weather, frame, T), b.x * T - building_reach(T), b.y * T - building_reach(T));
+            return img;
         };
         const auto name_of_choice = [&](const char* kind, const char* key, int v) {
             for (const BuildingChoice& c : building_choices(kind))
-                if (std::string_view(c.key) == key) return std::string(c.values[static_cast<std::size_t>(v)]);
+                if (std::string_view(c.key) == key && v >= 0 && v < static_cast<int>(c.values.size())) return std::string(c.values[static_cast<std::size_t>(v)]);
             return std::string("?");
         };
+        const auto parts_of = [&](const Building& b) {
+            std::string parts;
+            for (const std::string& q : building_parts(b, seed)) parts += (parts.empty() ? "" : ", ") + q;
+            return parts.empty() ? std::string("no additions") : parts;
+        };
+        // (how each kind stands on its patch: its ground, the street before it, the world)
+        struct Kind {
+            const char* name;
+            const char* stack;
+            uint8_t under, street;
+        };
+        const Kind kHall{"hall", "works", 2, 3}, kModule{"module", "station", 1, 2}, kWall{"rampart", "town", 2, 3};
         std::vector<SheetItem> halls, modules, walls;
-        for (int wall = 0; wall < 2; ++wall)
-            for (int roof = 0; roof < 3; ++roof) {
-                Building b;
-                b.kind = "hall", b.x = 1, b.y = 1, b.w = 7, b.h = 7, b.wall = wall, b.roof = roof, b.shape = (wall + roof) % 2, b.smoke = 1;
-                b.seed = seed * 37 + static_cast<uint64_t>(wall * 3 + roof) + 1;
-                halls.push_back({on_ground(b, "works", 2, 3, "temperate", roof == 0 ? 1 : 0, 0),
-                                 {name_of_choice("hall", "wall", wall) + ", " + name_of_choice("hall", "roof", roof), name_of_choice("hall", "shape", b.shape)}, 0});
-            }
-        for (int wall = 0; wall < 2; ++wall)
-            for (int shape = 0; shape < 2; ++shape)
-                for (int paint = 0; paint < 4; paint += 3) {
+        for (int shape = 0; shape < 4; ++shape)
+            for (int wall = 0; wall < 2; ++wall)
+                for (int roof = 0; roof < 3; roof += (shape % 2 ? 2 : 1)) {
                     Building b;
-                    b.kind = "module", b.x = 1, b.y = 1, b.w = 6, b.h = 6, b.wall = wall, b.shape = shape, b.paint = (paint + wall + shape) % 4, b.storeys = shape;
-                    b.seed = seed * 41 + static_cast<uint64_t>(wall * 4 + shape * 2 + paint) + 1;
-                    modules.push_back({on_ground(b, "station", 1, 2, wall ? "twilight" : "temperate", 0, 2),
-                                       {name_of_choice("module", "wall", wall) + ", " + name_of_choice("module", "shape", shape), name_of_choice("module", "paint", b.paint)}, 0});
+                    b.kind = "hall", b.x = 1, b.y = 1, b.w = 8, b.h = 8, b.wall = wall, b.roof = roof, b.shape = shape, b.smoke = 1;
+                    b.seed = seed * 37 + static_cast<uint64_t>(shape * 6 + wall * 3 + roof) + 1;
+                    halls.push_back({on_ground(b, kHall.stack, kHall.under, kHall.street, "temperate", roof == 0 ? 1 : 0, 0, 32),
+                                     {name_of_choice("hall", "shape", shape) + ": " + name_of_choice("hall", "wall", wall) + ", " + name_of_choice("hall", "roof", roof), parts_of(b)},
+                                     0});
                 }
         for (int wall = 0; wall < 2; ++wall)
-            for (int roof = 0; roof < 2; ++roof) {
-                Building b;
-                b.kind = "rampart", b.x = 1, b.y = 1, b.w = 14, b.h = 16, b.wall = wall, b.roof = roof, b.storeys = 0;
-                b.seed = seed * 43 + static_cast<uint64_t>(wall * 2 + roof) + 1;
-                walls.push_back({on_ground(b, "town", 2, 3, roof ? "frost" : "temperate", 1, 0), {name_of_choice("rampart", "wall", wall) + ", " + name_of_choice("rampart", "roof", roof)}, 0});
-            }
+            for (int shape = 0; shape < 2; ++shape)
+                for (int storeys = 0; storeys < 2; ++storeys) {
+                    Building b;
+                    b.kind = "module", b.x = 1, b.y = 1, b.w = 7, b.h = 6, b.wall = wall, b.shape = shape, b.paint = (wall * 2 + shape + storeys) % 4, b.storeys = storeys;
+                    b.seed = seed * 41 + static_cast<uint64_t>(wall * 4 + shape * 2 + storeys) + 1;
+                    modules.push_back({on_ground(b, kModule.stack, kModule.under, kModule.street, wall ? "twilight" : "temperate", 0, 2, 32),
+                                       {name_of_choice("module", "wall", wall) + ", " + name_of_choice("module", "shape", shape) + ", " + (storeys ? "two storeys" : "one storey"),
+                                        parts_of(b)},
+                                       0});
+                }
+        for (int wall = 0; wall < 2; ++wall)
+            for (int roof = 0; roof < 2; ++roof)
+                for (int shape = 0; shape < 2; ++shape) {
+                    Building b;
+                    b.kind = "rampart", b.x = 1, b.y = 1, b.w = 16, b.h = 16, b.wall = wall, b.roof = roof, b.shape = shape, b.storeys = (wall + shape) % 2;
+                    b.seed = seed * 43 + static_cast<uint64_t>(wall * 4 + roof * 2 + shape) + 1;
+                    walls.push_back({on_ground(b, kWall.stack, kWall.under, kWall.street, roof ? "frost" : "temperate", 1, 0, 32),
+                                     {name_of_choice("rampart", "wall", wall) + ", " + name_of_choice("rampart", "roof", roof) + ", " + name_of_choice("rampart", "shape", shape),
+                                      parts_of(b)},
+                                     0});
+                }
         SheetOptions ks;
-        ks.columns = 3;
-        ks.zoom = 1;
-        save(o.out + "/halls.png", make_sheet("Halls: brick or iron; tin, copper or slate", halls, ks));
         ks.columns = 4;
-        save(o.out + "/modules.png", make_sheet("Modules: plating or housing, vents or solar cells", modules, ks));
-        ks.columns = 2;
-        save(o.out + "/ramparts.png", make_sheet("Ramparts: stone or brick; battlements or slate", walls, ks));
+        ks.zoom = 1;
+        ks.text_scale = 1;
+        save(o.out + "/halls.png", make_sheet("Halls: a gable, a lantern, a sawtooth of north lights or a gable to the street; brick or iron; tin, copper or slate; additions "
+                                              "from the seed",
+                                              halls, ks));
+        save(o.out + "/modules.png", make_sheet("Modules: plating or housing, vents or solar cells, one storey or two; additions from the seed", modules, ks));
+        save(o.out + "/ramparts.png", make_sheet("Ramparts: stone or brick; towers open or roofed, square or round; gatehouse and wall towers from the seed", walls, ks));
+        // contact sheets: each kind over many seeds and sizes, at 32 and at 16 pixels, each drawn anew for its size
+        for (const int T : {32, 16}) {
+            const struct {
+                const Kind& kind;
+                int count, columns;
+                int sizes[4][2];
+            } kSheets[] = {{kHall, 24, 6, {{6, 7}, {8, 8}, {7, 7}, {9, 8}}}, {kModule, 24, 6, {{5, 5}, {7, 6}, {4, 5}, {6, 6}}}, {kWall, 8, 4, {{14, 15}, {18, 17}, {16, 16}, {22, 18}}}};
+            for (const auto& sh : kSheets) {
+                std::vector<SheetItem> items;
+                for (int k = 0; k < sh.count; ++k) {
+                    Building b;
+                    b.kind = sh.kind.name, b.x = 1, b.y = 1, b.w = sh.sizes[k % 4][0], b.h = sh.sizes[k % 4][1];
+                    b.seed = seed * 7717 + static_cast<uint64_t>(k) * 104729 + 1;
+                    if (std::string(sh.kind.name) == "hall") b.smoke = k % 3 == 0 ? 1 : 0;
+                    std::string why;
+                    if (!check_building(b, b.x + b.w + 2, b.y + b.h + 2, why, T)) continue;
+                    const Building st = settled(b, seed);
+                    const std::string what = std::string(sh.kind.name) == "hall" ? name_of_choice("hall", "shape", st.shape)
+                                             : std::string(sh.kind.name) == "module" ? name_of_choice("module", "shape", st.shape)
+                                                                                     : name_of_choice("rampart", "shape", st.shape) + ", " + name_of_choice("rampart", "roof", st.roof);
+                    items.push_back({on_ground(b, sh.kind.stack, sh.kind.under, sh.kind.street, k % 5 == 4 ? "autumn" : "temperate", k % 3, 0, T),
+                                     T == 32 ? std::vector<std::string>{what, parts_of(b)} : std::vector<std::string>{what}, 0});
+                }
+                SheetOptions cs;
+                cs.columns = sh.columns;
+                cs.zoom = 1;
+                cs.text_scale = 1;
+                const std::string name = std::string("/") + sh.kind.name + "s_contact_" + std::to_string(T) + ".png";
+                save(o.out + name, make_sheet(std::string(sh.kind.name == std::string("hall") ? "Halls" : (sh.kind.name == std::string("module") ? "Modules" : "Ramparts")) +
+                                                  " over many seeds and sizes, at " + std::to_string(T) + " pixels",
+                                              items, cs));
+                std::printf("%s: %zu\n", name.c_str() + 1, items.size());
+            }
+        }
+        // before and after: each kind as it was drawn before (one box, its front and roof flat on the screen, the ground in
+        // full) and as volumes now, on the same patch of ground, at 32 pixels; and at 16 for one of each
+        {
+            std::vector<SheetItem> items;
+            const struct {
+                const Kind& kind;
+                int w, h, choice;
+                uint64_t salt;
+            } kShow[] = {{kHall, 8, 8, 0, 1}, {kHall, 9, 8, 1, 2}, {kHall, 7, 8, 3, 3}, {kModule, 6, 6, 0, 4}, {kModule, 7, 6, 1, 5}, {kWall, 16, 17, 0, 6}};
+            for (const int T : {32, 16})
+                for (const auto& sh : kShow) {
+                    if (T == 16 && sh.salt % 2 == 0) continue;
+                    Building b;
+                    b.kind = sh.kind.name, b.x = 1, b.y = 1, b.w = sh.w, b.h = sh.h;
+                    b.seed = seed * 3571 + sh.salt;
+                    if (std::string(sh.kind.name) == "hall") b.shape = sh.choice, b.smoke = 1;
+                    if (std::string(sh.kind.name) == "module") b.shape = sh.choice;
+                    const std::string what = std::string(sh.kind.name) + " " + std::to_string(sh.w) + " x " + std::to_string(sh.h) + " (" + std::to_string(T) + " px)";
+                    for (const bool before : {true, false})
+                        items.push_back({on_ground(b, sh.kind.stack, sh.kind.under, sh.kind.street, "temperate", 1, 0, T, before),
+                                         {what, before ? "before: one box, the ground in full" : "after: volumes in the view of what stands"}, 0});
+                }
+            SheetOptions bs;
+            bs.columns = 4;
+            bs.zoom = 1;
+            bs.text_scale = 1;
+            save(o.out + "/buildings_before_after.png", make_sheet("Halls, modules and a rampart before and after they were built as volumes: the same buildings, the same ground",
+                                                                   items, bs));
+        }
     }
     // one house as new, worn and old, and in the lights of the palettes
     {

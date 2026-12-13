@@ -6,12 +6,12 @@
 //    south), in two steps; a disc open but for a ring keeps the light off only under its ring, and its shadow is a
 //    ring; a box shows its top (half as deep as it is) and its south face (as high as it is), never an
 //    east or west one, its faces in the bands of the light of the tones; a cylinder lying north-south shows its south
-//    end as a whole circle, one lying west-east no end; a cone, a pyramid and a dome are lit on the west; the view of
-//    the halls is still the first one, to the bit
-//  * solids_stack: the stack of a hall at 16, 24 and 32 pixels: on its middle column a band of stone lies lower
-//    than at its sides, by about its radius, every column of it on the front half of a circle as the edge of its
-//    crown is; its foot follows the slope of the roof; its crown's top is a whole circle; its shade falls on the roof
-//    to the east and the south of it
+//    end as a whole circle, one lying west-east no end; a cone, a pyramid and a dome are lit on the west
+//  * solids_stack: the stack of a hall at 16, 24 and 32 pixels, drawn with its hall in the view of what stands: on
+//    every column of it the first band of stone below its crown lies on the front half of the ellipse of that level
+//    circle, on its middle column lower than at its sides by about half its radius; its foot follows the slope of
+//    the roof it stands on; the top of its crown is a whole ellipse twice as wide as it is deep (its outline on the
+//    screen the back half of it); its shade falls on the roof to the east and the south of it, never toward the light
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -250,80 +250,106 @@ TEST_SUITE(solids) {
         }
         CHECK(top == 10 && front == 16, "a box 20 deep and 16 high shows %d rows of top and %d of front on its middle column", top, front);
     }
-
-    // The view of the halls (and of the stack of a hall) is still the first one: a point z up at depth y shows on row
-    // y - z and keeps the depth y + z, to the bit.
-    {
-        const Projection H = hall_view();
-        int off = 0;
-        for (const V3 q : {V3{1.25, 33.5, 7.75}, V3{-4, 0.1, 0.3}, V3{80.5, 61.25, 0}, V3{3, 1e-3, 19.125}})
-            off += H.row(q) != q.y - q.z || H.depth(q) != q.y + q.z;
-        CHECK(off == 0, "%d points not where the view of the halls has always had them", off);
-    }
 }
 
 TEST_SUITE(solids_stack) {
     for (const int T : {16, 24, 32}) {
         const Scale S{T};
-        // a hall seven tiles high with a front of one storey: its roof's south slope from the ridge down to the eaves
-        const int H = 7 * T, Hf = S.px(96), R = H - Hf, ridge = std::clamp(R / 7, S.px(6), S.px(10)) + S.px(4), eave = R + S.px(2);
-        Pic p(6 * T, H, S.px(kBuildingReach));
-        p.rect(0, ridge, 6 * T, eave, kTin, 5);
-        const StackPlan st = hall_stack(S, H, Hf, ridge, S.px(28));
-        draw_stack(S, p, st, 7, false, ridge, eave);
-        const double r = st.r;
-        // the shaft: on each column the first band of stone below the crown (the crown is stone too: skip its runs). The
-        // stack rises above the rectangle of the hall, where the rows are below 0.
-        const int none = -1 << 20;
-        int wrong = 0, mid = none, side = none, foot_wrong = 0;
-        const int band = S.px(24), stone = S.px(4);
-        const double neck = st.top - st.crown_h, band_top = neck - (band - stone);  // the height of the top of the first band
-        for (int x = static_cast<int>(std::floor(st.x - r)); x <= static_cast<int>(std::ceil(st.x + r)); ++x) {
-            const double dx = x + 0.5 - st.x;
-            if (std::fabs(dx) >= r) continue;
-            const double front = std::sqrt(r * r - dx * dx), crown = std::sqrt(static_cast<double>(st.crown * st.crown) - dx * dx);
-            // the first row of the band on this column, below the crown's round side
-            const int below = static_cast<int>(std::ceil(st.gy + crown - neck)) + 1;
-            int row = none;
-            for (int y = below; y < eave && row == none; ++y)
-                if (p.get(x, y).ramp == kStonePale) row = y;
-            const double want = st.gy + front - band_top;  // where the front of the level circle of the band's top lies on the screen
-            wrong += row == none || std::fabs(row + 0.5 - want) > 1.0;
-            if (std::fabs(dx) < 1) mid = row;
-            if (x == static_cast<int>(std::floor(st.x - r))) side = row;
-            // its foot: the lowest row of the stack on the column is where the front of its base meets the slope of the roof
-            int low = none;
-            for (int y = below; y < eave + 4; ++y)
-                if (p.get(x, y).ramp == kBrick || p.get(x, y).ramp == kStonePale || p.get(x, y).ramp == kSoot) low = y;
-            const double gy = st.gy + front, foot = gy - (st.roof_z0 + st.roof_slope * (gy - st.roof_y0));
-            foot_wrong += std::fabs(low + 0.5 - foot) > 1.5;
+        // a hall of brick with its gable along the front, under tin (whose ridges repeat every four columns), new
+        for (uint64_t seed = 1; seed <= 3; ++seed) {
+            Building b;
+            b.kind = "hall", b.x = 1, b.y = 1, b.w = 7, b.h = 7, b.storeys = 0, b.wall = 0, b.roof = 0, b.shape = 0, b.paint = 0, b.smoke = 0;
+            b.seed = seed * 101 + 7;
+            const Building s = settled(b, 3);
+            const HallPlan P = plan_hall(s);
+            const HallPlan::Stack& st = P.stack;
+            Pic p(T * s.w, T * s.h, S.px(kBuildingReach));
+            draw_hall_checked(S, p, s, Tint{0, 3}, 0, 0, true);
+            const Projection V = standing_view(T * s.h);
+            const double cx = st.x * T, cy = st.y * T, r = st.r * T, crown = st.crown * T, top = st.top * T, neck = top - st.crown_h * T;
+            const auto roof_z = [&](double x, double y) { return (st.pz + st.sx * (x / T - st.px) + st.sy * (y / T - st.py)) * T; };
+            const auto stack_ink = [&](int x, int y) {
+                const uint8_t k = p.get(x, y).ramp;
+                return k == kBrick || k == kStonePale || k == kSoot;
+            };
+            // the shaft: on each column the first band of stone below the crown, where the front of the level circle of
+            // the band's top shows
+            const int band = S.px(24), stone = S.px(4);
+            const double band_top = neck - (band - stone);
+            const int none = -1 << 20;
+            int wrong = 0, mid = none, side = none, foot_wrong = 0, outline_wrong = 0;
+            for (int x = static_cast<int>(std::floor(cx - r)); x <= static_cast<int>(std::ceil(cx + r)); ++x) {
+                const double dx = x + 0.5 - cx;
+                if (std::fabs(dx) >= r) continue;
+                const double front = std::sqrt(r * r - dx * dx);
+                const int below = static_cast<int>(std::ceil(V.row(V3{0, cy + std::sqrt(std::max(0.0, crown * crown - dx * dx)), neck}))) + 1;
+                int row = none;
+                for (int y = below; y < below + 4 * band && row == none; ++y)
+                    if (p.get(x, y).ramp == kStonePale) row = y;
+                const double want = V.row(V3{x + 0.5, cy + front, band_top});
+                wrong += row == none || std::fabs(row + 0.5 - want) > 1.0;
+                if (std::fabs(dx) < 1) mid = row;
+                if (side == none) side = row;  // (the first column of the shaft, from the west)
+                // its foot: the lowest row of the stack on the column is where the front of its base meets the slope
+                int low = none;
+                for (int y = below; y < below + 8 * band; ++y) {
+                    if (!stack_ink(x, y)) break;
+                    low = y;
+                }
+                const double gy = cy + front, foot = V.row(V3{x + 0.5, gy, roof_z(x + 0.5, gy)});
+                foot_wrong += low == none || std::fabs(low + 0.5 - foot) > 1.5;
+            }
+            CHECK(wrong == 0, "at %d, seed %d: on %d columns of the stack the band of stone is not on the front half of the ellipse of its level circle", T,
+                  static_cast<int>(seed), wrong);
+            const double edge = std::sqrt(r * r - (r - 0.5) * (r - 0.5)), fall = V.rows_back(r - edge);
+            CHECK(mid != none && side != none && std::fabs((mid - side) - fall) <= 1.5 && mid - side >= std::floor(fall) - 1,
+                  "at %d, seed %d: on its middle column the band lies %d rows lower than at its sides (%.1f wanted: half the radius)", T, static_cast<int>(seed), mid - side, fall);
+            CHECK(foot_wrong == 0, "at %d, seed %d: on %d columns the foot of the stack is not where it meets the roof", T, static_cast<int>(seed), foot_wrong);
+            // the top of its crown, seen from above: a whole ellipse twice as wide as it is deep; its outline on the screen
+            // the back half of that ellipse
+            for (int x = static_cast<int>(std::floor(cx - crown)) + 1; x < static_cast<int>(std::ceil(cx + crown)) - 1; ++x) {
+                const double dx = x + 0.5 - cx;
+                if (std::fabs(dx) >= crown - 0.5) continue;
+                int first = none;
+                for (int y = -p.M; y < p.c.h - p.M && first == none; ++y)
+                    if (stack_ink(x, y)) first = y;
+                const double want = V.row(V3{x + 0.5, cy - std::sqrt(crown * crown - dx * dx), top});
+                outline_wrong += first == none || std::fabs(first + 0.5 - want) > 1.0;
+            }
+            int x0 = 1 << 20, x1 = -(1 << 20), y0 = 1 << 20, y1 = -(1 << 20);
+            const double yc = V.row(V3{cx, cy, top});
+            for (int y = static_cast<int>(yc - crown) - 2; y <= static_cast<int>(yc + crown) + 2; ++y)
+                for (int x = static_cast<int>(cx - crown) - 2; x <= static_cast<int>(cx + crown) + 2; ++x) {
+                    const V3 g = V.ground(x + 0.5, y + 0.5 + top);  // (the point of the plane of the crown's top on this pixel)
+                    const double ex = g.x - cx, ey = g.y - cy;
+                    if (ex * ex + ey * ey > crown * crown || !stack_ink(x, y)) continue;
+                    x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+                }
+            CHECK(outline_wrong == 0 && std::abs((x1 - x0 + 1) - 2 * static_cast<int>(std::lround(crown))) <= 1 && std::abs((y1 - y0 + 1) - static_cast<int>(std::lround(crown))) <= 1,
+                  "at %d, seed %d: the top of the crown spans %d x %d pixels (an ellipse of %.0f x %.0f wanted), %d columns of its outline off", T, static_cast<int>(seed),
+                  x1 - x0 + 1, y1 - y0 + 1, 2 * crown, crown, outline_wrong);
+            // its shade on the roof: on the slope round its foot, pixels darker than the pixels of their row four, eight or
+            // twelve columns away that see the light (the tin's ridges repeat every four columns): east of it and south, by
+            // the light of the view, and none toward the light
+            int shaded = 0, toward = 0;
+            const int foot_row = static_cast<int>(V.row(V3{cx, cy + r, roof_z(cx, cy + r)}));
+            for (int y = foot_row - S.px(10); y < foot_row + S.px(30); ++y)
+                for (int x = static_cast<int>(cx - r) - S.px(16); x < static_cast<int>(cx + r) + S.px(40); ++x) {
+                    const Ink k = p.get(x, y);
+                    if (k.ramp != kTin) continue;
+                    int lighter = 0;
+                    for (const int d : {-12, -8, -4, 4, 8, 12}) {
+                        const Ink o = p.get(x + d, y);
+                        lighter = std::max(lighter, o.ramp == kTin ? o.tone - k.tone : 0);
+                    }
+                    if (lighter < 2) continue;
+                    ++shaded;
+                    // (the light comes from the north-west: nothing west of the stack is in its shade; north of it is the ridge,
+                    // its cap and the slope that faces away)
+                    toward += x < cx - r - 1;
+                }
+            CHECK(shaded > 2 * st.r * T && toward == 0, "at %d, seed %d: the stack shades %d pixels of the roof, %d of them toward the light", T, static_cast<int>(seed), shaded,
+                  toward);
         }
-        CHECK(wrong == 0, "at %d: on %d columns of the stack the band of stone is not on the front half of a circle", T, wrong);
-        // (the outermost column has fallen a little already: the band there is the front of the circle half a pixel in from its edge)
-        const double edge = std::sqrt(r * r - (r - 0.5) * (r - 0.5));
-        CHECK(mid != none && side != none && std::fabs((mid - side) - (r - edge)) <= 1.5 && mid - side >= r / 2 - 1,
-              "at %d: on its middle column the band lies %d rows lower than at its sides (radius %d)", T, mid - side, st.r);
-        CHECK(foot_wrong == 0, "at %d: on %d columns the foot of the stack is not where it meets the roof", T, foot_wrong);
-        // the crown's top, seen from above, is whole: a full circle round the mouth on the screen, as wide as it is deep
-        int x0 = 9999, x1 = -9999, y0 = 9999, y1 = -9999;
-        const double yc = st.gy - st.top;
-        for (int y = static_cast<int>(yc) - st.crown - 2; y <= static_cast<int>(yc) + st.crown + 2; ++y)
-            for (int x = static_cast<int>(st.x) - st.crown - 2; x <= static_cast<int>(st.x) + st.crown + 2; ++x) {
-                const double ex = x + 0.5 - st.x, ey = y + 0.5 - yc;
-                if (ex * ex + ey * ey > st.crown * st.crown || p.get(x, y).ramp == kAir) continue;
-                x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
-            }
-        CHECK(x1 - x0 == 2 * st.crown - 1 && y1 - y0 == 2 * st.crown - 1, "at %d: the top of the crown spans %d x %d pixels, not a circle of radius %d", T, x1 - x0 + 1,
-              y1 - y0 + 1, st.crown);
-        // its shade falls on the roof to the east and the south of its foot, and nowhere toward the light
-        int shaded = 0, toward = 0;
-        for (int y = ridge; y < eave; ++y)
-            for (int x = 0; x < 6 * T; ++x) {
-                const Ink i = p.get(x, y);
-                if (i.ramp != kTin || i.tone >= 5) continue;
-                ++shaded;
-                toward += x < st.x - st.r;
-            }
-        CHECK(shaded > 4 * st.r && toward == 0, "at %d: the stack shades %d pixels of the roof, %d of them toward the light", T, shaded, toward);
     }
 }

@@ -170,7 +170,7 @@ void settle_crate(Building& b, FeatureRng& rng) {
 }
 
 void draw_crate(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p, view_of(S, b, look));
+    Solids so(p, object_view(S, b));
     const double c = crate_side(S), at = std::floor((S.T - c) / 2);
     for (int k = 0; k <= b.storeys; ++k) {
         // a crate on another stands a little askew of it, where the tiles are large enough to show it
@@ -195,7 +195,7 @@ void settle_barrel(Building& b, FeatureRng& rng) {
 }
 
 void draw_barrel(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p, view_of(S, b, look));
+    Solids so(p, object_view(S, b));
     const double T = S.T;
     if (b.storeys == 0) {
         barrel(S, so, V3{T * 0.5, T * 0.5, 0}, b.wall, b.paint, hash3(b.seed, 0, 1), look);
@@ -236,7 +236,7 @@ void settle_lamp(Building& b, FeatureRng& rng) {
 }
 
 void draw_lamp(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p, view_of(S, b, look));
+    Solids so(p, object_view(S, b));
     // the foot in the middle of the tile (a post of an odd width stands on the middle of a pixel)
     const double cx = S.pick(8.0, 12.5, 16.5), cy = std::floor(S.T * 0.5), post = S.pick(0.9, 1.2, 1.4);
     const uint64_t id = b.seed;
@@ -332,7 +332,7 @@ void settle_sign(Building& b, FeatureRng& rng) {
 }
 
 void draw_sign(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p, view_of(S, b, look));
+    Solids so(p, object_view(S, b));
     const double T = S.T, cy = std::floor(T * 0.5);
     const bool two = b.w >= 2;
     const double post = S.pick(1.0, 1.5, 2.0), top = S.d(50.0), board_h = std::round(S.d(two ? 16.0 : 14.0));
@@ -505,7 +505,7 @@ void settle_goods(Building& b, FeatureRng& rng) {
 }
 
 void draw_goods(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p, view_of(S, b, look));
+    Solids so(p, object_view(S, b));
     const double T = S.T, c = crate_side(S);
     const std::vector<Good> goods = plan_goods(b);
     for (std::size_t k = 0; k < goods.size(); ++k) {

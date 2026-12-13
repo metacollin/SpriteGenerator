@@ -180,7 +180,7 @@ std::vector<uint8_t> lit_keys(int n, uint64_t id, int row) {
 }
 
 void draw_console(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p, view_of(S, b, look));
+    Solids so(p, object_view(S, b));
     const Projection& V = so.view();
     const double row = V.run_of_rows(1.0);  // a row of the screen across a top, on the ground
     const ConsolePlan q = console_plan(S, b, so.view());
@@ -379,7 +379,7 @@ void settle_rack(Building& b, FeatureRng& rng) {
 }
 
 void draw_rack(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p, view_of(S, b, look));
+    Solids so(p, object_view(S, b));
     const Projection& V = so.view();
     const RackPixels q = rack_pixels(S, b, so.view());
     const RackBank k = rack_bank(b);
@@ -494,7 +494,7 @@ void settle_antenna(Building& b, FeatureRng& rng) {
 }
 
 void draw_antenna(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p, view_of(S, b, look));
+    Solids so(p, object_view(S, b));
     const AntennaPlan q = antenna_plan(S, b);
     const uint64_t id = b.seed;
     const bool big = b.w >= 2, banded = b.roof == 1;
@@ -677,10 +677,10 @@ std::vector<Twig> streamers(const std::vector<Twig>& twigs, const std::vector<in
     return out;
 }
 
-std::vector<Twig> coil_arcs(const Building& b, int frame, const Look& look) {
+std::vector<Twig> coil_arcs(const Building& b, int frame) {
     const Scale S32{32};
     const CoilPlan q = coil_plan(S32, b);
-    const Projection V = view_of(S32, b, look);
+    const Projection V = object_view(S32, b);
     constexpr double kCell = 1.0 / 16.0;                   // in tiles
     // the middle of the ring on the screen, in tiles, and the ellipse it shows as from above (as wide as it is, half as deep)
     const double mx = q.cx / 32, my = V.row(V3{q.cx, q.cy, q.rz + q.rr}) / 32;
@@ -766,7 +766,7 @@ std::vector<Twig> coil_arcs(const Building& b, int frame, const Look& look) {
 }
 
 void draw_coil(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p, view_of(S, b, look));
+    Solids so(p, object_view(S, b));
     const Projection& V = so.view();
     const CoilPlan q = coil_plan(S, b);
     const uint64_t id = b.seed;
@@ -828,7 +828,7 @@ void draw_coil(const Scale& S, Pic& p, const Building& b, const Look& look) {
     const uint8_t ink = b.paint == 1 ? static_cast<uint8_t>(kBulb) : static_cast<uint8_t>(kCyan);
     std::vector<std::pair<int, int>> halo;
     const double axis_row = V.row(V3{q.cx, q.cy, 0});
-    for (const Twig& t : coil_arcs(b, look.frame, look))
+    for (const Twig& t : coil_arcs(b, look.frame))
         line(cell(t.x * S.T), cell(t.y * S.T), cell(t.px * S.T), cell(t.py * S.T), [&](int x, int y) {
             const double depth = V.depth(V3{x + 0.5, q.cy, V.height_of_rows(axis_row - (y + 0.5))});
             if (so.depth(x, y) > depth + 0.5) return;

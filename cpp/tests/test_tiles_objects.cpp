@@ -14,11 +14,10 @@
 //    rows as it is high and its top half as many as it is deep, at 16, 24 and 32; every kind tells of its tops as
 //    ellipses half as deep as they are wide and of what faces the south as circles, where the view shows them. So are
 //    lines and trees: a wall of dry stone from west to east shows its face as many rows as it is high and its top half
-//    as many as it is deep (in the first view, as many), the hand wheel that lies level on a valve is an ellipse twice as
-//    wide as it is deep (in the first view, a circle), a pipe from west to east is the cylinder of its section (the one
-//    the inlets of objects draw) on the rows whose rays meet it, at 16, 24 and 32; a tree stands as tall as in the first view, its
-//    crown less tall (the rows of its middles 0.79 of those of the first view, its clumps as large), and its shadow,
-//    level discs where the view's light lays them, wider than deep, more so than in the first view
+//    as many as it is deep, the hand wheel that lies level on a valve is an ellipse twice as wide as it is deep, a pipe
+//    from west to east is the cylinder of its section (the one the inlets of objects draw) on the rows whose rays meet
+//    it, at 16, 24 and 32; the crown of a tree, round in its north-south section, shows less tall than it is wide, and
+//    its shadow, level discs where the view's light lays them, is wider than it is deep
 //  * objects_loop: a lamp lit at dusk flickers in a loop of kSmokeFrames frames (frame 8 is frame 0); a boiler lets
 //    off steam and an engine turns in that loop in every world, every frame of it another, frame 8 frame 0, the
 //    flywheel itself moving; an object that does not move (a tank, a machine) has one frame, every frame alike; a
@@ -478,38 +477,33 @@ TEST_SUITE(objects_view) {
 
     // Lines are seen in the same view. A wall of dry stone from west to east, knee high: in a column of a straight tile its
     // face shows as many rows as it is high (9, 13, 17 pixels at 16, 24, 32) and its top half as many as it is deep (4, 5,
-    // 6 pixels: 2, 3, 3 rows; in the first view 4, 5, 6)
+    // 6 pixels: 2, 3, 3 rows)
     for (const int T : tile_sizes()) {
         const int h = T == 16 ? 9 : (T == 24 ? 13 : 17), d = T == 16 ? 4 : (T == 24 ? 5 : 6);
-        for (const bool first : {false, true}) {
-            LineLook look;
-            look.kind = "wall";
-            look.tile = T;
-            look.tint = Tint{0, 4, 0};
-            look.seed = 4;
-            look.first_view = first;
-            LineDrawer drawer(look);
-            const Image& tile = drawer.tile(LineTile{kLineE | kLineW, 0, 0});
-            const int x = T / 8;  // (in the run, away from the node)
-            int rows = 0;
-            for (int y = 0; y < T; ++y) rows += alpha(tile.get(x, y)) == 255;
-            const int want = h + (first ? d : static_cast<int>(std::lround(d / 2.0)));
-            CHECK(rows == want, "at %d%s: a wall from west to east shows %d rows in a column, not %d (a face %d high and a top %d deep)", T, first ? " in the first view" : "", rows,
-                  want, h, d);
-        }
+        LineLook look;
+        look.kind = "wall";
+        look.tile = T;
+        look.tint = Tint{0, 4, 0};
+        look.seed = 4;
+        LineDrawer drawer(look);
+        const Image& tile = drawer.tile(LineTile{kLineE | kLineW, 0, 0});
+        const int x = T / 8;  // (in the run, away from the node)
+        int rows = 0;
+        for (int y = 0; y < T; ++y) rows += alpha(tile.get(x, y)) == 255;
+        const int want = h + static_cast<int>(std::lround(d / 2.0));
+        CHECK(rows == want, "at %d: a wall from west to east shows %d rows in a column, not %d (a face %d high and a top %d deep)", T, rows, want, h, d);
     }
-    // the hand wheel of a valve on an iron pipe from west to east lies level: an ellipse twice as wide as it is deep (a
-    // circle in the first view): its red pixels span 2 r + 1 columns and r or r + 1 rows (r: 2, 3, 4 pixels at 16, 24, 32)
+    // the hand wheel of a valve on an iron pipe from west to east lies level: an ellipse twice as wide as it is deep: its
+    // red pixels span 2 r + 1 columns and r or r + 1 rows (r: 2, 3, 4 pixels at 16, 24, 32)
     for (const int T : tile_sizes()) {
         const int r = T == 16 ? 2 : (T == 24 ? 3 : 4);
-        for (const bool first : {false, true}) {
+        {
             LineLook look;
             look.kind = "pipe";
             look.design = 0;
             look.tile = T;
             look.tint = Tint{0, 4, 0};
             look.seed = 4;
-            look.first_view = first;
             LineDrawer drawer(look);
             const Image& tile = drawer.tile(LineTile{kLineE | kLineW, 2, 0});
             int x0 = T, x1 = -1, y0 = T, y1 = -1;
@@ -520,28 +514,26 @@ TEST_SUITE(objects_view) {
                     if (alpha(c) == 255 && red > green + 40 && red > blue + 40) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
                 }
             const int wide = x1 - x0 + 1, deep = y1 - y0 + 1;
-            const bool level = first ? deep == wide : (wide == 2 * r + 1 && (deep == r || deep == r + 1));
-            CHECK(x1 >= 0 && level, "at %d%s: the hand wheel of a valve shows %d x %d pixels (a level circle of radius %d wanted: %s)", T, first ? " in the first view" : "",
-                  wide, deep, r, first ? "a circle" : "twice as wide as it is deep");
+            const bool level = wide == 2 * r + 1 && (deep == r || deep == r + 1);
+            CHECK(x1 >= 0 && level, "at %d: the hand wheel of a valve shows %d x %d pixels (a level circle of radius %d wanted: twice as wide as it is deep)", T, wide, deep, r);
         }
     }
     // a pipe from west to east is the cylinder of its section, as an object draws the pipe that runs into it (see
     // line_section): in a column of a straight tile, away from its brackets, it shows just the rows whose rays meet a
     // circle of the section's radius round its axis, the section's height up over the middle of its ground row (in the
-    // view of what stands 2 x 1.118 r rows, in the first view 2 x 1.414 r)
+    // view of what stands 2 x 1.118 r rows)
     for (const int T : tile_sizes()) {
         const LineSection sec = line_section("pipe", T);
-        for (const bool first : {false, true}) {
+        {
             LineLook look;
             look.kind = "pipe";
             look.design = 0;
             look.tile = T;
             look.tint = Tint{0, 4, 0};
             look.seed = 4;
-            look.first_view = first;
             LineDrawer drawer(look);
             const Image& tile = drawer.tile(LineTile{kLineE | kLineW, 0, 0});
-            const building_detail::Projection V = first ? building_detail::hall_view() : building_detail::standing_view(T);
+            const building_detail::Projection V = building_detail::standing_view(T);
             const double axis = V.row(building_detail::V3{0, V.ground(0, sec.ny + 0.5).y, sec.height});
             const building_detail::V3 ray = V.ray();
             const double reach = sec.half * std::sqrt(ray.y * ray.y + ray.z * ray.z);
@@ -550,29 +542,27 @@ TEST_SUITE(objects_view) {
             int y0 = T, y1 = -1;
             for (int y = 0; y < T; ++y)
                 if (alpha(tile.get(x, y)) == 255) y0 = std::min(y0, y), y1 = std::max(y1, y);
-            CHECK(y0 == want0 && y1 == want1, "at %d%s: a pipe from west to east shows rows %d to %d, not %d to %d (a cylinder of radius %.0f, %.0f up)", T,
-                  first ? " in the first view" : "", y0, y1, want0, want1, sec.half, sec.height);
+            CHECK(y0 == want0 && y1 == want1, "at %d: a pipe from west to east shows rows %d to %d, not %d to %d (a cylinder of radius %.0f, %.0f up)", T, y0, y1, want0,
+                  want1, sec.half, sec.height);
         }
     }
-    // Trees too: as tall as in the first view (the rows of a picture over its foot: on average to a pixel, each to three),
-    // every crown less tall, and on average over the rows the view gives a crown round in its north-south section (the
-    // rows of its middles 0.79 of those of the first view; its clumps keep their size, so the crown keeps a little more:
-    // 0.70 to 0.92 of the rows of its leaves); the shadow, cast by the view's light as level discs, wider than deep, and
-    // more so than in the first view
+    // Trees too: a crown, round in its north-south section, shows less tall than it is wide (its depth counts at a half,
+    // its height in full); the shadow, cast by the view's light as level discs, is wider than it is deep
     for (const int T : tile_sizes()) {
         const Tint tint{0, 6, 0};
-        const DetailSet now(View::top, tint, 6, T), first(View::top, tint, 6, T, true);
+        const DetailSet now(View::top, tint, 6, T);
         std::set<uint32_t> leaves;
         {
             const Inks foliage = foliage_inks(tint);
             for (int k = 0; k < 3; ++k) leaves.insert(foliage.ramps[static_cast<std::size_t>(k)].begin(), foliage.ramps[static_cast<std::size_t>(k)].end());
         }
-        const auto crown_rows = [&](const Detail& d) {
-            int y0 = d.image.height, y1 = -1;
+        // the pixels of a crown's leaves, across and down
+        const auto crown_span = [&](const Detail& d, int& across, int& down) {
+            int x0 = d.image.width, x1 = -1, y0 = d.image.height, y1 = -1;
             for (int y = 0; y < d.image.height; ++y)
                 for (int x = 0; x < d.image.width; ++x)
-                    if (alpha(d.image.get(x, y)) == 255 && leaves.count(d.image.get(x, y))) y0 = std::min(y0, y), y1 = std::max(y1, y);
-            return y1 - y0 + 1;
+                    if (alpha(d.image.get(x, y)) == 255 && leaves.count(d.image.get(x, y))) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+            across = x1 - x0 + 1, down = y1 - y0 + 1;
         };
         // the shadow: the pixels of its two steps, across and down
         const auto shadow_span = [&](const Detail& d, int& across, int& down) {
@@ -585,27 +575,18 @@ TEST_SUITE(objects_view) {
                 }
             across = x1 - x0 + 1, down = y1 - y0 + 1;
         };
-        int trees = 0, taller = 0, crowned = 0, flat = 0;
-        double rise = 0, ratio = 0;
-        for (std::size_t k = 0; k < now.details().size(); ++k) {
-            const Detail &a = now.details()[k], &b = first.details()[k];
+        int trees = 0, tall = 0, flat = 0;
+        for (const Detail& a : now.details()) {
             if (a.kind != "tree") continue;
             ++trees;
-            rise += a.foot_y - b.foot_y;
-            taller += std::abs(a.foot_y - b.foot_y) > 3;
-            crowned += crown_rows(a) >= crown_rows(b);
-            ratio += static_cast<double>(crown_rows(a)) / crown_rows(b);
-            int wa = 0, da = 0, wb = 0, db = 0;
-            shadow_span(a, wa, da);
-            shadow_span(b, wb, db);
-            flat += !(wa >= 1.6 * da && wa * db > wb * da);
+            int cw = 0, cd = 0, sw = 0, sd = 0;
+            crown_span(a, cw, cd);
+            shadow_span(a, sw, sd);
+            tall += !(cd * 20 <= cw * 17);
+            flat += !(sw >= 1.6 * sd);
         }
-        rise /= std::max(1, trees), ratio /= std::max(1, trees);
-        CHECK(trees >= 16 && taller == 0 && std::fabs(rise) <= 1.0, "at %d: of %d trees, %d stand more than three pixels taller or shorter than in the first view (%.2f on average)",
-              T, trees, taller, rise);
-        CHECK(crowned == 0 && ratio >= 0.70 && ratio <= 0.92, "at %d: %d crowns are as tall as in the first view or taller; on average a crown shows %.2f of the rows it showed",
-              T, crowned, ratio);
-        CHECK(flat == 0, "at %d: the shadows of %d trees are not wider than deep, or not more so than in the first view", T, flat);
+        CHECK(trees >= 16 && tall == 0, "at %d: of %d trees, %d have crowns that show as tall as 0.85 of their width or taller", T, trees, tall);
+        CHECK(flat == 0, "at %d: the shadows of %d trees are not wider than deep", T, flat);
     }
 }
 

@@ -501,7 +501,7 @@ void run_gallery(const Options& o) {
             }
             spec.buildings = {house};
             std::string parts;
-            for (const std::string& p : house_parts(house, seed)) parts += (parts.empty() ? "" : ", ") + p;
+            for (const std::string& p : building_parts(house, seed)) parts += (parts.empty() ? "" : ", ") + p;
             items.push_back({render_map(spec), {kPlan[show.plan], parts}, 0});
             ++k;
         }

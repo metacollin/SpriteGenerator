@@ -276,7 +276,7 @@ void settle_boiler(Building& b, FeatureRng& rng) {
 }
 
 void draw_boiler(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p, view_of(S, b, look));
+    Solids so(p, object_view(S, b));
     const BoilerPlan q = boiler_plan(S, b);
     const uint64_t id = b.seed;
     const bool lagged = b.wall == 1, brick_stack = b.roof == 1;
@@ -500,7 +500,7 @@ void settle_tank(Building& b, FeatureRng& rng) {
 }
 
 void draw_tank(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p, view_of(S, b, look));
+    Solids so(p, object_view(S, b));
     const Projection& V = so.view();
     const TankPlan q = tank_plan(S, b);
     const uint64_t id = b.seed;
@@ -670,7 +670,7 @@ void settle_engine(Building& b, FeatureRng& rng) {
 }
 
 void draw_engine(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p, view_of(S, b, look));
+    Solids so(p, object_view(S, b));
     const Projection& V = so.view();
     const EnginePlan q = engine_plan(S, b, look.frame);
     const uint64_t id = b.seed;
