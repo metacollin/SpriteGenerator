@@ -547,6 +547,23 @@ wood should be. A tree is drawn over what lies behind it, so nothing small
 is put where a crown would hide it. In side view a tree grows only under the
 open sky, and stalactites and stalagmites grow on the rock of caves.
 
+Top-down, trees, bushes and the things of the detail layer stand in the view
+of what stands (see Buildings). A crown is a body of leaves round in its
+north-south section: the view shows it 0.79 as many rows tall as the first
+view did (its depth counts half, its height in full), so the middles of its
+clusters lie that much nearer its middle, each cluster as large as it was. A
+tree stands as tall as it did, its top where it was, and shows a little more
+trunk; a bush, which stands on the ground, shows less tall. The lower edges
+of the tiers of a pine, the front halves of level circles, sag half as far.
+Shadows fall by the light of the poles: every cluster of a crown casts its
+own from where it lies on the crown, a pine as the cone it is, a trunk and
+the limbs of a bare tree from their heights. Rocks, grass, flowers and the
+rest were drawn with their tops about half as deep as they are wide, which is
+how the view shows them, and stay so. A hedge is ground of the map: its top
+is the ground the map gives it, and its front stands as tall as it is.
+`tilegen woods` writes trees, pines, dead trees, bushes and a piece of the
+woods and of the hedge maze before and after the view (`woods_views.png`).
+
 ![Woods: trees stand thick on the floor of a forest, and in groves on the grass](docs/tiles/woods.png)
 
 A hedge is a ground like any other, so hedges can be drawn in any shape. The
@@ -683,8 +700,9 @@ screen, or compares how near two points are, goes through that one view
 (`Projection` in `solids.hpp`). Shadows fall as the poles cast theirs, 0.4 of
 the height to the east and 0.2 of it to the south on the screen, in two
 steps, and the tones of faces lie in the bands they were designed in (a
-front a tone lighter than a face to the east). The halls, ramparts and
-modules (and the stack of a hall) and the lines are still drawn as
+front a tone lighter than a face to the east). Lines, poles, trees and the
+things of the detail layer stand in the same view (see Lines and Trees). The
+halls, ramparts and modules (and the stack of a hall) are still drawn as
 everything was at first, with the ground in full (a pixel of height lifts a
 point a pixel up the screen, and a run back on the ground shows as long as it
 is), until they are built for the view of what stands.
@@ -895,13 +913,30 @@ line: the usual rule of autotiles.
 | `conduit` | `cyan`, `amber` | a ribbed casing of the machine age with a channel of light along its top, in which pulses run east and south in the loop of eight frames of the decks; junction boxes with a strip of light that blinks; grime along its low side | a coupling; a vent; a panel with a bar that fills and empties |
 | `rails` | `mine`, `ballast` | two rails on sleepers: the narrow track of a mine, or one on a bed of ballast. A curve is a quarter circle inside a tile with two neighbouring sides; at a branch both curves leave the straight track; a crossing crosses; an end has a buffer stop, striped on the face the track comes up to | fishplates at a joint; a lever stand; a new sleeper |
 
+**The view.** A line runs on the ground of the map, where the map puts it: a
+row of the ground is a row of the screen, so its seams across tiles are where
+they always were and it meets its neighbours as it did. What stands along it
+is seen in the view of what stands, as houses and objects are (see
+Buildings), anchored at the front edge of each tile: a post, a pole, the face
+of a wall, a kerb, a pipe on its brackets show as tall as they are, and what
+is so many pixels deep from north to south (the top of a wall or of a
+conduit's casing, a kerb, a box where runs meet, the gauge and the sleepers
+of a track, the cross-arm of a pole) shows half as many rows. A pipe from
+west to east is a cylinder lying along it, a hand wheel that lies level on a
+valve an ellipse twice as wide as it is deep. What repeats along a line or
+across a top (posts, pickets, bars, sleepers, ribs, courses and joints, the
+rails of a track) stays laid out in rows and columns of the screen, so that
+it reads as it did, at 16 pixels too; a line from north to south looks as it
+did. Shadows fall by the view's light, 0.4 of the height to the east and 0.2
+of it to the south on the screen; the tones of faces are those they were
+designed in. `tilegen lines` writes every line before and after the view
+(`lines_views.png`: with the ground in full, then with tops at a half;
+`LineLook::first_view` draws a line the first way).
+
 **What a tile may know.** Inside a tile the runs meet at its **node**: in the
 middle of the tile across and, for a line that stands up, low in it (on row
 25 of 32 for a fence), so that a post standing there stays in its own tile.
-A line is still seen as everything that stood was at first, with its ground
-in full: a point z pixels above the ground at row gy is drawn on row gy - z
-(lines come into the view of what stands in a later step). A tile is drawn
-from two kinds of pieces:
+A tile is drawn from two kinds of pieces:
 
 * its **node**: what the tile draws by itself from its own mask and fitting (a
   post, a junction box, the curve of a track); it stays inside the tile, as
@@ -942,8 +977,9 @@ glance, at 16 pixels too:
 * 1: the coping of stones set on edge, narrow and of two tones, every other
   one a pixel lower than the next, so that the line of the top goes up and
   down; the top course of the face under it of narrow stones too;
-* 2: a course of big stones: every stretch of the face one long stone, and
-  the capstones long flat slabs;
+* 2: a course of big stones: every stretch of the face one long stone,
+  dressed (smooth and pale, lit along its top), and the capstones long flat
+  slabs;
 * 3: stones of the sizes of the runs, but one big stone of another tone, pale
   and warm, two courses high in the middle of the face, and a capstone of
   that tone.
@@ -992,9 +1028,12 @@ with one neighbour on the line, next to the ground of a boiler, a tank, an
 engine or a machine, runs on into it, as if the line went on there: its mask
 has that side too (straight on if the object stands there, else the first of
 east, south, west and north where one does), so the pipe reaches the edge of
-the object's ground, and the object, drawn after the lines, takes it in. In
-C++ `LineGrid::into` holds those sides; `line_grid(spec, k)` works them out
-from the map's objects (`object_takes_pipes` says which kinds), and the JSON
+the object's ground, and the object, drawn after the lines, takes it in. The
+line and the object stand in one view, and the object's inlet is the line's
+own section (`line_section`: a pipe the same cylinder, a conduit a casing
+with the line's sides), so the two meet to the pixel. In C++
+`LineGrid::into` holds those sides; `line_grid(spec, k)` works them out from
+the map's objects (`object_takes_pipes` says which kinds), and the JSON
 gives every tile its whole mask.
 
 The baker draws each line as a layer of its own tiles after the ground and
@@ -1010,9 +1049,13 @@ stands at each point of it and every six tiles or so along it, about seven
 tiles high on the screen, with a cross-arm across the line, insulators (small
 stacks of glass) on its ends and on the top, and three wires hanging in a
 catenary from pole to pole. Their shadows fall long on the ground, in two
-steps. A line that runs from north to south shows its cross-arms face on, its
-wires running up the screen, each pole a little in front of the one behind
-it. The baker cuts them into a layer `poles` after what stands; a pole may
+steps. A pole stands where the map puts it and as tall as it is; a cross-arm
+that lies across a line from west to east shows half as deep as it is long,
+so the wires at its ends hang half as far apart on the screen as they did,
+and a span and the sag of its wires go by their length on the screen. A line
+that runs from north to south looks as it did: it shows its cross-arms face
+on, its wires running up the screen, each pole a little in front of the one
+behind it. The baker cuts them into a layer `poles` after what stands; a pole may
 not stand on a building or an object, and things keep clear of the poles and
 their wires.
 
@@ -1027,7 +1070,8 @@ of the plant of its yard with a branch up into each console, rack, coil and mach
 has tracks from two adits under a mesa down to a yard, with a siding, a
 crossing, buffer stops and poles, one line of them from north to south over
 the siding. `tilegen lines` writes every kind and design at the three sizes
-in four worlds and two styles, the static sets, the conduits in motion, the
+in four worlds and two styles, every kind and design and the poles before and
+after the view of what stands, the static sets, the conduits in motion, the
 poles (a line that turns twice, one from north to south, one round a
 corner), and the sample maps with lines.
 
@@ -1633,7 +1677,12 @@ that share it.
   h + r, a machine that is a lone box shows its front as many rows as it is
   high and its top half as many as it is deep, and every kind tells of its
   tops as ellipses half as deep as they are wide and of what faces the south
-  as circles. `objects_loop` checks that a
+  as circles; and so for lines and trees: a wall from west to east shows its
+  face as many rows as it is high and its top half as many as it is deep, the
+  hand wheel lying level on a valve is an ellipse twice as wide as it is deep
+  (a circle in the first view), a pipe from west to east is the cylinder of
+  its section that the inlets of objects draw, and a tree stands as tall as in
+  the first view, every crown less tall, its shadow wider than deep. `objects_loop` checks that a
   lamp lit at dusk flickers in a loop of eight frames, that a boiler and an
   engine move in every world with eight different frames, frame 8 frame 0,
   the flywheel itself turning, and that what does not move (a tank, a
@@ -1680,18 +1729,22 @@ that share it.
   console, rack, coil and machine of the yard is met by one conduit, none on
   the decks, the pit or its walk or before a door. Every end of a pipe or a
   conduit that runs on into an object, in the works, the station and that
-  map at every size, meets it: the line's pixel at the edge of its tile, the
-  object's just across it; and along the edge the inlet begins where the
-  line begins, to a pixel, and goes no further than it. A puff of steam
-  behind a stack is hidden where the stack is nearer, one before it is not.
+  map at every size, meets it exactly: the line's pixel at the edge of its
+  tile, the object's just across it; along the edge, across from every pixel
+  of the line's body something solid (the inlet, or the object where it
+  stands before the inlet), the inlet's body nowhere else, and its shadow
+  within the line's. A puff of steam behind a stack is hidden where the
+  stack is nearer, one before it is not.
 * `lines_reach` checks the rule of lines (see Lines) piece by piece, for
   every kind, design and size, two styles, three worlds, two weathers, every
   frame, and every fitting and pattern: a node draws inside its tile as far
   from its edges as the anti-aliasing reaches, a run inside the two tiles of
   its edge, and their shadows inside those tiles. `lines_seams` puts maps of lines at random
-  together from their tiles and compares them with the lines drawn whole, in
-  every frame, at every size, in two styles, and checks that a static set's
-  cells are the drawer's tiles. `lines_shapes` checks that every mask draws,
+  together from their tiles and compares them with the lines drawn whole,
+  pixel for pixel, for every kind and design, at every size, in three styles,
+  four worlds and every weather, in the view of what stands and in the first
+  view, in every frame (over 5000 maps), and checks that a static set's cells
+  are the drawer's tiles. `lines_shapes` checks that every mask draws,
   that the 16 shapes and the fittings differ and that an end draws a proper
   end; `lines_fittings` the automaton; `lines_text`, `lines_bake`,
   `lines_poles` and `lines_scenes` the map text with lines and poles (errors

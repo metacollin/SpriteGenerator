@@ -7,9 +7,13 @@
 // across the line; an insulator stands on each end of the arm and one on
 // the pole's top, small pins of glass, and from each a wire runs to the same
 // insulator of the next pole. A wire hangs in a catenary (a parabola is near
-// enough for so little sag). The light is that of the lines (see
-// lines_internal.hpp): what stands z pixels up casts its shadow on the
-// ground 0.4 z to the right and 0.2 z down, in two steps.
+// enough for so little sag). The poles stand where the map has them, on the
+// ground of their tiles, and are seen in the view of what stands, as the
+// lines are (see lines_internal.hpp): their height in full, the arm half as
+// deep as it is long where it lies from north to south; the span and the sag
+// of a wire go by its length on the screen. The light is the view's: what
+// stands z pixels up casts its shadow on the ground 0.4 z to the right and
+// 0.2 z down on the screen, in two steps.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -17,6 +21,7 @@
 #include <vector>
 
 #include "lines_internal.hpp"
+#include "solids.hpp"
 #include "spritegen/tiles/details.hpp"
 #include "spritegen/tiles/lines.hpp"
 #include "spritegen/tiles/paint.hpp"
@@ -56,23 +61,40 @@ Pole pole_of(int T) {
     return Pole{T, S.px(216), S.pick(3, 4, 5), S.px(20), S.px(200), S.pick(2, 3, 4)};
 }
 
+using building_detail::Projection;
+using building_detail::V3;
+
 // Where a pole stands: the middle of its tile, in pixels of the map.
 struct Foot {
     int x, y;
 };
 Foot foot_of(const std::pair<int, int>& site, int T) { return {site.first * T + T / 2, site.second * T + T / 2}; }
 
-// A point of the scene: x, y on the ground, z up.
+// A point of the scene: x across and y the row of the ground under it, in pixels of the map; z up.
 struct P3 {
     double x, y, z;
 };
 
+// The view a pole is seen in: that of what stands, anchored at the front edge of its tile; or the first view.
+Projection view_of(const Foot& f, int T, bool first_view) {
+    return first_view ? building_detail::hall_view() : building_detail::standing_view(static_cast<double>((f.y / T + 1) * T));
+}
+
+// Where a point shows on the screen: its column, its row.
+double screen_row(const Projection& V, const P3& p) { return V.row(V3{p.x, V.ground(p.x, p.y).y, p.z}); }
+// Where its shadow falls: the column, and the row of the ground.
+P3 shadow_of(const Projection& V, const P3& p) {
+    const V3 s = V.shadow(V3{p.x, V.ground(p.x, p.y).y, p.z});
+    return P3{s.x, V.row(s), 0.0};
+}
+
 // The three places a pole holds its wires: the ends of the arm (the arm lies
-// across the line, (ax, ay) its direction), and the top.
-std::vector<P3> holds(const Foot& f, const Pole& q, double ax, double ay) {
-    return {P3{f.x - ax * (q.arm - 1), f.y - ay * (q.arm - 1), static_cast<double>(q.arm_z + q.ins)},
+// across the line, (ax, ay) its direction on the ground), and the top.
+std::vector<P3> holds(const Projection& V, const Foot& f, const Pole& q, double ax, double ay) {
+    const double back = V.rows_back(ay * (q.arm - 1));
+    return {P3{f.x - ax * (q.arm - 1), f.y - back, static_cast<double>(q.arm_z + q.ins)},
             P3{static_cast<double>(f.x), static_cast<double>(f.y), static_cast<double>(q.h + q.ins)},
-            P3{f.x + ax * (q.arm - 1), f.y + ay * (q.arm - 1), static_cast<double>(q.arm_z + q.ins)}};
+            P3{f.x + ax * (q.arm - 1), f.y + back, static_cast<double>(q.arm_z + q.ins)}};
 }
 
 // The direction across the line at a pole: square to the way from the pole before it to the one after it.
@@ -114,10 +136,6 @@ void plot(double x0, double y0, double x1, double y1, F f) {
     }
 }
 
-// The shadow of a point z up: where the light puts it on the ground.
-double shadow_dx(double z) { return 0.4 * z; }
-double shadow_dy(double z) { return 0.2 * z; }
-
 }  // namespace
 
 std::vector<std::pair<int, int>> pole_sites(const PoleLine& line, int tile) {
@@ -158,7 +176,7 @@ bool check_poles(const PoleLine& line, int W, int H, std::string& error) {
     return true;
 }
 
-Image draw_poles(const std::vector<PoleLine>& lines, int W, int H, const Tint& tint, uint64_t map_seed, int weather, int tile) {
+Image draw_poles(const std::vector<PoleLine>& lines, int W, int H, const Tint& tint, uint64_t map_seed, int weather, int tile, bool first_view) {
     const int T = is_tile_size(tile) ? tile : 32;
     const Pole q = pole_of(T);
     const Inks inks = pole_inks(tint);
@@ -169,10 +187,12 @@ Image draw_poles(const std::vector<PoleLine>& lines, int W, int H, const Tint& t
         Foot f;
         double ax, ay;
         uint64_t id;
+        Projection V;
     };
     std::vector<Stand> stands;
     struct Span {
         P3 a, b;
+        Projection V;  // that of the pole nearer the viewer
     };
     std::vector<Span> spans;
     for (std::size_t l = 0; l < lines.size(); ++l) {
@@ -180,14 +200,17 @@ Image draw_poles(const std::vector<PoleLine>& lines, int W, int H, const Tint& t
         std::vector<Foot> feet;
         for (const auto& s : sites) feet.push_back(foot_of(s, T));
         std::vector<std::vector<P3>> held;
+        std::vector<Projection> views;
         for (std::size_t k = 0; k < feet.size(); ++k) {
             double ax = 1, ay = 0;
             across(feet, k, ax, ay);
-            stands.push_back({feet[k], ax, ay, mix64(map_seed ^ mix64(salt("pole") + l * 0x10001ull + k))});
-            held.push_back(holds(feet[k], q, ax, ay));
+            views.push_back(view_of(feet[k], T, first_view));
+            stands.push_back({feet[k], ax, ay, mix64(map_seed ^ mix64(salt("pole") + l * 0x10001ull + k)), views.back()});
+            held.push_back(holds(views.back(), feet[k], q, ax, ay));
         }
         for (std::size_t k = 0; k + 1 < feet.size(); ++k)
-            for (int w = 0; w < 3; ++w) spans.push_back({held[k][static_cast<std::size_t>(w)], held[k + 1][static_cast<std::size_t>(w)]});
+            for (int w = 0; w < 3; ++w)
+                spans.push_back({held[k][static_cast<std::size_t>(w)], held[k + 1][static_cast<std::size_t>(w)], views[feet[k + 1].y > feet[k].y ? k + 1 : k]});
     }
     const auto sag = [&](const Span& s, double t) {
         const double dx = s.b.x - s.a.x, dy = s.b.y - s.a.y;
@@ -196,18 +219,20 @@ Image draw_poles(const std::vector<PoleLine>& lines, int W, int H, const Tint& t
         return P3{s.a.x + dx * t, s.a.y + dy * t, s.a.z + (s.b.z - s.a.z) * t - 4 * drop * t * (1 - t)};
     };
     // the shadows first, on the ground: the poles' (a core two pixels wide and a fringe), the wires' (a thin line, a fringe beside it)
-    for (const Stand& s : stands)
-        plot(s.f.x, s.f.y, s.f.x + shadow_dx(q.h), s.f.y + shadow_dy(q.h), [&](int x, int y) {
+    for (const Stand& s : stands) {
+        const P3 top = shadow_of(s.V, P3{static_cast<double>(s.f.x), static_cast<double>(s.f.y), static_cast<double>(q.h)});
+        plot(s.f.x, s.f.y, top.x, top.y, [&](int x, int y) {
             for (int k = 0; k < std::max(1, q.w / 2); ++k) sky.dark(x + k, y, 2);
             sky.dark(x + std::max(1, q.w / 2), y, 1);
             sky.dark(x, y + 1, 1);
         });
+    }
     for (const Span& s : spans) {
         const P3 a = sag(s, 0), b = sag(s, 1);
         const int n = static_cast<int>(std::max(std::fabs(b.x - a.x), std::fabs(b.y - a.y))) + 2;
         for (int k = 0; k < n; ++k) {
-            const P3 p0 = sag(s, static_cast<double>(k) / n), p1 = sag(s, static_cast<double>(k + 1) / n);
-            plot(p0.x + shadow_dx(p0.z), p0.y + shadow_dy(p0.z), p1.x + shadow_dx(p1.z), p1.y + shadow_dy(p1.z), [&](int x, int y) {
+            const P3 p0 = shadow_of(s.V, sag(s, static_cast<double>(k) / n)), p1 = shadow_of(s.V, sag(s, static_cast<double>(k + 1) / n));
+            plot(p0.x, p0.y, p1.x, p1.y, [&](int x, int y) {
                 sky.dark(x, y, 2);
                 sky.dark(x + 1, y + 1, 1);
             });
@@ -217,36 +242,40 @@ Image draw_poles(const std::vector<PoleLine>& lines, int W, int H, const Tint& t
     std::stable_sort(stands.begin(), stands.end(), [](const Stand& a, const Stand& b) { return a.f.y < b.f.y; });
     const int left = -(q.w / 2);
     for (const Stand& s : stands) {
+        const Projection& V = s.V;
         const int x0 = s.f.x + left, y = s.f.y;
+        // the row of the screen where a point of the pole z up shows
+        const auto up = [&](double z) { return static_cast<int>(std::lround(screen_row(V, P3{static_cast<double>(s.f.x), static_cast<double>(y), z}))); };
         for (int z = 0; z < q.h; ++z)
             for (int k = 0; k < q.w; ++k) {
                 // round: lit on its west side, in shade on its east side, a dark edge there
                 int tone = k == 0 ? 6 : (k + 1 == q.w ? 2 : (k == 1 ? 6 : (k + 2 == q.w ? 4 : 5)));
                 if (z == 0) tone -= 1;
                 if (((s.id >> (z % 61)) & 1) && (z * 7 + k) % 23 == 0) tone -= 1;  // the grain
-                sky.put(x0 + k, y - z, wood, tone);
+                sky.put(x0 + k, up(z), wood, tone);
             }
         // its top, cut flat and lit
-        for (int k = 0; k < q.w; ++k) sky.put(x0 + k, y - q.h, snowy ? uint8_t{kPoSnow} : wood, snowy ? 8 : (k + 1 == q.w ? 5 : 7));
+        for (int k = 0; k < q.w; ++k) sky.put(x0 + k, up(q.h), snowy ? uint8_t{kPoSnow} : wood, snowy ? 8 : (k + 1 == q.w ? 5 : 7));
         // pegs to climb by, from a man's height up, on alternate sides
         const int peg0 = Scale{T}.px(64), step = Scale{T}.px(14);
         for (int z = peg0, side = 0; z < q.arm_z - step / 2; z += step, side ^= 1) {
             const int px = side ? x0 + q.w : x0 - 1;
-            sky.put(px, y - z, kPoPeg, side ? 3 : 6);
-            if (T > 16) sky.put(side ? px + 1 : px - 1, y - z, kPoPeg, side ? 3 : 6);
+            sky.put(px, up(z), kPoPeg, side ? 3 : 6);
+            if (T > 16) sky.put(side ? px + 1 : px - 1, up(z), kPoPeg, side ? 3 : 6);
         }
         // the cross-arm, across the line, at its height: a beam with a lit top and a dark underside, and a brace under it
         const int thick = Scale{T}.pick(2, 2, 3);
-        plot(s.f.x - s.ax * q.arm, y - s.ay * q.arm - q.arm_z, s.f.x + s.ax * q.arm, y + s.ay * q.arm - q.arm_z, [&](int x, int yy) {
+        const double arm = V.rows_back(s.ay * q.arm), arm_half = V.rows_back(s.ay * (q.arm / 2)), arm_up = V.rows_up(q.arm_z);
+        plot(s.f.x - s.ax * q.arm, y - arm - arm_up, s.f.x + s.ax * q.arm, y + arm - arm_up, [&](int x, int yy) {
             for (int k = 0; k < thick; ++k) sky.put(x, yy + k, kPoArm, k == 0 ? 7 : (k + 1 == thick ? 3 : 5));
         });
         const int brace = Scale{T}.px(10);
-        plot(s.f.x + left - 1, y - q.arm_z + thick + brace, s.f.x - s.ax * (q.arm / 2) + left, y - s.ay * (q.arm / 2) - q.arm_z + thick, [&](int x, int yy) {
+        plot(s.f.x + left - 1, y - arm_up + thick + brace, s.f.x - s.ax * (q.arm / 2) + left, y - arm_half - arm_up + thick, [&](int x, int yy) {
             sky.put(x, yy, kPoArm, 4);
         });
         // the insulators: pins of glass on the ends of the arm and on the top, each a little stack of sheds
-        for (const P3& h : holds(s.f, q, s.ax, s.ay)) {
-            const int hx = static_cast<int>(std::floor(h.x + 0.5)), hy = static_cast<int>(std::floor(h.y - h.z + 0.5));
+        for (const P3& h : holds(V, s.f, q, s.ax, s.ay)) {
+            const int hx = static_cast<int>(std::floor(h.x + 0.5)), hy = static_cast<int>(std::floor(screen_row(V, h) + 0.5));
             for (int k = 0; k < q.ins; ++k) {
                 const bool shed = T > 16 && k % 2 == 1;
                 if (shed) sky.put(hx - 1, hy + k, kPoGlass, 7);
@@ -261,7 +290,7 @@ Image draw_poles(const std::vector<PoleLine>& lines, int W, int H, const Tint& t
         const int n = static_cast<int>(std::max(std::fabs(b.x - a.x), std::fabs(b.y - a.y))) + 2;
         for (int k = 0; k < n; ++k) {
             const P3 p0 = sag(s, static_cast<double>(k) / n), p1 = sag(s, static_cast<double>(k + 1) / n);
-            plot(p0.x, p0.y - p0.z, p1.x, p1.y - p1.z, [&](int x, int y) { sky.put(x, y, kPoWire, 3); });
+            plot(p0.x, screen_row(s.V, p0), p1.x, screen_row(s.V, p1), [&](int x, int y) { sky.put(x, y, kPoWire, 3); });
         }
     }
     // the picture: the ink smoothed as a building's, over its shadow

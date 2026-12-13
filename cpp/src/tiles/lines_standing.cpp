@@ -3,11 +3,14 @@
 // stone.
 //
 // The node of a tile lies low in it, so that a post standing on it stays in
-// the tile. A run from west to east shows its front; a run from north to
-// south shows its top, and what stands in it overlaps on the screen, the
-// nearer in front: posts and pickets one behind the other, their tops in a
-// column. Everything is drawn from the back to the front.
+// the tile. A run from west to east shows its front, and its top half as
+// deep as it is (a kerb, the capstones of a wall); a run from north to south
+// shows its top as wide as it is, and what stands in it overlaps on the
+// screen, the nearer in front: posts and pickets one behind the other, their
+// tops in a column, at the rows of the ground the line runs over. Everything
+// is drawn from the back to the front.
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -181,7 +184,7 @@ void fence_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
                 rail_ew(p, x0, x0 + f.pick - 1, ny, f.up, f, true);
                 rail_ew(p, x0, x0 + f.pick - 1, ny, f.lo, f, true);
                 const int len = f.hk - c.S.pick(3, 4, 5);
-                for (int i = 0; i < len; ++i) p.put(x0 + f.pick / 2 - len / 2 + i, ny + c.S.pick(1, 2, 2), 0, kFPaint, i == 0 ? 5 : (i == len - 1 ? 8 : 7), false);
+                for (int i = 0; i < len; ++i) p.put(x0 + f.pick / 2 - len / 2 + i, ny + c.rows(c.S.pick(1, 2, 2)), 0, kFPaint, i == 0 ? 5 : (i == len - 1 ? 8 : 7), false);
             } else {
                 // the lower rail is broken east of the post: one end still nailed halfway, the other on the ground
                 const int x0 = nx + f.pw, x1 = nx + c.T / 2 - c.S.pick(2, 3, 4);
@@ -210,7 +213,7 @@ void fence_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
                 const int from_tip = w - 1 - i, cut = h / 2 - from_tip;
                 if (cut > 0 && (z < cut || z >= h - cut)) continue;
                 const int tone = z == h - 1 ? 7 : (z == 0 ? 4 : (i == 0 ? 5 : 6));
-                p.put(x0 + i, ny + 1, z0 + z, kFBoard, tone, false);
+                p.put(x0 + i, ny + c.rows(1), z0 + z, kFBoard, tone, false);
             }
     }
 }
@@ -241,7 +244,7 @@ Inks railing_inks(const Tint& t, int design) {
 }
 
 struct Railing {
-    int kh, kd;  // the kerb: its height, and how deep it is (rows of ground)
+    int kh, kd;  // the kerb: its height, and how deep it is (pixels from north to south; across a run from north to south, columns)
     int hb;      // the bars stand this high on the kerb
     int per;     // a bar every so many pixels
     int top;     // columns to the top rail, seen from above
@@ -307,7 +310,7 @@ void railing_run(Pen& p, bool vertical) {
     const LineCtx& c = p.c;
     const Railing r = railing_of(c);
     const int T = c.T, nx = c.nx, ny = c.ny;
-    const int back = ny - r.kd / 2, front = back + r.kd - 1;  // the kerb's rows of ground
+    const int kd = c.rows(r.kd), back = ny - kd / 2, front = back + kd - 1;  // the kerb's rows of ground, from west to east
     const int rail = r.kh + r.hb - 1;  // the top rail
     if (!vertical) {
         // between the posts at nx and nx + T: the kerb, the bars, the rails, the post halfway
@@ -339,7 +342,7 @@ void railing_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
     const LineCtx& c = p.c;
     const Railing r = railing_of(c);
     const int nx = c.nx, ny = c.ny;
-    const int back = ny - r.kd / 2, front = back + r.kd - 1;
+    const int kd = c.rows(r.kd), back = ny - kd / 2, front = back + kd - 1;
     // the kerb under the node: a block, with a front where no run goes south
     const int x0 = nx - r.kd / 2 - 1, x1 = nx + r.kd / 2;
     kerb(p, x0, x1, back, front, !(mask & kLineS));
@@ -406,10 +409,14 @@ Inks wall_inks(const Tint& t, int) {
 }
 
 struct Wall {
-    int h, d;  // its height (to the top of its face), and its depth (rows of ground)
+    int h, d;  // its height (to the top of its face), and its depth (pixels: across a run from north to south, columns)
+    int rows;  // the rows of the screen its top shows across a run from west to east
 };
 
-Wall wall_of(const LineCtx& c) { return Wall{c.S.pick(9, 13, 17), c.S.pick(4, 5, 6)}; }
+Wall wall_of(const LineCtx& c) {
+    const int d = c.S.pick(4, 5, 6);
+    return Wall{c.S.pick(9, 13, 17), d, c.rows(d)};
+}
 
 void wall_geometry(LineCtx& c) {
     c.nx = c.T / 2;
@@ -425,6 +432,7 @@ struct StoneAt {
     bool top, bottom;      // the stone's top row (lit) or its lowest row
     bool first, last;      // its first column, its last
     bool odd = false;      // a stone of another tone (pattern 3)
+    bool big = false;      // a big dressed stone of a course of them (pattern 2)
     bool on_edge = false;  // a stone of the coping set on edge (pattern 1): its number along the wall, and how far it rises
     int k = 0, rise = 0;
 };
@@ -441,8 +449,9 @@ struct StoneAt {
 //      other one a pixel lower than the next (so their heights vary, and
 //      nothing rises out of the reach of the node); the top course of the
 //      face under it in narrow stones too;
-//   2  a course of big stones: every stretch of the face one long stone, and
-//      the capstones long flat slabs;
+//   2  a course of big stones: every stretch of the face one long stone,
+//      dressed (smooth and pale, lit along its top), and the capstones long
+//      flat slabs;
 //   3  stones of the sizes of the runs, but one big stone of another tone in
 //      the middle course, and a capstone of that tone.
 constexpr int kWallPatterns = 4;
@@ -576,8 +585,9 @@ StoneAt face_stone(const LineCtx& c, int u, int v, int h, int pattern = 0) {
     StoneAt st{};
     st.id = id;
     st.odd = odd_stone;
-    // a few stones are a row lower than their course: a dark notch above them
-    const bool low = course > 0 && v1 < h && (st.id & 7) == 0 && v1 - v0 > 2 && !odd_stone;
+    st.big = laid && pattern == 2;
+    // a few stones are a row lower than their course: a dark notch above them (not a big dressed one)
+    const bool low = course > 0 && v1 < h && (st.id & 7) == 0 && v1 - v0 > 2 && !odd_stone && !st.big;
     st.gap = u == to || (low && v == v1 - 1);
     st.top = v == v1 - (low ? 2 : 1);
     st.bottom = v == v0;
@@ -672,6 +682,11 @@ void face_px(Pen& p, int gx, int gy, int u, int v, const Wall& w, int pattern = 
         p.put(gx, gy, v, ramp, 3, shadow);
         return;
     }
+    if (s.big) {
+        // a big stone, dressed: its face smooth and pale, lit along its top, in shade along its foot
+        p.put(gx, gy, v, ramp, s.top ? 7 : (s.bottom ? 5 : 6), shadow);
+        return;
+    }
     int tone = s.top ? 6 : (s.bottom ? 4 : 5);
     if (s.first && !s.top) tone += 1;
     if ((s.id >> 4) % 4 == 1) tone -= 1;
@@ -679,11 +694,13 @@ void face_px(Pen& p, int gx, int gy, int u, int v, const Wall& w, int pattern = 
     p.put(gx, gy, v, ramp, tone, shadow);
 }
 
-// A pixel of the top: `u` along the wall, `across` from its back (0) to its front; in a pattern, laid anew between
-// joints from u = a to b. (`along_x`: the wall runs from west to east, and a stone of its coping on edge may stand lower.)
-void top_px(Pen& p, int gx, int gy, int u, int across, const Wall& w, int pattern = 0, int a = 0, int b = -1, bool along_x = true) {
+// A pixel of the top: `u` along the wall, `across` from its back (0) to its front, in rows of the screen across a
+// wall from west to east (`along_x`: its top shows w.rows of them, and a stone of its coping on edge may stand lower)
+// and in columns across one from north to south (w.d of them); in a pattern, laid anew between joints from u = a to b.
+void top_px(Pen& p, int gx, int gy, int u, int across, bool along_x, const Wall& w, int pattern = 0, int a = 0, int b = -1) {
     const LineCtx& c = p.c;
-    const StoneAt s = top_stone(c, u, across, w.d, pattern, a, b);
+    const int depth = along_x ? w.rows : w.d;
+    const StoneAt s = top_stone(c, u, across, depth, pattern, a, b);
     const bool shadow = pattern == 0;
     if (c.snowy) {
         p.put(gx, gy, w.h, kWSnow, across == 0 ? 8 : (s.gap ? 6 : 7), shadow);
@@ -703,7 +720,7 @@ void top_px(Pen& p, int gx, int gy, int u, int across, const Wall& w, int patter
         return;
     }
     if (s.odd) ramp = kWStoneWarm;
-    int tone = s.top ? 7 : (across == w.d - 1 ? 5 : 6);
+    int tone = s.top ? 7 : (across == depth - 1 ? 5 : 6);
     if (s.first && !s.top) tone += 1;
     if ((s.id >> 4) % 3 == 1) tone -= 1;
     if (c.weather >= 1 && (spot(c, 46, u, across) & 7) < static_cast<uint64_t>(c.weather == 1 ? 1 : 3)) ramp = kWMoss, tone = 6;
@@ -714,19 +731,19 @@ void wall_run(Pen& p, bool vertical) {
     const LineCtx& c = p.c;
     const Wall w = wall_of(c);
     const int T = c.T, nx = c.nx, ny = c.ny;
-    const int back = ny - w.d / 2, front = back + w.d - 1;
-    const int left = nx - w.d / 2, right = left + w.d - 1;  // the columns of a run from north to south
+    const int back = ny - w.rows / 2, front = back + w.rows - 1;  // the rows of the top of a run from west to east
+    const int left = nx - w.d / 2, right = left + w.d - 1;        // the columns of a run from north to south
     if (!vertical) {
         // the top, then the face, from the node block of one tile to that of the next
         for (int x = right + 1; x < left + T; ++x) {
-            for (int gy = back; gy <= front; ++gy) top_px(p, x, gy, x, gy - back, w);
+            for (int gy = back; gy <= front; ++gy) top_px(p, x, gy, x, gy - back, true, w);
             for (int v = w.h - 1; v >= 0; --v) face_px(p, x, front, x, v, w);
         }
         return;
     }
     // from north to south: the top alone, back to front; the ends of stones stand out along its sides here and there
     for (int gy = front + 1; gy < back + T; ++gy) {
-        for (int x = left; x <= right; ++x) top_px(p, x, gy, gy, x - left, w);
+        for (int x = left; x <= right; ++x) top_px(p, x, gy, gy, x - left, false, w);
         const uint64_t s = spot(c, 52, ((gy % T) + T) % T, 0);
         if ((s & 7) == 0) p.put(left - 1, gy, w.h - 1, stone_ramp(s >> 8), 6);
         if (((s >> 4) & 7) == 0) p.put(right + 1, gy, w.h - 1, stone_ramp(s >> 12), 4);
@@ -737,7 +754,7 @@ void wall_node(Pen& p, uint8_t mask, int variant, int pattern) {
     const LineCtx& c = p.c;
     const Wall w = wall_of(c);
     const int nx = c.nx, ny = c.ny, T = c.T, R = c.R;
-    const int back = ny - w.d / 2, front = back + w.d - 1;
+    const int back = ny - w.rows / 2, front = back + w.rows - 1;
     const int left = nx - w.d / 2, right = left + w.d - 1;
     // the block where the runs meet: its top, and its face where no run goes south; the top has its lit back
     // edge (and its darker front edge) only where the wall ends there, not where it goes on to the north (south)
@@ -746,8 +763,8 @@ void wall_node(Pen& p, uint8_t mask, int variant, int pattern) {
         for (int gy = back; gy <= front; ++gy) {
             int across = gy - back;
             if ((gy == back && (mask & kLineN)) || (gy == front && (mask & kLineS))) across = 1;
-            if (ew) top_px(p, x, gy, x, across, w);
-            else top_px(p, x, gy, gy, x - left, w);
+            if (ew) top_px(p, x, gy, x, across, true, w);
+            else top_px(p, x, gy, gy, x - left, false, w);
         }
         if (!(mask & kLineS))
             for (int v = w.h - 1; v >= 0; --v) face_px(p, x, front, x, v, w);
@@ -757,15 +774,15 @@ void wall_node(Pen& p, uint8_t mask, int variant, int pattern) {
         // the middle of the tile in its pattern, over what the runs and the block drew: the top and the face, from the
         // reach in from the west edge to as far in from the east one
         for (int x = R; x <= T - 1 - R; ++x) {
-            for (int gy = back; gy <= front; ++gy) top_px(p, x, gy, x, gy - back, w, pattern, R, T - 1 - R);
+            for (int gy = back; gy <= front; ++gy) top_px(p, x, gy, x, gy - back, true, w, pattern, R, T - 1 - R);
             for (int v = w.h - 1; v >= 0; --v) face_px(p, x, front, x, v, w, pattern);
         }
     } else if (pattern > 0 && ns) {
         // the capstones from north to south, as far as the screen shows them inside the tile: their rows of the
         // ground, the height of the wall below the rows of the screen
-        const int a = R + w.h, b = T - 1 - R + w.h;
+        const int up = static_cast<int>(std::lround(c.V.rows_up(w.h))), a = R + up, b = T - 1 - R + up;
         for (int gy = a; gy <= b; ++gy)
-            for (int x = left; x <= right; ++x) top_px(p, x, gy, gy, x - left, w, pattern, a, b, false);
+            for (int x = left; x <= right; ++x) top_px(p, x, gy, gy, x - left, false, w, pattern, a, b);
     }
     if (variant == 1) {
         // a stile: three stones stick out of the wall as steps, on both sides
@@ -779,9 +796,10 @@ void wall_node(Pen& p, uint8_t mask, int variant, int pattern) {
                         p.put(right + k, gy, z, kWStoneWarm, 5, false);
                     }
             } else {
+                const int ahead = c.rows(out);  // (they stick out `out` pixels to the south)
                 for (int x = nx - wide / 2; x < nx - wide / 2 + wide; ++x) {
-                    for (int k = 1; k <= out; ++k) p.put(x, front + k, z, c.snowy ? uint8_t{kWSnow} : uint8_t{kWStoneWarm}, k == out ? 7 : 6, false);
-                    p.put(x, front + out, z - 1, kWGap, 3, false);
+                    for (int k = 1; k <= ahead; ++k) p.put(x, front + k, z, c.snowy ? uint8_t{kWSnow} : uint8_t{kWStoneWarm}, k == ahead ? 7 : 6, false);
+                    p.put(x, front + ahead, z - 1, kWGap, 3, false);
                 }
             }
         }
@@ -791,10 +809,11 @@ void wall_node(Pen& p, uint8_t mask, int variant, int pattern) {
         if (ns) {
             for (int gy = ny - 1; gy <= ny; ++gy) p.put(left - 1, gy, z, kWStone, 6), p.put(right + 1, gy, z, kWStone, 4);
         } else {
+            const int ahead = front + c.rows(1);
             for (int x = nx - len / 2; x < nx - len / 2 + len; ++x) {
-                p.put(x, front + 1, z, kWStone, 7, false);
-                p.put(x, front + 1, z - 1, kWStone, 5, false);
-                p.put(x, front + 1, z - 2, kWGap, 3, false);
+                p.put(x, ahead, z, kWStone, 7, false);
+                p.put(x, ahead, z - 1, kWStone, 5, false);
+                p.put(x, ahead, z - 2, kWGap, 3, false);
             }
         }
     } else if (variant == 3) {

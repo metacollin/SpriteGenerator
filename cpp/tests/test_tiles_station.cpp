@@ -23,10 +23,11 @@
 //    back as the same map; refusals name their reason and their line; the station's yard: every console, rack, coil and
 //    machine met by one conduit that runs on into it, none on the decks, the pit or its walk, none before the door of a
 //    module; baked, the station is the station drawn whole; a pipe or a conduit that runs on into an object meets it
-//    (in the works, the station and a yard of every kind that takes lines, from every side, at 32, 24 and 16: the
-//    line's pixels at the edge of its tile, the object's just across it, no ground between; along the edge the inlet
-//    begins where the line begins, to a pixel, and goes no further than it); a puff of steam behind a solid nearer
-//    than it is hidden there, one in front of it is not
+//    exactly (in the works, the station and a yard of every kind that takes lines, from every side, at 32, 24 and 16:
+//    the line's pixels at the edge of its tile, the object's just across it, no ground between; along the edge the
+//    body of the inlet covers just the pixels the body of the line covers, and its shadow falls only where the line's
+//    does: lines and objects are seen in one view); a puff of steam behind a solid nearer than it is hidden there, one
+//    in front of it is not
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -586,9 +587,10 @@ TEST_SUITE(objects_maps) {
             }
     }
     // a pipe or a conduit that runs on into an object meets it: at the edge of the line's tile, the line's pixels; just
-    // across it, the object's; no ground between. And the inlet lies across from the line: along the edge, the pixels
-    // the inlet adds just across it begin where the line's own begin at the edge, to a pixel, and none lies more than a
-    // pixel beyond them (in the works, the station and the yard above, at every size)
+    // across it, the object's; no ground between. And the inlet lies across from the line, exactly: along the edge, just
+    // across from every pixel of the line's body something solid stands (the inlet, or the object where it stands in
+    // front of the inlet), the solid pixels the inlet adds lie across from the line's body and nowhere else, and the
+    // shadow it adds lies within the line's there (in the works, the station and the yard above, at every size)
     {
         int ends = 0, apart = 0, shown = 0, astray = 0;
         std::vector<std::pair<std::string, MapSpec>> maps;
@@ -604,6 +606,21 @@ TEST_SUITE(objects_maps) {
                 s.tile = T;
                 const Image standing = draw_standing(s.buildings, s.objects, s.W, s.H, tint_of(s), s.seed, s.weather, 0, T, map_inlets(s));
                 const Image bare = draw_standing(s.buildings, s.objects, s.W, s.H, tint_of(s), s.seed, s.weather, 0, T, {});  // with no inlets
+                // the ramps of what stands, by colour: an object's own pixel that the inlet beside it shades, or whose outline
+                // it changes, stays on its ramp
+                std::map<uint32_t, std::set<int>> ramps_of;
+                {
+                    const Inks inks = building_detail::building_inks(tint_of(s));
+                    for (std::size_t r = 0; r < inks.ramps.size(); ++r)
+                        for (const uint32_t c : inks.ramps[r]) ramps_of[c].insert(static_cast<int>(r));
+                }
+                const auto same_ramp = [&](uint32_t a, uint32_t b) {
+                    const auto fa = ramps_of.find(a), fb = ramps_of.find(b);
+                    if (fa == ramps_of.end() || fb == ramps_of.end()) return false;
+                    for (const int r : fa->second)
+                        if (fb->second.count(r)) return true;
+                    return false;
+                };
                 for (std::size_t k = 0; k < s.lines.size(); ++k) {
                     const LineSection sec = line_section(s.lines[k].kind, T);
                     if (sec.half <= 0) continue;
@@ -640,30 +657,49 @@ TEST_SUITE(objects_maps) {
                                           (into & kLineN) ? "north" : (into & kLineS) ? "south" : (into & kLineE) ? "east" : "west", line_there, object_there, ox, oy);
                             }
                             // along the edge (its columns for a run from north to south, its rows for one from west to
-                            // east): the span of the line's own pixels at it, and of those the inlet adds just across it
-                            // (none where the object hides the inlet there: a line that comes in from behind)
-                            int lo = T, hi = -1, in_lo = T, in_hi = -1;
+                            // east): the span of the line's own body (its solid pixels) at it and of its shadow, and those
+                            // of the body and the shadow the inlet adds just across it (none where the object hides the
+                            // inlet there: a line that comes in from behind). What the inlet adds is told by itself: a
+                            // solid pixel where the object had none or had one of another ramp, a pixel of shadow (a step
+                            // of it) where it had none; not the object's own pixels, which the inlet may shade or whose
+                            // outline it may change, nor the smoothing of the object's edge beside it.
+                            int lo = T, hi = -1, s_lo = T, s_hi = -1, in_lo = T, in_hi = -1, in_s_lo = T, in_s_hi = -1;
                             for (int t = 0; t < T; ++t) {
                                 if (into & kLineN) lx = ox = i * T + t, ly = j * T, oy = j * T - 1;
                                 if (into & kLineS) lx = ox = i * T + t, ly = (j + 1) * T - 1, oy = (j + 1) * T;
                                 if (into & kLineE) ly = oy = j * T + t, lx = (i + 1) * T - 1, ox = (i + 1) * T;
                                 if (into & kLineW) ly = oy = j * T + t, lx = i * T, ox = i * T - 1;
-                                if (alpha(line.get(lx, ly)) > 0) lo = std::min(lo, t), hi = std::max(hi, t);
-                                if (standing.get(ox, oy) != bare.get(ox, oy)) in_lo = std::min(in_lo, t), in_hi = std::max(in_hi, t);
+                                const int a_line = alpha(line.get(lx, ly)), a_in = alpha(standing.get(ox, oy)), a_bare = alpha(bare.get(ox, oy));
+                                if (a_line == 255) lo = std::min(lo, t), hi = std::max(hi, t);
+                                else if (a_line > 0) s_lo = std::min(s_lo, t), s_hi = std::max(s_hi, t);
+                                const uint32_t c_in = standing.get(ox, oy), c_bare = bare.get(ox, oy);
+                                if (a_in == 255 && c_in != c_bare && (a_bare != 255 || !same_ramp(c_in, c_bare))) in_lo = std::min(in_lo, t), in_hi = std::max(in_hi, t);
+                                else if ((a_in == 92 || a_in == 46) && a_bare == 0) in_s_lo = std::min(in_s_lo, t), in_s_hi = std::max(in_s_hi, t);
                             }
-                            if (in_hi < 0) continue;
+                            // just across from the line's body: something solid, every pixel of it
+                            int open = 0;
+                            for (int t = std::max(0, lo); t <= hi; ++t) {
+                                if (into & kLineN) ox = i * T + t, oy = j * T - 1;
+                                if (into & kLineS) ox = i * T + t, oy = (j + 1) * T;
+                                if (into & kLineE) oy = j * T + t, ox = (i + 1) * T;
+                                if (into & kLineW) oy = j * T + t, ox = i * T - 1;
+                                open += alpha(standing.get(ox, oy)) != 255;
+                            }
+                            if (in_hi < 0 && open == 0) continue;  // the object stands in front of the inlet there
                             ++shown;
-                            if (hi < 0 || in_lo < lo - 1 || in_lo > lo + 1 || in_hi > hi + 1) {
+                            if (hi < 0 || open > 0 || in_lo < lo || in_hi > hi || (in_s_hi >= 0 && (s_hi < 0 || in_s_lo < std::min(s_lo, lo) || in_s_hi > std::max(s_hi, hi)))) {
                                 ++astray;
                                 if (astray <= 8)
-                                    CHECK(false, "%s at %d: the inlet of the %s that ends at %d, %d running %s shows along the edge from %d to %d, the line from %d to %d", name.c_str(), T,
-                                          s.lines[k].kind.c_str(), i, j, (into & kLineN) ? "north" : (into & kLineS) ? "south" : (into & kLineE) ? "east" : "west", in_lo, in_hi, lo, hi);
+                                    CHECK(false, "%s at %d: the inlet of the %s that ends at %d, %d running %s shows its body along the edge from %d to %d and its shadow from %d to %d, "
+                                          "the line its body from %d to %d and its shadow from %d to %d; %d pixels across from the line's body are open",
+                                          name.c_str(), T, s.lines[k].kind.c_str(), i, j, (into & kLineN) ? "north" : (into & kLineS) ? "south" : (into & kLineE) ? "east" : "west",
+                                          in_lo, in_hi, in_s_lo, in_s_hi, lo, hi, s_lo, s_hi, open);
                             }
                         }
                 }
             }
         CHECK(ends >= 60 && apart == 0 && astray == 0 && shown * 4 >= ends * 3, "%d ends of lines that run on into objects, %d of them with ground between; the inlet shows at the edge at %d, "
-              "not across from the line at %d", ends, apart, shown, astray);
+              "not exactly across from the line at %d", ends, apart, shown, astray);
     }
     // a puff of steam behind a solid that stands nearer than it is hidden there; one in front of it is not
     {

@@ -5,8 +5,9 @@
 // projection (see Projection below): a point z pixels above the ground at a
 // depth gy (down the screen, toward the viewer) is drawn b z rows above where
 // the ground at gy shows, and the ground at gy shows a (gy - yf) rows below
-// or above the front edge yf of its rectangle. What stands (houses and
-// objects) is seen with its tops at a half (standing_view: a = 0.5, b = 1):
+// or above the front edge yf of its rectangle. What stands (houses, objects,
+// lines and poles, trees and the things of the detail layer) is seen with
+// its tops at a half (standing_view: a = 0.5, b = 1):
 // a level circle is an ellipse twice as wide as it is deep, a band round an
 // upright cylinder the front half of such an ellipse, the top of a box shows
 // half as deep as it is, and walls stand as tall as they are. The halls,
@@ -115,15 +116,23 @@ struct Projection {
     double run_of_rows(double rows) const { return rows / a; }
     // The way to the light: a step of it rises a unit.
     V3 to_light() const { return V3{-kShadowEast * b, -kShadowSouth * b / a, 1.0}; }
+    // Where the light puts the shadow of a point on level ground (z = 0).
+    V3 shadow(const V3& p) const {
+        const V3 l = to_light();
+        return V3{p.x - p.z * l.x, p.y - p.z * l.y, 0.0};
+    }
 };
 
-// The view of what stands (houses and objects), anchored at the row yf of the
-// front edge of its rectangle: its tops at a half.
+// The view of what stands (houses, objects, lines, trees), anchored at the row
+// yf of the front edge of its rectangle (a line: of its tile): its tops at a
+// half.
 constexpr double kStandingTops = 0.5;
 inline Projection standing_view(double yf) { return Projection{kStandingTops, 1.0, yf}; }
 // The view of the halls, the ramparts and the modules (and of the stack of a
 // hall), until part 3 of the buildings pass builds them for the view of what
 // stands: depth on the ground in full, as everything that stood was at first.
+// (Lines and the things of the detail layer are drawn in it too, but only to
+// compare: see LineLook::first_view in lines.hpp.)
 inline Projection hall_view() { return Projection{1.0, 1.0, 0.0}; }
 
 enum class Face : uint8_t {

@@ -15,6 +15,20 @@
 // aggregation: particles that wander down from the sky and stick where they
 // touch the tree, so that the limbs reach for where the particles come from;
 // a limb is as thick as what it carries.
+//
+// Top-down they stand in the view of what stands (see details_internal.hpp).
+// A crown is a body of leaves round in its north-south section: as wide as
+// it was, and as many rows tall as the view shows such a body that the first
+// view showed as tall as the crown was designed (a body round in that
+// section shows rows in the proportion of the view's depth and height
+// together: in the view of what stands 0.79 of what the first view showed).
+// So a crown shows less tall than it did; a tree stands as tall as it did,
+// its top where it was, and more of its trunk shows. The lower edges of the
+// tiers of a pine, the front halves of level circles, sag half as far. The
+// clumps of a crown stay as many rows and columns as they were. Shadows are
+// cast by the view's light: every clump of a crown from where it lies on its
+// front, a pine as the cone it is, a trunk and the limbs of a bare tree from
+// their heights.
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -29,6 +43,52 @@ namespace spritegen::tiles::detail {
 namespace {
 
 int rounded(double v) { return static_cast<int>(v < 0 ? v - 0.5 : v + 0.5); }
+
+// ------------------------------------------------------------- the view --
+
+// The rows of the screen that a body round in its north-south section shows
+// in a view, for every row the first view shows of it (its depth counts as a
+// run back on the ground does, its height in full).
+double section_rows(const Projection& V) {
+    const Projection first = building_detail::hall_view();
+    return std::hypot(V.rows_back(1.0), V.rows_up(1.0)) / std::hypot(first.rows_back(1.0), first.rows_up(1.0));
+}
+// ... of a crown designed `ry` rows tall each way (in the first view).
+int crown_rows(const Projection& V, int ry) { return rounded(ry * section_rows(V)); }
+
+// A blot of shadow on the screen: its middle, and its reach across and down.
+struct Blot {
+    double x, y, rx, ry;
+};
+// The shadow on the ground of a level disc of radius r, z pixels up over the
+// ground that shows on the screen at (x, gy), cast by the view's light.
+Blot disc_shadow(const Projection& V, double x, double gy, double z, double r) {
+    const V3 at = V.shadow(V3{x, V.ground(x, gy).y, z});
+    return Blot{at.x, V.row(at), r, V.rows_back(r)};
+}
+// Blots of shadow on the ground where nothing of the thing is drawn, in two
+// steps: the core where a pixel lies inside a blot (by half a pixel), a
+// fringe as far again as `fringe` pixels beyond it.
+void cast_blots(Sprite& s, const std::vector<Blot>& blots, double fringe) {
+    for (int y = 0; y < s.h(); ++y)
+        for (int x = 0; x < s.w(); ++x) {
+            if (s.solid(x, y)) continue;
+            int step = 0;
+            for (const Blot& b : blots) {
+                if (b.rx <= 0 || b.ry <= 0) continue;
+                const double dx = x + 0.5 - b.x, dy = (y + 0.5 - b.y) * b.rx / b.ry;  // (across, in pixels across)
+                const double d2 = dx * dx + dy * dy;
+                if (d2 <= (b.rx - 0.5) * (b.rx - 0.5)) step = 2;
+                else if (d2 <= (b.rx + fringe) * (b.rx + fringe)) step = std::max(step, 1);
+                if (step == 2) break;
+            }
+            if (step) s.shadow(x, y, step);
+        }
+}
+// The shadow of a trunk of radius r (a column of level discs) from the ground at (x, gy) up to z.
+void trunk_blots(const Projection& V, std::vector<Blot>& out, double x, double gy, double z, double r) {
+    for (double h = 0; h <= z; h += 1.0) out.push_back(disc_shadow(V, x, gy, h, r));
+}
 
 // ---------------------------------------------------------------- crown --
 
@@ -73,6 +133,9 @@ struct CrownPlan {
     double boughs = 2.8;    // boughs lie about this many clumps apart
     double light_u = -0.50, light_v = -0.62;  // where the light comes from: the left, and above
     int bias = 0;           // all its clumps so many levels lighter
+    // How many rows of the screen a row of the crown as it is designed shows in the view (see section_rows): its clumps
+    // are laid out and lit as designed, and their middles then lie so much nearer cy; each keeps its size.
+    double squeeze = 1.0;
 };
 
 // The clumps of a crown. Eden growth from its middle over a coarse grid
@@ -216,6 +279,9 @@ std::vector<Clump> grow_crown(FeatureRng r, const CrownPlan& p) {
                 out.push_back(t);
             }
         }
+    // in the view: the middles of the clumps nearer the middle of the crown, as many rows as the view shows
+    if (p.squeeze != 1.0)
+        for (Clump& c : out) c.y = p.cy + (c.y - p.cy) * p.squeeze;
     return out;
 }
 
@@ -332,22 +398,28 @@ void draw_crown(Sprite& s, const Crown& k, FeatureRng r, const Style& style) {
         }
 }
 
-// The shadow of a crown on the ground: its clumps laid flat around (fx, fy),
-// so that the outline of the shadow is that of the crown.
-void crown_shadow(const Scale& S, Sprite& s, const Crown& k, double cx, double cy, int fx, int fy, double shift, double squash) {
-    for (int y = 0; y < s.h(); ++y)
-        for (int x = 0; x < s.w(); ++x) {
-            if (s.solid(x, y)) continue;
-            int step = 0;
-            for (const Clump& c : k.clumps) {
-                const double dx = x + 0.5 - (fx + (c.x - cx) + shift), dy = (y + 0.5 - (fy + (c.y - cy) * squash)) / squash;
-                const double d2 = dx * dx + dy * dy;
-                if (d2 <= (c.r - 0.5) * (c.r - 0.5)) step = 2;
-                else if (d2 <= (c.r + S.d(1.2)) * (c.r + S.d(1.2))) step = std::max(step, 1);
-                if (step == 2) break;
-            }
-            if (step) s.shadow(x, y, step);
-        }
+// The shadow of a crown on the ground, cast by the view's light: every clump
+// a ball of leaves where it lies on the front of the crown, a body round in
+// its north-south section with its middle (p.cx, p.cy) on the screen, over
+// the ground at row fy, p.rx across and p.ry p.squeeze rows tall each way. A clump
+// casts its shadow from the point of the crown that its middle shows, as a
+// level disc of its radius: so the outline of the shadow is that of the
+// crown, laid on the ground where the light lays it.
+void crown_blots(const Projection& V, std::vector<Blot>& out, const Crown& k, const CrownPlan& p, int fy) {
+    const V3 middle{p.cx, V.ground(p.cx, fy).y, V.height_of_rows(fy - p.cy)};
+    const double rc = V.row(middle), dc = V.depth(middle);
+    const V3 ray = V.ray();
+    const double n = ray.y * ray.y + ray.z * ray.z;
+    const double rho = p.ry * p.squeeze / std::sqrt(n);  // its radius in that section, in pixels
+    for (const Clump& c : k.clumps) {
+        // the point of the section through the clump's column that the ray of its middle meets first (beyond the
+        // outline of the section, the nearest the outline comes to the ray)
+        const double u = (c.x - p.cx) / p.rx, r = rho * std::sqrt(std::max(0.0, 1.0 - u * u));
+        const double along = std::sqrt(std::max(0.0, n * r * r - (c.y - rc) * (c.y - rc)));
+        const V3 at = V.point(c.x, c.y, dc + along);
+        const V3 lands = V.shadow(at);
+        out.push_back(Blot{lands.x, V.row(lands), c.r, V.rows_back(c.r)});
+    }
 }
 
 // ---------------------------------------------------------------- trunk --
@@ -406,20 +478,29 @@ void shade_trunk(const Scale& S, Sprite& s, const Crown& k, uint8_t ramp) {
 
 // A broadleaved tree as it shows from above and from the front: its crown
 // over the upper part of its trunk, in a style (the size of its clumps of
-// leaves, its contour).
-Sprite tree(const Scale& S, FeatureRng r, int rx, int ry, int stem, int width, bool in_grass, int fruit, bool dark, const Style& style) {
+// leaves, its contour), in a view: the crown designed rx across and ry rows
+// tall each way shows as many rows as the view gives it, its top where it
+// was; the trunk reaches as far into it. With `shadow`, its shadow on the
+// ground, cast by the view's light.
+Sprite tree(const Scale& S, FeatureRng r, int rx, int ry, int stem, int width, bool in_grass, int fruit, bool dark, const Style& style, const Projection& V, bool shadow) {
+    const int cry = crown_rows(V, ry);
     const int mx = 5, my = 4;
-    const int W = 2 * rx + 2 * mx + rx / 3 + 2, H = 2 * ry + stem + my + 8;
-    Sprite s(W, H);
     const int fx = mx + rx, fy = my + 2 * ry + stem - 2;
+    // room for the shadow, which the light casts to the east and the south of what casts it
+    const double up = V.height_of_rows(fy - my);
+    const int east = shadow ? static_cast<int>(std::ceil(V.shadow(V3{0, 0, up}).x)) + 2 : 0;
+    const int south = shadow ? static_cast<int>(std::ceil(V.row(V.shadow(V3{0, V.ground(0, fy).y, up})) - fy + V.rows_back(rx))) + 3 : 0;
+    const int W = 2 * rx + 2 * mx + rx / 3 + 2 + std::max(0, east - rx / 3), H = 2 * ry + stem + my + 8 + std::max(0, south - 8);
+    Sprite s(W, H);
     FeatureRng rr = r.fork(1);
     const int lean = rr.below(3) - 1;
-    draw_trunk(S, s, r.fork(2), fx, fy, stem + ry / 2, width, kBark, lean);
+    draw_trunk(S, s, r.fork(2), fx, fy, stem + 2 * (ry - cry) + cry / 2, width, kBark, lean);
     CrownPlan p;
     p.cx = fx + lean;
-    p.cy = my + ry;
+    p.cy = my + cry;
     p.rx = rx;
     p.ry = ry;
+    p.squeeze = section_rows(V);
     // (clumps shrink less than the tiles do: a small crown is of fewer, larger ones)
     p.cell = S.sparse(rx >= S.px(20) ? 5.2 : (rx >= S.px(15) ? 4.7 : 4.2)) * style.clump;
     p.bias = dark ? -1 : 0;
@@ -436,7 +517,7 @@ Sprite tree(const Scale& S, FeatureRng r, int rx, int ry, int stem, int width, b
         for (int tries = 0; tries < 60 && static_cast<int>(at.size()) < fruit; ++tries) {
             FeatureRng rt = rf.fork(static_cast<uint64_t>(tries));
             const int x = mx + 2 + rt.below(2 * rx - 4);
-            const int y = my + ry / 2 + rt.below(ry + ry / 2 - 2);
+            const int y = my + cry / 2 + rt.below(cry + cry / 2 - 2);
             bool free = crown.leaf(x - 1, y - 1) && crown.leaf(x + 2, y + 2) && crown.leaf(x - 1, y + 2) && crown.leaf(x + 2, y - 1);
             for (const At& q : at) free = free && (std::abs(x - q.x) >= S.px(6) || std::abs(y - q.y) >= S.px(5));
             if (!free) continue;
@@ -451,7 +532,13 @@ Sprite tree(const Scale& S, FeatureRng r, int rx, int ry, int stem, int width, b
             s.put(x + 1, y + 1, Ink{kFruit, 3, kCrisp});
         }
     }
-    crown_shadow(S, s, crown, p.cx, p.cy, fx, fy + 1, rx * 0.30, 0.42);
+    if (shadow) {
+        // the trunk's, from its foot up to the middle of the crown, and the crown's
+        std::vector<Blot> blots;
+        trunk_blots(V, blots, fx + 0.5, fy + 0.5, V.height_of_rows(fy - p.cy), width / 2.0);
+        crown_blots(V, blots, crown, p, fy);
+        cast_blots(s, blots, S.d(1.2));
+    }
     if (in_grass) blades_before(S, s, r.fork(6), fx - width / 2 - S.px(3), fx + width / 2 + S.px(3), 3 + width / 2);
     s.foot_x = fx;
     s.foot_y = fy;
@@ -460,18 +547,25 @@ Sprite tree(const Scale& S, FeatureRng r, int rx, int ry, int stem, int width, b
 
 // ----------------------------------------------------------------- bush --
 
-// A bush: a low crown that stands on the ground. The light falls on it from
-// above more than from the side, so that it is light on top and dark along
-// its foot.
-Sprite bush(const Scale& S, FeatureRng r, int rx, int ry, bool in_grass, int berries, const Style& style) {
+// A bush: a low crown that stands on the ground, as many rows tall as the
+// view gives it (it shows less tall than it was designed, standing where it
+// was). The light falls on it from above more than from the side, so that it
+// is light on top and dark along its foot. With `shadow`, its shadow on the
+// ground, cast by the view's light.
+Sprite bush(const Scale& S, FeatureRng r, int rx, int ry, bool in_grass, int berries, const Style& style, const Projection& V, bool shadow) {
+    const int cry = crown_rows(V, ry);
     const int mx = 4, my = 4;
-    const int W = 2 * rx + 2 * mx + 4, H = 2 * ry + my + 7;
+    // (room for the shadow below and to the right of it)
+    const int south = shadow ? static_cast<int>(std::ceil(V.row(V.shadow(V3{0, V.ground(0, 2.0 * cry).y, V.height_of_rows(2.0 * cry)})) - 2.0 * cry + V.rows_back(rx))) + 2 : 0;
+    const int east = shadow ? static_cast<int>(std::ceil(V.shadow(V3{0, 0, V.height_of_rows(2.0 * cry)}).x)) : 0;
+    const int W = 2 * rx + 2 * mx + 4 + std::max(0, east - 3), H = 2 * cry + my + 7 + std::max(0, south - 5);
     Sprite s(W, H);
     CrownPlan p;
     p.cx = mx + rx;
-    p.cy = my + ry;
+    p.cy = my + cry;
     p.rx = rx;
     p.ry = ry;
+    p.squeeze = section_rows(V);
     p.cell = S.sparse(3.6) * style.clump;
     p.fill = 0.90;
     p.flat_from = 0.50;
@@ -497,7 +591,7 @@ Sprite bush(const Scale& S, FeatureRng r, int rx, int ry, bool in_grass, int ber
         for (int tries = 0; tries < 50 && put < berries; ++tries) {
             FeatureRng rt = rf.fork(static_cast<uint64_t>(tries));
             const int x = mx + 2 + rt.below(std::max(1, 2 * rx - 4));
-            const int y = my + 2 + rt.below(std::max(1, ry + ry / 3));
+            const int y = my + 2 + rt.below(std::max(1, cry + cry / 3));
             if (!crown.leaf(x - 1, y - 1) || !crown.leaf(x + 1, y + 1) || s.get(x, y).kind == kCrisp || s.get(x - 1, y).kind == kCrisp || s.get(x + 1, y).kind == kCrisp ||
                 s.get(x, y - 1).kind == kCrisp || s.get(x, y + 1).kind == kCrisp)
                 continue;
@@ -506,16 +600,12 @@ Sprite bush(const Scale& S, FeatureRng r, int rx, int ry, bool in_grass, int ber
             ++put;
         }
     }
-    // its shadow: down and to the right of where it stands
-    for (int y = 0; y < H; ++y)
-        for (int x = 0; x < W; ++x) {
-            if (s.solid(x, y)) continue;
-            // (on small tiles: a pixel of core, a pixel of fringe)
-            const bool core = S.small() ? s.solid(x - 1, y - 1) : s.solid(x - 1, y - 1) || s.solid(x - 2, y - 1);
-            const bool fringe = S.small() ? s.solid(x - 2, y - 1) || s.solid(x - 2, y - 2) : s.solid(x - 2, y - 2) || s.solid(x - 3, y - 2) || s.solid(x - 3, y - 1);
-            if (y >= foot - S.px(2) && core) s.shadow(x, y, 2);
-            else if (y >= foot - S.px(3) && fringe) s.shadow(x, y, 1);
-        }
+    // its shadow: cast by the view's light from its clumps, where they lie on it over the ground at its foot
+    if (shadow) {
+        std::vector<Blot> blots;
+        crown_blots(V, blots, crown, p, foot);
+        cast_blots(s, blots, S.small() ? 1.0 : S.d(1.2));
+    }
     if (in_grass) blades_before(S, s, r.fork(4), mx + 1, mx + 2 * rx - 1, 3 + rx / 2);
     s.foot_x = mx + rx;
     s.foot_y = foot - 1;
@@ -533,11 +623,17 @@ Sprite bush(const Scale& S, FeatureRng r, int rx, int ry, bool in_grass, int ber
 // tier: white on the boughs in the light, blue on those in shade; the ends
 // of the boughs hang out from under it, and so does what lies in the shadow
 // of the tier above.
-Sprite pine(const Scale& S, FeatureRng r, int half, int height, int tiers, int stem, bool in_grass, const Style& style, bool snowy = false) {
+Sprite pine(const Scale& S, FeatureRng r, int half, int height, int tiers, int stem, bool in_grass, const Style& style, const Projection& V, bool shadow,
+            bool snowy = false) {
     const int mx = 5, my = 3;
-    const int W = 2 * half + 2 * mx + half / 3 + 2, H = height + stem + my + 8;
+    const int fy0 = my + height + stem - 2;  // the foot
+    // (room for the shadow below and to the right of it)
+    const double up = V.height_of_rows(fy0 - my);
+    const int east = shadow ? static_cast<int>(std::ceil(V.shadow(V3{0, 0, up}).x)) + 2 : 0;
+    const int south = shadow ? static_cast<int>(std::ceil(V.row(V.shadow(V3{0, V.ground(0, fy0).y, up})) - fy0 + V.rows_back(half))) + 3 : 0;
+    const int W = 2 * half + 2 * mx + half / 3 + 2 + std::max(0, east - half / 3), H = height + stem + my + 8 + std::max(0, south - 8);
     Sprite s(W, H);
-    const int fx = mx + half, fy = my + height + stem - 2;
+    const int fx = mx + half, fy = fy0;
     draw_trunk(S, s, r.fork(1), fx, fy, stem + S.px(4), std::max(S.px(3), half / 4), kBarkPine, 0);
     Grid body(W, H);   // 1 + the tier that shows at a pixel
     Grid part(W, H);   // of a bough: 1 its end, 2 the gap beside it, 0 the rest
@@ -556,7 +652,9 @@ Sprite pine(const Scale& S, FeatureRng r, int half, int height, int tiers, int s
         const uint64_t moods = rt.next();
         const double ax = fx + slip * 0.5;       // the tip of the tier, from which its boughs fan out
         const double ay = y0 - S.d(2.0);
-        const double drop = (y1 - y0) * 0.30;    // how far the lower edge sags in the middle
+        // how far the lower edge sags in the middle: the front half of the level circle where the boughs end, as deep as
+        // it was designed in the first view, shown by the view
+        const double drop = V.rows_back(building_detail::hall_view().run_of_rows((y1 - y0) * 0.30));
         for (int x = fx - half - 1; x <= fx + half + 1; ++x) {
             const double u = (x + 0.5 - ax) / wide;
             if (u < -1.0 || u > 1.0) continue;
@@ -619,15 +717,15 @@ Sprite pine(const Scale& S, FeatureRng r, int half, int height, int tiers, int s
             if (here.ramp == kBarkPine && !body.open(x, edge + d)) s.put(x, edge + d, Ink{kBarkPine, static_cast<uint8_t>(std::max(1, here.tone - (d <= S.px(2) ? 2 : 1))), here.kind});
         }
     }
-    // its shadow on the ground: a long oval to the right of its foot
-    for (int y = 0; y < H; ++y)
-        for (int x = 0; x < W; ++x) {
-            if (s.solid(x, y)) continue;
-            const double dx = (x + 0.5 - (fx + half * 0.35)) / (half * 0.95), dy = (y + 0.5 - (fy + 1.0)) / (half * 0.34 + S.d(1.5));
-            const double d = dx * dx + dy * dy;
-            if (d <= 0.72) s.shadow(x, y, 2);
-            else if (d <= 1.0) s.shadow(x, y, 1);
-        }
+    // its shadow on the ground, cast by the view's light: that of a cone from the foot of its lowest tier up to its tip
+    // (each level circle of it casts a disc), and of its trunk below
+    if (shadow) {
+        std::vector<Blot> blots;
+        const double base = V.height_of_rows(fy - bottom), tip = V.height_of_rows(fy - top);
+        trunk_blots(V, blots, fx + 0.5, fy + 0.5, base, std::max(S.px(3), half / 4) / 2.0);
+        for (double z = base; z <= tip; z += 1.0) blots.push_back(disc_shadow(V, fx + 0.5, fy + 0.5, z, half * (tip - z) / std::max(1.0, tip - base)));
+        cast_blots(s, blots, S.d(1.2));
+    }
     if (in_grass) blades_before(S, s, r.fork(3), fx - S.px(4), fx + S.px(4), 4);
     s.foot_x = fx;
     s.foot_y = fy;
@@ -640,11 +738,15 @@ Sprite pine(const Scale& S, FeatureRng r, int half, int height, int tiers, int s
 // aggregation on a coarse grid: particles that drift down from the sky stick
 // where they touch the tree, so that it grows toward them and forks. A limb
 // is as thick as the weight of what it carries, and lit along its left.
-Sprite bare_tree(const Scale& S, FeatureRng r, int half, int height, int stem, int width, bool in_grass) {
+Sprite bare_tree(const Scale& S, FeatureRng r, int half, int height, int stem, int width, bool in_grass, const Projection& V, bool shadow) {
     const int cell = 2;
     const int gw = 2 * (half / cell) + 1, gh = height / cell;
     const int mx = 5, my = 3;
-    const int W = gw * cell + 2 * mx + 4, H = gh * cell + stem + my + 7;
+    // (room for the shadow below and to the right of it)
+    const double up = V.height_of_rows(gh * cell + stem);
+    const int east = shadow ? static_cast<int>(std::ceil(V.shadow(V3{0, 0, up}).x)) + 2 : 0;
+    const int south = shadow ? static_cast<int>(std::ceil(V.row(V.shadow(V3{0, V.ground(0, 0).y, up})) - V.row(V3{0, V.ground(0, 0).y, 0}))) + 3 : 0;
+    const int W = gw * cell + 2 * mx + 4 + std::max(0, east - half), H = gh * cell + stem + my + 7 + std::max(0, south - 7);
     Sprite s(W, H);
     const int fx = mx + (gw / 2) * cell + 1, fy = my + gh * cell + stem - 2;
     // grown from the top of the trunk: the lowest cells in the middle. Limbs
@@ -745,15 +847,25 @@ Sprite bare_tree(const Scale& S, FeatureRng r, int half, int height, int stem, i
                 }
             }
         }
-    // the shadow of the trunk: a short oval to the right of its foot
-    for (int y = 0; y < H; ++y)
-        for (int x = 0; x < W; ++x) {
-            if (s.solid(x, y)) continue;
-            const double dx = (x + 0.5 - (fx + width * 0.9 + S.d(2))) / (width * 1.4 + S.d(3.0)), dy = (y + 0.5 - (fy + 0.5)) / S.d(2.4);
-            const double d = dx * dx + dy * dy;
-            if (d <= 0.6) s.shadow(x, y, 2);
-            else if (d <= 1.0) s.shadow(x, y, 1);
-        }
+    // the shadow of the trunk and the limbs, cast by the view's light: every pixel of them from its height over the
+    // ground at the foot (the limbs spread across the screen, not toward the viewer), a core and a fringe along its far
+    // side
+    if (shadow) {
+        Grid core(W, H);
+        for (int y = 0; y < fy; ++y)
+            for (int x = 0; x < W; ++x) {
+                if (!s.solid(x, y)) continue;
+                const V3 lands = V.shadow(V3{x + 0.5, V.ground(x + 0.5, fy + 0.5).y, V.height_of_rows(fy - y)});
+                const int sx = static_cast<int>(std::floor(lands.x)), sy = static_cast<int>(std::floor(V.row(lands)));
+                if (core.inside(sx, sy)) core.at(sx, sy) = 1;
+            }
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                if (s.solid(x, y)) continue;
+                if (core.at(x, y)) s.shadow(x, y, 2);
+                else if (core.open(x - 1, y) || core.open(x, y - 1)) s.shadow(x, y, 1);
+            }
+    }
     if (in_grass) blades_before(S, s, r.fork(3), fx - width / 2 - S.px(3), fx + width / 2 + S.px(3), 3 + width / 2);
     s.foot_x = fx;
     s.foot_y = fy;
@@ -762,7 +874,7 @@ Sprite bare_tree(const Scale& S, FeatureRng r, int half, int height, int stem, i
 
 }  // namespace
 
-void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S) {
+void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S, const Projection& V) {
     const uint8_t bare = dress_bit(kBare), grassy = dress_bit(kInGrass);
     const Style& style = style_of(tint);
     const auto px = [&](int v) { return S.px(v); };
@@ -776,7 +888,7 @@ void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, 
         const int width = px(size == 0 ? 4 : (size == 1 ? 5 : 7));
         const int fruit = i == 3 ? px(6) : 0;
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(S, out, tree(S, r.fork(1), rx, ry, stem, width, in_grass != 0, fruit, i % 4 == 2, style), inks, tint, "tree", kTree, in_grass ? grassy : bare,
+            add(S, out, tree(S, r.fork(1), rx, ry, stem, width, in_grass != 0, fruit, i % 4 == 2, style, V, true), inks, tint, "tree", kTree, in_grass ? grassy : bare,
                 std::min(px(24), rx * 11 / 20), false);
     }
     for (int i = 0; i < 8; ++i) {
@@ -787,7 +899,7 @@ void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, 
         const int tiers = size == 0 ? 3 : (size == 1 ? 4 : 5);
         const int stem = px(4) + r.below(px(3));
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(S, out, pine(S, r.fork(1), half, height, tiers, stem, in_grass != 0, style), inks, tint, "pine", kPine, in_grass ? grassy : bare, std::min(px(24), half * 3 / 4), false);
+            add(S, out, pine(S, r.fork(1), half, height, tiers, stem, in_grass != 0, style, V, true), inks, tint, "pine", kPine, in_grass ? grassy : bare, std::min(px(24), half * 3 / 4), false);
     }
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(2300 + static_cast<uint64_t>(i));
@@ -797,7 +909,7 @@ void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, 
         const int stem = px(big ? 10 : 7) + r.below(px(3));
         const int width = px(big ? 6 : 4);
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(S, out, bare_tree(S, r.fork(1), half, height, stem, width, in_grass != 0), inks, tint, "bare tree", kBareTree, in_grass ? grassy : (bare | dress_bit(kInSnow)),
+            add(S, out, bare_tree(S, r.fork(1), half, height, stem, width, in_grass != 0, V, true), inks, tint, "bare tree", kBareTree, in_grass ? grassy : (bare | dress_bit(kInSnow)),
                 width + px(4), false);
     }
     for (int i = 0; i < 8; ++i) {
@@ -806,13 +918,13 @@ void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, 
         const int ry = rx * 3 / 4 + r.below(2);
         const int berries = i % 4 == 1 ? S.px(3) + rx / 4 : 0;
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(S, out, bush(S, r.fork(1), rx, ry, in_grass != 0, berries, style), inks, tint, "bush", kBush, in_grass ? grassy : bare, rx * 3 / 4, false);
+            add(S, out, bush(S, r.fork(1), rx, ry, in_grass != 0, berries, style, V, true), inks, tint, "bush", kBush, in_grass ? grassy : bare, rx * 3 / 4, false);
     }
 }
 
 // In the snow: the pines again, with snow on their boughs. A tree without
 // leaves stands in the snow as it stands on bare ground.
-void make_trees_snow(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S) {
+void make_trees_snow(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S, const Projection& V) {
     const auto px = [&](int v) { return S.px(v); };
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(2200 + static_cast<uint64_t>(i));
@@ -821,18 +933,20 @@ void make_trees_snow(std::vector<Made>& out, const Inks& inks, const Tint& tint,
         const int height = half * (300 + r.below(60)) / 100;
         const int tiers = size == 0 ? 3 : (size == 1 ? 4 : 5);
         const int stem = px(4) + r.below(px(3));
-        add(S, out, pine(S, r.fork(1), half, height, tiers, stem, false, style_of(tint), true), inks, tint, "pine", kPine, dress_bit(kInSnow), std::min(px(24), half * 3 / 4), false);
+        add(S, out, pine(S, r.fork(1), half, height, tiers, stem, false, style_of(tint), V, true, true), inks, tint, "pine", kPine, dress_bit(kInSnow), std::min(px(24), half * 3 / 4), false);
     }
 }
 
 // Side view: the same trees, seen from the side and not from above: longer
 // in the stem, and without the shadow on the ground, which does not show
 // from there. They need little level ground: a crown may hang out over a
-// slope or a drop.
+// slope or a drop. (They are drawn as they were designed: the side view sees
+// no depth, and its crowns are as tall as the first view shows them.)
 void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S) {
     const uint8_t bare = dress_bit(kBare), grassy = dress_bit(kInGrass);
     const Style& style = style_of(tint);
     const auto px = [&](int v) { return S.px(v); };
+    const Projection V = building_detail::hall_view();
     const auto standing = [](Sprite s) {
         s.shade = Grid(s.w(), s.h());
         return s;
@@ -844,7 +958,7 @@ void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint,
         const int ry = rx * (74 + r.below(14)) / 100;
         const int stem = px(size == 0 ? 11 : (size == 1 ? 15 : 20)) + r.below(px(6));
         const int width = px(size == 0 ? 4 : (size == 1 ? 5 : 7));
-        add(S, out, standing(tree(S, r.fork(1), rx, ry, stem, width, true, i == 3 ? px(6) : 0, i % 4 == 2, style)), inks, tint, "tree", kSideTree, grassy, px(6), false);
+        add(S, out, standing(tree(S, r.fork(1), rx, ry, stem, width, true, i == 3 ? px(6) : 0, i % 4 == 2, style, V, false)), inks, tint, "tree", kSideTree, grassy, px(6), false);
     }
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(2200 + static_cast<uint64_t>(i));
@@ -853,7 +967,7 @@ void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint,
         const int height = half * (310 + r.below(70)) / 100;
         const int tiers = size == 0 ? 3 : (size == 1 ? 4 : 5);
         const int stem = px(6) + r.below(px(4));
-        add(S, out, standing(pine(S, r.fork(1), half, height, tiers, stem, true, style)), inks, tint, "pine", kSidePine, grassy, px(6), false);
+        add(S, out, standing(pine(S, r.fork(1), half, height, tiers, stem, true, style, V, false)), inks, tint, "pine", kSidePine, grassy, px(6), false);
     }
     for (int i = 0; i < 5; ++i) {
         FeatureRng r = base.fork(2300 + static_cast<uint64_t>(i));
@@ -863,13 +977,13 @@ void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint,
         const int stem = px(big ? 13 : 9) + r.below(px(4));
         const int width = px(big ? 6 : 4);
         for (int in_grass = 0; in_grass < 2; ++in_grass)
-            add(S, out, standing(bare_tree(S, r.fork(1), half, height, stem, width, in_grass != 0)), inks, tint, "bare tree", kSideBareTree, in_grass ? grassy : bare, px(5), false);
+            add(S, out, standing(bare_tree(S, r.fork(1), half, height, stem, width, in_grass != 0, V, false)), inks, tint, "bare tree", kSideBareTree, in_grass ? grassy : bare, px(5), false);
     }
     for (int i = 0; i < 6; ++i) {
         FeatureRng r = base.fork(2400 + static_cast<uint64_t>(i));
         const int rx = px(7) + r.below(px(6));
         const int ry = rx * 3 / 4 + r.below(2);
-        add(S, out, standing(bush(S, r.fork(1), rx, ry, true, i % 3 == 1 ? 3 + rx / 4 : 0, style)), inks, tint, "bush", kSideBush, grassy, rx * 2 / 3, false);
+        add(S, out, standing(bush(S, r.fork(1), rx, ry, true, i % 3 == 1 ? 3 + rx / 4 : 0, style, V, false)), inks, tint, "bush", kSideBush, grassy, rx * 2 / 3, false);
     }
 }
 

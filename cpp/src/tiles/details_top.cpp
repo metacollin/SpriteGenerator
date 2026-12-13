@@ -1,6 +1,7 @@
 // Tile generator: the things of the detail layer in top-down view (see
 // details.hpp).
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <vector>
 
@@ -55,8 +56,9 @@ Grid eroded(Grid g, int times) {
 }
 
 // A boulder as it shows from above and a little from the front. It stands on
-// a lump of `w` by `d` pixels and is `height` pixels high; its top is that
-// lump again, smaller by `taper` pixels all round and a little to one side.
+// a lump `w` pixels across and `d` rows of the screen deep and is `height`
+// pixels high; its top is that lump again, smaller by `taper` pixels all
+// round and a little to one side.
 // Three planes show: the top, in the light, the larger part of the rock; the
 // side that faces left and forward, in half shade; and the side that faces
 // right, in shade. Both sides darken toward the ground. In the snow, snow
@@ -750,19 +752,24 @@ const std::vector<KindRule>& kinds_top() {
     return rules;
 }
 
-void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed, const Scale& S) {
+void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed, const Scale& S, const Projection& V) {
     const FeatureRng base(seed, salt("details_top"));  // (the tint gives the colours, and its style the rims of the rocks)
     const Style& style = style_of(tint);
     static const uint8_t kStones[] = {kStoneCool, kStoneWarm, kStoneSlate, kStoneCool, kStoneSand, kStoneWarm};
     const uint8_t bare = dress_bit(kBare), grassy = dress_bit(kInGrass), wet = dress_bit(kInWater), snowy = dress_bit(kInSnow);
     // (Sizes are those of 32-pixel tiles, scaled to the tiles in hand.)
     const auto px = [&](int v) { return S.px(v); };
+    // Boulders, stones and beds of flowers were designed with their tops about half as deep as they are wide: as the
+    // view of what stands shows a rock or a bed about as deep from north to south as it is wide. So each is as deep as
+    // twice the rows it was designed in, and the view shows its depth (`deep`: as designed in that view, twice as
+    // deep in the first).
+    const auto deep = [&](int rows) { return std::max(1, static_cast<int>(std::lround(V.rows_back(2.0 * rows)))); };
     // boulders: each shape for bare ground and with grass before its foot
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(100 + static_cast<uint64_t>(i));
         const bool big = i >= 5;
         const int w = big ? px(20) + r.below(px(7)) : px(12) + r.below(px(6));
-        const int d = big ? px(11) + r.below(px(4)) : px(7) + r.below(px(3));
+        const int d = deep(big ? px(11) + r.below(px(4)) : px(7) + r.below(px(3)));
         const int height = big ? px(4) + r.below(px(3)) : px(3) + r.below(px(2));
         const int taper = big ? px(2) : 1;
         const bool mossy = r.chance(0.5);
@@ -773,7 +780,7 @@ void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(200 + static_cast<uint64_t>(i));
         const int w = px(6) + r.below(px(5));
-        const int d = px(4) + r.below(px(2));
+        const int d = deep(px(4) + r.below(px(2)));
         const int height = 1 + r.below(px(2));
         for (int in_grass = 0; in_grass < 2; ++in_grass)
             add(S, out, boulder(S, r.fork(1), w, d, height, 1, kStones[(i + 2) % 6], in_grass != 0, false, style), inks, tint, "stone", kStone, in_grass ? grassy : bare,
@@ -794,7 +801,7 @@ void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64
     for (int i = 0; i < 10; ++i) {
         FeatureRng r = base.fork(500 + static_cast<uint64_t>(i));
         const int a = px(7) + r.below(px(6));
-        const int b = px(3) + r.below(px(3));
+        const int b = deep(px(3) + r.below(px(3)));
         const int second = r.below(kSpeciesCount);
         add(S, out, flowers(S, r.fork(1), a, b, i % kSpeciesCount, second), inks, tint, "flowers", kFlowers, grassy, a, false);
     }
@@ -826,14 +833,14 @@ void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64
         const int count = 1 + r.below(3);
         add(S, out, mushrooms(S, r.fork(1), count, i % 2 ? kCattail : kCapRed), inks, tint, "mushrooms", kMushrooms, grassy | bare, px(3 + count), false);
     }
-    make_trees_top(out, inks, tint, base, S);
+    make_trees_top(out, inks, tint, base, S, V);
     // In the snow: the same rocks with snow on them. (They come last: the
     // things above keep their places in the set.)
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(100 + static_cast<uint64_t>(i));
         const bool big = i >= 5;
         const int w = big ? px(20) + r.below(px(7)) : px(12) + r.below(px(6));
-        const int d = big ? px(11) + r.below(px(4)) : px(7) + r.below(px(3));
+        const int d = deep(big ? px(11) + r.below(px(4)) : px(7) + r.below(px(3)));
         const int height = big ? px(4) + r.below(px(3)) : px(3) + r.below(px(2));
         r.chance(0.5);  // (its moss, as above: the snow lies on it)
         add(S, out, boulder(S, r.fork(1), w, d, height, big ? px(2) : 1, kStones[i % 6], false, false, style, true), inks, tint, "boulder", kBoulder, snowy, w / 2 + 1, false);
@@ -841,11 +848,11 @@ void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(200 + static_cast<uint64_t>(i));
         const int w = px(6) + r.below(px(5));
-        const int d = px(4) + r.below(px(2));
+        const int d = deep(px(4) + r.below(px(2)));
         const int height = 1 + r.below(px(2));
         add(S, out, boulder(S, r.fork(1), w, d, height, 1, kStones[(i + 2) % 6], false, false, style, true), inks, tint, "stone", kStone, snowy, w / 2 + 1, false);
     }
-    make_trees_snow(out, inks, tint, base, S);
+    make_trees_snow(out, inks, tint, base, S, V);
 }
 
 }  // namespace spritegen::tiles::detail

@@ -3,11 +3,15 @@
 // along it, and a track of two rails on sleepers.
 //
 // A pipe and a conduit stand a hand or so off the ground: a run from west to
-// east shows its top and its front, one from north to south its top. Where
-// runs meet, a fitting sits on the node: an elbow, a tee, a cross, a cap at
-// an end. A track lies on the ground; it turns at its node in a quarter
-// circle, and near the edges of its tiles it runs straight, so that a curve
-// meets the next tile as a straight track does.
+// east shows its top, half as deep as it is, and its front; one from north to
+// south its top, as wide as it is. Where runs meet, a fitting sits on the
+// node: an elbow, a tee, a cross, a cap at an end; a box shows its top half as
+// deep as it is wide. A track lies on the ground; it turns at its node in a
+// quarter circle, and near the edges of its tiles it runs straight, so that a
+// curve meets the next tile as a straight track does. Across a track from
+// west to east its gauge, its sleepers and its bed show half as deep as they
+// are long; its rails and the widths of its sleepers stay as many pixels as
+// they were, so that they read.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -94,24 +98,75 @@ int pipe_tone(int k, int n) {
     return k < n / 2 + 1 ? 5 : 4;
 }
 
+// A pipe from west to east lies with its axis over the middle of its ground
+// row gy, zc pixels up: a cylinder lying along x, as the solids draw one and
+// as an object draws the pipe that runs into it (see inlets() in
+// objects.cpp), so that the two meet to the pixel. A disc of radius `rad`
+// that stands across that axis (the section of the pipe, a flange, a blind
+// flange) shows on the screen on the rows whose rays meet it: from first to
+// last.
+struct Band {
+    int first = 0, last = -1;
+    int n() const { return last - first + 1; }
+};
+V3 axis_ew(const LineCtx& c, int gy, double zc) { return V3{0, c.V.ground(0, gy + 0.5).y, zc}; }
+Band disc_rows(const LineCtx& c, int gy, double zc, double rad) {
+    const V3 axis = axis_ew(c, gy, zc), d = c.V.ray();
+    const double mid = c.V.row(axis);
+    Band b;
+    b.first = 1 << 20;
+    for (int R = static_cast<int>(std::floor(mid - 3 * rad)) - 2; R <= static_cast<int>(std::ceil(mid + 3 * rad)) + 2; ++R) {
+        // the ray of the pixel's middle: where it comes nearest the axis, across the ground and up
+        const V3 o = c.V.ground(0, R + 0.5);
+        const double ey = o.y - axis.y, ez = o.z - axis.z, t = -(ey * d.y + ez * d.z) / (d.y * d.y + d.z * d.z);
+        const double ny = ey + t * d.y, nz = ez + t * d.z;
+        if (ny * ny + nz * nz > rad * rad) continue;
+        b.first = std::min(b.first, R);
+        b.last = std::max(b.last, R);
+    }
+    if (b.last < 0) b.first = 0;
+    return b;
+}
+
+// The shadow on the ground of a cylinder lying along x from column x0 to x1
+// (inclusive), round the axis of a pipe from west to east of radius `rad`:
+// the ground pixels whose rays toward the view's light meet it, as the solids
+// cast it.
+void shade_ew(Pen& p, int x0, int x1, int gy, double zc, double rad) {
+    const LineCtx& c = p.c;
+    const V3 axis = axis_ew(c, gy, zc), L = c.V.to_light();
+    const int reach = static_cast<int>(std::ceil(zc + rad)) + 2;
+    for (int G = gy - reach; G <= gy + reach; ++G)
+        for (int x = x0 - 2; x <= x1 + reach; ++x) {
+            const V3 g = c.V.ground(x + 0.5, G + 0.5);
+            // along g + t L: (y, z) within rad of the axis, for some t > 0
+            const double ey = g.y - axis.y, ez = g.z - axis.z;
+            const double A = L.y * L.y + L.z * L.z, B = 2 * (ey * L.y + ez * L.z), C = ey * ey + ez * ez - rad * rad;
+            const double disc = B * B - 4 * A * C;
+            if (disc < 0) continue;
+            const double t1 = (-B + std::sqrt(disc)) / (2 * A), t0 = (-B - std::sqrt(disc)) / (2 * A);
+            if (t1 <= 1e-6) continue;
+            const double at = g.x + 0.5 * (std::max(t0, 1e-6) + t1) * L.x;  // where along the pipe it meets it
+            if (at < x0 || at >= x1 + 1) continue;
+            p.darken(x, G);
+        }
+}
+
 // A pipe from west to east at ground row gy, columns x0 to x1: its top and
-// its front; and, if `shadow`, its shadow: that of the whole pipe, which
-// stands clear of the ground.
+// its front, banded from its top down as it turns from the light; and, if
+// `shadow`, its shadow: that of the whole pipe, which stands clear of the
+// ground.
 void pipe_ew(Pen& p, int x0, int x1, int gy, const Pipe& q, uint8_t ramp, bool shadow = true) {
     const LineCtx& c = p.c;
-    // on the screen the pipe is a band of 2r + 2 rows over the row gy - zc
-    const int n = 2 * q.r + 2, top = q.zc + q.r + 1;
-    for (int x = x0; x <= x1; ++x) {
+    const Band b = disc_rows(c, gy, q.zc, q.r);
+    const int n = b.n();
+    for (int x = x0; x <= x1; ++x)
         for (int k = 0; k < n; ++k) {
-            // the point of the pipe seen at this row: its height falls from the top to the axis and below
-            const int z = top - k;
             const uint8_t r = pipe_ramp(c, ramp, x, k < n / 3 ? 2 : (k < 2 * n / 3 ? 1 : 0));
-            p.put(x, gy, z, r, pipe_tone(k, n), false);
-            if (k == 0 && c.snowy) p.put(x, gy, z + 1, kPSnow, 7, false);
+            p.screen(x, b.first + k, r, pipe_tone(k, n));
+            if (k == 0 && c.snowy) p.screen(x, b.first - 1, kPSnow, 7);
         }
-        if (shadow)
-            for (int d = -q.r; d < q.r; ++d) p.cast(x, gy + d, q.zc);
-    }
+    if (shadow) shade_ew(p, x0, x1, gy, q.zc, q.r);
 }
 
 // A pipe from north to south at column... its middle at nx, ground rows y0 to y1: its top.
@@ -139,7 +194,7 @@ void bracket(Pen& p, int gx, int gy, bool vertical, const Pipe& q) {
         // seen from the front, under the pipe and up into it (the pipe is drawn over it)
         const int w = c.S.pick(2, 2, 3);
         for (int z = 0; z < q.zc; ++z)
-            for (int i = 0; i < w; ++i) p.put(gx - w / 2 + i, gy + 1, z, kPDark, z == 0 ? 3 : (i == 0 ? 5 : 3), z <= h);
+            for (int i = 0; i < w; ++i) p.put(gx - w / 2 + i, gy + c.rows(1), z, kPDark, z == 0 ? 3 : (i == 0 ? 5 : 3), z <= h);
     } else {
         // its feet stick out on both sides of the pipe
         const int out = c.S.pick(1, 2, 2), d = c.S.pick(1, 2, 2);
@@ -170,22 +225,32 @@ void pipe_run(Pen& p, bool vertical) {
     bracket(p, nx, ny + 3 * T / 4, true, q);
 }
 
-// A fitting at the node: a box of cast metal, its top and its front.
+// The rows of the ground of a box at the node, 2 half pixels deep: its back row, its front row.
+struct Rows {
+    int back, front;
+};
+Rows node_rows(const LineCtx& c, int half) {
+    const int n = c.rows(2 * half);
+    return Rows{c.ny - n / 2, c.ny - n / 2 + n - 1};
+}
+
+// A fitting at the node: a box of cast metal, 2 half pixels on a side, its top and its front.
 void fit_box(Pen& p, int half, uint8_t ramp) {
     const LineCtx& c = p.c;
-    const int nx = c.nx, ny = c.ny;
+    const int nx = c.nx;
     const Pipe q = pipe_of(c);
+    const Rows r = node_rows(c, half);
     const int z0 = q.zc - half, z1 = q.zc + half;
-    for (int gy = ny - half; gy < ny + half; ++gy)
+    for (int gy = r.back; gy <= r.front; ++gy)
         for (int x = nx - half; x < nx + half; ++x) {
-            const bool rim = x == nx - half || gy == ny - half;
+            const bool rim = x == nx - half || gy == r.back;
             const bool far = x == nx + half - 1;
             p.put(x, gy, z1, c.snowy ? uint8_t{kPSnow} : ramp, rim ? 7 : (far ? 4 : 6));
         }
     for (int z = z1 - 1; z >= std::max(0, z0); --z)
         for (int x = nx - half; x < nx + half; ++x) {
             const bool left = x == nx - half, right = x == nx + half - 1;
-            p.put(x, ny + half - 1, z, ramp, left ? 5 : (right ? 2 : (z == z1 - 1 ? 5 : 4)));
+            p.put(x, r.front, z, ramp, left ? 5 : (right ? 2 : (z == z1 - 1 ? 5 : 4)));
         }
 }
 
@@ -209,10 +274,11 @@ void pipe_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
                 const int dir = mask == kLineE ? 1 : -1;
                 pipe_ew(p, dir > 0 ? nx - 1 : nx - a, dir > 0 ? nx + a : nx, ny, q, kPBody);
                 const int fx = dir > 0 ? nx - 2 : nx;
-                for (int i = 0; i < 2; ++i) {
-                    const int n = 2 * q.r + 4, top = q.zc + q.r + 2;
-                    for (int k = 0; k < n; ++k) p.put(fx + i, ny, top - k, kPFit, k == 0 ? 7 : (k == n - 1 ? 2 : (i == 0 ? 6 : 4)), k >= n / 2);
-                }
+                const Band b = disc_rows(c, ny, q.zc, q.r + 1);
+                const int n = b.n();
+                for (int i = 0; i < 2; ++i)
+                    for (int k = 0; k < n; ++k) p.screen(fx + i, b.first + k, kPFit, k == 0 ? 7 : (k == n - 1 ? 2 : (i == 0 ? 6 : 4)));
+                shade_ew(p, fx, fx + 1, ny, q.zc, q.r + 1);
             } else if (mask == kLineS) {
                 pipe_ns(p, ny - 1, ny + a, q, kPBody);
                 for (int k = -1; k <= 2 * q.r; ++k) {
@@ -234,9 +300,11 @@ void pipe_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
             }
             return;
         }
-        // an elbow, a tee or a cross: a cast box; a pipe that leaves it to the south passes before its front
+        // an elbow, a tee or a cross: a cast box; a pipe that leaves it to the south passes before its front (as far
+        // as its front shows on the screen)
         fit_box(p, q.box, kPFit);
-        if (mask & kLineS) pipe_ns(p, ny + q.box, ny + q.box - 1 - std::max(0, q.zc - q.box) + q.zc + q.r, q, kPBody, false);
+        const int front = node_rows(c, q.box).front;
+        if (mask & kLineS) pipe_ns(p, front + 1, front + q.zc + q.r - std::max(0, q.zc - q.box), q, kPBody, false);
         return;
     }
     // straight tiles with a fitting
@@ -247,12 +315,14 @@ void pipe_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
         // a flange: a ring a size larger than the pipe, with bolts round it
         const int w = c.S.pick(2, 3, 3);
         if (ew) {
-            const int n = 2 * q.r + 6, top = q.zc + q.r + 3;
+            const Band b = disc_rows(c, ny, q.zc, q.r + 2);
+            const int n = b.n();
             for (int i = 0; i < w; ++i)
                 for (int k = 0; k < n; ++k) {
                     const bool bolt = (k == 1 || k == n - 2) && i == w / 2;
-                    p.put(nx - w / 2 + i, ny, top - k, kPFit, bolt ? 8 : (k == 0 ? 7 : (k == n - 1 ? 2 : (i == 0 ? 6 : (i == w - 1 ? 3 : 5)))), k >= n / 2);
+                    p.screen(nx - w / 2 + i, b.first + k, kPFit, bolt ? 8 : (k == 0 ? 7 : (k == n - 1 ? 2 : (i == 0 ? 6 : (i == w - 1 ? 3 : 5)))));
                 }
+            shade_ew(p, nx - w / 2, nx - w / 2 + w - 1, ny, q.zc, q.r + 2);
         } else {
             for (int gy = ny - w / 2; gy < ny - w / 2 + w; ++gy)
                 for (int k = -2; k < 2 * q.r + 2; ++k) {
@@ -267,18 +337,22 @@ void pipe_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
     fit_box(p, half, kPFit);
     const int stem = q.zc + half + c.S.pick(1, 1, 1);
     p.put(nx - 1, ny, stem, kPDark, 5);
-    if (c.T > 16) p.put(nx, ny, stem, kPDark, 3);
+    // (under a hand wheel the stem is the hub's column alone: nothing dark shows between its spokes)
+    if (c.T > 16 && variant != 2) p.put(nx, ny, stem, kPDark, 3);
     if (variant == 2) {
-        // a hand wheel lying flat over the valve: a ring and its spokes
+        // a hand wheel lying flat over the valve: a ring and its spokes, level (dy pixels from north to south on a row
+        // e of the screen)
         const int rw = c.S.pick(2, 3, 4), zw = stem + 1;
-        for (int dy = -rw; dy <= rw; ++dy)
+        const int ew = static_cast<int>(std::lround(c.V.rows_back(rw)));
+        for (int e = -ew; e <= ew; ++e)
             for (int dx = -rw; dx <= rw; ++dx) {
-                const int d2 = dx * dx + dy * dy;
+                const double dy = c.V.run_of_rows(e);
+                const double d2 = dx * dx + dy * dy;
                 const bool ring = d2 <= rw * rw + rw / 2 && d2 >= (rw - 1) * (rw - 1) + (rw > 2 ? 1 : 0);
                 const bool spoke = (dx == 0 || dy == 0) && d2 < (rw - 1) * (rw - 1) + 1 && d2 > 0;
                 if (!ring && !spoke) continue;
-                const int lit = -(dx + dy);
-                p.put(nx - 1 + dx + (dx >= 0 ? 1 : 0) * 0, ny + dy, zw, kPRed, ring ? (lit > 0 ? 7 : (lit < -rw ? 3 : 5)) : 4);
+                const double lit = -(dx + dy);
+                p.put(nx - 1 + dx, ny + e, zw, kPRed, ring ? (lit > 0 ? 7 : (lit < -rw ? 3 : 5)) : 4);
             }
         p.put(nx - 1, ny, zw, kPRed, 6);  // the hub, where the spokes meet
     } else {
@@ -321,12 +395,16 @@ Inks conduit_inks(const Tint& t, int design) {
 }
 
 struct Conduit {
-    int w;    // the casing: its width (rows of ground, or columns)
-    int h;    // its height
-    int rib;  // a rib every so many pixels
+    int w;     // the casing: its width (pixels: across a run from north to south, columns)
+    int h;     // its height
+    int rib;   // a rib every so many pixels
+    int rows;  // the rows of the screen its top shows across a run from west to east
 };
 
-Conduit conduit_of(const LineCtx& c) { return Conduit{c.S.pick(6, 9, 12), c.S.pick(3, 4, 5), c.S.pick(4, 4, 4)}; }
+Conduit conduit_of(const LineCtx& c) {
+    const int w = c.S.pick(6, 9, 12);
+    return Conduit{w, c.S.pick(3, 4, 5), c.S.pick(4, 4, 4), c.rows(w)};
+}
 
 void conduit_geometry(LineCtx& c) {
     c.nx = c.T / 2;
@@ -344,10 +422,10 @@ int pulse(const LineCtx& c, int u) {
     return kTone[behind];
 }
 
-// The casing's top, seen from above: k across it (0 at the back or west), u along.
-void casing_top(Pen& p, int gx, int gy, int k, int u, const Conduit& q) {
+// The casing's top, seen from above: k across it (0 at the back or west) of the n rows or columns it shows, u along.
+void casing_top(Pen& p, int gx, int gy, int k, int n, int u, const Conduit& q) {
     const LineCtx& c = p.c;
-    const int mid = q.w / 2;
+    const int mid = n / 2;
     const int ch = c.S.pick(1, 2, 2);  // the channel's width
     const bool channel = k >= mid - ch / 2 - (ch > 1 ? 0 : 0) && k < mid - ch / 2 + ch;
     const bool rib = (((u % q.rib) + q.rib) % q.rib) == 0;
@@ -356,12 +434,12 @@ void casing_top(Pen& p, int gx, int gy, int k, int u, const Conduit& q) {
         p.put(gx, gy, q.h, tone >= 4 ? kCLight : kCGlass, tone >= 4 ? tone : 4);
         return;
     }
-    int tone = k == 0 ? 7 : (k == q.w - 1 ? 3 : (k == mid - ch / 2 - 1 || k == mid - ch / 2 + ch ? 4 : 6));
-    if (rib && k > 0 && k < q.w - 1) tone -= 1;
+    int tone = k == 0 ? 7 : (k == n - 1 ? 3 : (k == mid - ch / 2 - 1 || k == mid - ch / 2 + ch ? 4 : 6));
+    if (rib && k > 0 && k < n - 1) tone -= 1;
     uint8_t ramp = kCCase;
     // grime gathers along the low side of the casing, in patches along it (a powered conduit keeps no snow)
     const uint64_t run = spot(c, 81, ((u % c.T) + c.T) % c.T / c.S.pick(2, 3, 4), 0);
-    if (c.weather >= 1 && k >= q.w - (c.weather == 1 ? 2 : 3) && (run & 3) < static_cast<uint64_t>(c.weather == 1 ? 1 : 2)) ramp = kCGrime, tone = 5;
+    if (c.weather >= 1 && k >= n - (c.weather == 1 ? 2 : 3) && (run & 3) < static_cast<uint64_t>(c.weather == 1 ? 1 : 2)) ramp = kCGrime, tone = 5;
     p.put(gx, gy, q.h, ramp, tone);
 }
 
@@ -369,26 +447,26 @@ void conduit_run(Pen& p, bool vertical) {
     const LineCtx& c = p.c;
     const Conduit q = conduit_of(c);
     const int T = c.T, nx = c.nx, ny = c.ny;
-    const int back = ny - q.w / 2;
+    const int back = ny - q.rows / 2;
     if (!vertical) {
         for (int x = nx + 1; x < nx + T; ++x) {
-            for (int k = 0; k < q.w; ++k) casing_top(p, x, back + k, k, x, q);
+            for (int k = 0; k < q.rows; ++k) casing_top(p, x, back + k, k, q.rows, x, q);
             // its front: ribbed, darker
             const bool rib = x % q.rib == 0;
-            for (int z = q.h - 1; z >= 0; --z) p.put(x, back + q.w - 1, z, kCDark, z == q.h - 1 ? 5 : (rib ? 2 : (z == 0 ? 3 : 4)));
+            for (int z = q.h - 1; z >= 0; --z) p.put(x, back + q.rows - 1, z, kCDark, z == q.h - 1 ? 5 : (rib ? 2 : (z == 0 ? 3 : 4)));
         }
         return;
     }
     const int left = nx - q.w / 2;
     for (int gy = ny + 1; gy < ny + T; ++gy)
-        for (int k = 0; k < q.w; ++k) casing_top(p, left + k, gy, k, gy, q);
+        for (int k = 0; k < q.w; ++k) casing_top(p, left + k, gy, k, q.w, gy, q);
 }
 
 void conduit_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
     const LineCtx& c = p.c;
     const Conduit q = conduit_of(c);
     const int nx = c.nx, ny = c.ny;
-    const int back = ny - q.w / 2, left = nx - q.w / 2;
+    const int back = ny - q.rows / 2, left = nx - q.w / 2;
     const bool straight = straight_mask(mask);
     const bool ew = (mask & (kLineE | kLineW)) != 0 && straight;
     if (straight) {
@@ -396,31 +474,31 @@ void conduit_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
         for (int d = -q.w / 2 - 1; d <= q.w / 2; ++d) {
             if (ew) {
                 const int x = nx + d;
-                for (int k = 0; k < q.w; ++k) casing_top(p, x, back + k, k, x, q);
+                for (int k = 0; k < q.rows; ++k) casing_top(p, x, back + k, k, q.rows, x, q);
                 const bool rib = x % q.rib == 0;
-                for (int z = q.h - 1; z >= 0; --z) p.put(x, back + q.w - 1, z, kCDark, z == q.h - 1 ? 5 : (rib ? 2 : (z == 0 ? 3 : 4)));
+                for (int z = q.h - 1; z >= 0; --z) p.put(x, back + q.rows - 1, z, kCDark, z == q.h - 1 ? 5 : (rib ? 2 : (z == 0 ? 3 : 4)));
             } else {
                 const int gy = ny + d;
-                for (int k = 0; k < q.w; ++k) casing_top(p, left + k, gy, k, gy, q);
+                for (int k = 0; k < q.w; ++k) casing_top(p, left + k, gy, k, q.w, gy, q);
             }
         }
         if (variant == 1) {
             // a coupling: a collar a size larger than the casing
-            const int cw = c.S.pick(2, 3, 3);
+            const int cw = c.S.pick(2, 3, 3), n = ew ? q.rows : q.w;
             for (int i = 0; i < cw; ++i)
-                for (int k = -1; k <= q.w; ++k) {
+                for (int k = -1; k <= n; ++k) {
                     const int tone = i == 0 ? 7 : (i == cw - 1 ? 3 : 5);
                     if (ew) p.put(nx - cw / 2 + i, back + k, q.h + 1, kCCase, k == -1 ? 7 : tone);
                     else p.put(left + k, ny - cw / 2 + i, q.h + 1, kCCase, k == -1 ? 7 : (k == q.w ? 3 : tone));
                 }
             if (ew)
                 for (int i = 0; i < cw; ++i)
-                    for (int z = q.h; z >= 0; --z) p.put(nx - cw / 2 + i, back + q.w, z, kCDark, i == 0 ? 5 : 3);
+                    for (int z = q.h; z >= 0; --z) p.put(nx - cw / 2 + i, back + q.rows, z, kCDark, i == 0 ? 5 : 3);
         } else if (variant == 2) {
             // a vent: slots across the top, dark, over the channel
-            const int n = c.S.pick(2, 3, 4);
+            const int n = c.S.pick(2, 3, 4), across = ew ? q.rows : q.w;
             for (int s = 0; s < n; ++s)
-                for (int k = 1; k < q.w - 1; ++k) {
+                for (int k = 1; k < across - 1; ++k) {
                     const int a = (ew ? nx : ny) - n + 2 * s;
                     if (ew) p.put(a, back + k, q.h, kCDark, 2, false);
                     else p.put(left + k, a, q.h, kCDark, 2, false);
@@ -433,7 +511,7 @@ void conduit_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
                 for (int z = 0; z < ph; ++z) {
                     const bool rim = i == 0 || i == pw - 1 || z == 0 || z == ph - 1;
                     const bool lit = !rim && i <= fill && z == ph / 2;
-                    if (ew) p.put(nx - pw / 2 + i, back + q.w, z + 1, rim ? kCDark : (lit ? kCLight : kCGlass), rim ? 3 : (lit ? 7 : 3));
+                    if (ew) p.put(nx - pw / 2 + i, back + q.rows, z + 1, rim ? kCDark : (lit ? kCLight : kCGlass), rim ? 3 : (lit ? 7 : 3));
                     else p.put(left + q.w, ny - pw / 2 + i, q.h + 1 + z, rim ? kCDark : (lit ? kCLight : kCGlass), rim ? 3 : (lit ? 7 : 3));
                 }
         }
@@ -443,18 +521,19 @@ void conduit_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
     const bool end = mask == kLineN || mask == kLineE || mask == kLineS || mask == kLineW;
     const int half = end ? q.w / 2 + c.S.pick(0, 1, 1) : q.w / 2 + c.S.pick(1, 2, 2);
     const int h = q.h + c.S.pick(1, 2, 2);
-    for (int gy = ny - half; gy < ny + half; ++gy)
+    const Rows r = node_rows(c, half);
+    for (int gy = r.back; gy <= r.front; ++gy)
         for (int x = nx - half; x < nx + half; ++x) {
-            const bool rim = x == nx - half || gy == ny - half;
-            const bool far = x == nx + half - 1 || gy == ny + half - 1;
+            const bool rim = x == nx - half || gy == r.back;
+            const bool far = x == nx + half - 1 || gy == r.front;
             p.put(x, gy, h, kCCase, rim ? 7 : (far ? 4 : 6));
         }
     for (int z = h - 1; z >= 0; --z)
-        for (int x = nx - half; x < nx + half; ++x) p.put(x, ny + half - 1, z, kCDark, x == nx - half ? 5 : (z == h - 1 ? 5 : (z == 0 ? 3 : 4)));
-    // a strip of light along the back of its top, lit for half of the loop
+        for (int x = nx - half; x < nx + half; ++x) p.put(x, r.front, z, kCDark, x == nx - half ? 5 : (z == h - 1 ? 5 : (z == 0 ? 3 : 4)));
+    // a strip of light along the back of its top, lit for half of the loop (rows of the screen from its back edge)
     const int lw = c.S.pick(3, 4, 6);
     const bool on = c.frame < 4;
-    for (int i = 0; i < lw; ++i) p.put(nx - lw / 2 + i, ny - half + c.S.pick(1, 2, 2), h, on ? uint8_t{kCLight} : uint8_t{kCGlass}, on ? (i == 0 ? 8 : 7) : 3, false);
+    for (int i = 0; i < lw; ++i) p.put(nx - lw / 2 + i, r.back + c.S.pick(1, 2, 2), h, on ? uint8_t{kCLight} : uint8_t{kCGlass}, on ? (i == 0 ? 8 : 7) : 3, false);
 }
 
 // ================================================================ rails ==
@@ -515,40 +594,57 @@ void rails_geometry(LineCtx& c) {
 }
 
 // What lies under the rails at a pixel: the ballast, where the track has a
-// bed, `across` being the distance from the track's middle line; and a
-// sleeper, if `sleeper` is 0 or more (its row, counted from its lit edge).
-void track_under(Pen& p, int x, int y, double across, int sleeper, const Track& t) {
+// bed, `across` being the distance from the track's middle line, in pixels
+// of the screen, of which `scale` show a pixel of the ground across the
+// track (1 across a track from north to south, a half across one from west
+// to east: see across_scale); and a sleeper, if `sleeper` is 0 or more (its
+// row, counted from its lit edge).
+void track_under(Pen& p, int x, int y, double across, double scale, int sleeper, const Track& t) {
     const LineCtx& c = p.c;
-    const double a = std::fabs(across);
-    if (t.bed > 0 && a < t.bed / 2.0) {
+    // (the bed and a sleeper reach as far as the middle of a pixel where their end lies on it: so a sleeper that is half as
+    // long on the screen still sticks out a row beyond each rail)
+    const double a = std::fabs(across), bed = t.bed / 2.0 * scale + 1e-6, sl = t.sl / 2.0 * scale + 1e-6;
+    if (t.bed > 0 && a < bed) {
         const uint64_t s = spot(c, 91, x, y);
         const int tone = (s & 7) == 0 ? 6 : ((s & 7) == 1 ? 3 : ((s & 3) == 2 ? 4 : 5));
         // under snow, a stone shows here and there
-        if (c.snowy) p.put(x, y, 0, (s & 15) == 0 ? uint8_t{kRlBallast} : uint8_t{kRlSnow}, (s & 15) == 0 ? 4 : (a > t.bed / 2.0 - 1 ? 6 : 7), false);
+        if (c.snowy) p.put(x, y, 0, (s & 15) == 0 ? uint8_t{kRlBallast} : uint8_t{kRlSnow}, (s & 15) == 0 ? 4 : (a > bed - 1 ? 6 : 7), false);
         else p.put(x, y, 0, kRlBallast, tone, false);
     }
-    if (sleeper < 0 || a >= t.sl / 2.0) return;
+    if (sleeper < 0 || a >= sl) return;
     int tone = sleeper == 0 ? 6 : (sleeper == t.st - 1 ? 3 : 5);
-    if (a > t.sl / 2.0 - 1) tone -= 1;
+    if (a > sl - 1) tone -= 1;
     uint8_t ramp = static_cast<uint8_t>(kRlSleeper + std::clamp(c.weather, 0, 2));
     // snow lies on the sleepers, its far edge in shade
     if (c.snowy) ramp = kRlSnow, tone = sleeper == t.st - 1 ? 5 : (sleeper == 0 ? 8 : 7);
     p.put(x, y, 0, ramp, tone, false);
 }
 
-// A rail at a pixel, if there is one: `across` as above. The half of a rail
-// that faces the light (the upper left) is lit: the half where
-// (across - the rail's middle) * lit < 0.
-void track_rails(Pen& p, int x, int y, double across, double lit, const Track& t) {
+// A rail at a pixel, if there is one: `across` and `scale` as above (where
+// the rails lie across the track goes by the scale; how wide a rail is, in
+// pixels of the screen, does not). The half of a rail that faces the light
+// (the upper left) is lit: the half where (across - the rail's middle) * lit
+// < 0.
+void track_rails(Pen& p, int x, int y, double across, double scale, double lit, const Track& t) {
     const LineCtx& c = p.c;
     for (const int side : {-1, 1}) {
-        const double r = across - side * t.g / 2.0;  // from the middle of this rail
+        const double r = across - side * t.g / 2.0 * scale;  // from the middle of this rail
         if (std::fabs(r) >= (t.rw == 1 ? 0.56 : t.rw / 2.0)) continue;
         const bool lit_half = t.rw == 1 || r * lit < 0;
         uint8_t ramp = kRlIron;
         if (c.weather >= 1 && !lit_half && (spot(c, 93, x, y) & 3) < static_cast<uint64_t>(c.weather)) ramp = kRlRust;
         p.put(x, y, 1, ramp, t.rw == 1 ? 6 : (lit_half ? 7 : 4));
     }
+}
+
+// How many pixels of the screen show a pixel of the ground across a track
+// that runs from north to south (`vertical`), or from west to east.
+double across_scale(const LineCtx& c, bool vertical) { return vertical ? 1.0 : c.V.rows_back(1.0); }
+
+// ... across a curve, where it runs along a radius whose way on the screen is (dx, dy), d long.
+double across_scale(const LineCtx& c, double dx, double dy, double d) {
+    const double back = c.V.run_of_rows(dy);
+    return d / std::sqrt(dx * dx + back * back);
 }
 
 // The row of a sleeper that a pixel lies in, `u` pixels along a straight
@@ -583,12 +679,13 @@ void rails_band(Pen& p, bool vertical, bool under) {
     const LineCtx& c = p.c;
     const Track t = track_of(c);
     const int T = c.T;
+    const double scale = across_scale(c, vertical);
     for (int u = T - t.band; u < T + t.band; ++u)
         for (int v = 0; v < T; ++v) {
             const double across = v + 0.5 - c.nx;
             const int x = vertical ? v : u, y = vertical ? u : v;
-            if (under) track_under(p, x, y, across, sleeper_row(u, t), t);
-            else track_rails(p, x, y, across, 1, t);
+            if (under) track_under(p, x, y, across, scale, sleeper_row(u, t), t);
+            else track_rails(p, x, y, across, scale, 1, t);
         }
 }
 
@@ -619,12 +716,13 @@ void rails_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
     }
     // the straight parts in the node's region (from `from` to `to` along the track)
     const auto straight_part = [&](bool vertical, int from, int to, bool under) {
+        const double scale = across_scale(c, vertical);
         for (int u = from; u < to; ++u)
             for (int v = B; v < T - B; ++v) {
                 const double across = v + 0.5 - nx;
                 const int x = vertical ? v : u, y = vertical ? u : v;
-                if (under) track_under(p, x, y, across, sleeper_row(u, t), t);
-                else track_rails(p, x, y, across, 1, t);
+                if (under) track_under(p, x, y, across, scale, sleeper_row(u, t), t);
+                else track_rails(p, x, y, across, scale, 1, t);
             }
     };
     const auto curve_part = [&](uint8_t pair, bool under) {
@@ -638,8 +736,9 @@ void rails_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
                 if (dx * k.sx < 0 || dy * k.sy < 0) continue;
                 const double d = std::sqrt(dx * dx + dy * dy);
                 const double across = d - k.rho;  // positive away from the centre
+                const double scale = d > 0 ? across_scale(c, dx, dy, d) : 1.0;
                 if (!under) {
-                    track_rails(p, x, y, across, (dx + dy) < 0 ? -1 : 1, t);
+                    track_rails(p, x, y, across, scale, (dx + dy) < 0 ? -1 : 1, t);
                     continue;
                 }
                 int row = -1;
@@ -648,10 +747,10 @@ void rails_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
                     const double turn = (s + 0.5) / (4.0 * n);
                     const double ux = k.sx * detmath::cos_turns(turn), uy = k.sy * detmath::sin_turns(turn);
                     const double along = dx * ux + dy * uy, side = dx * uy - dy * ux;
-                    if (std::fabs(along - k.rho) < t.sl / 2.0 && std::fabs(side) < t.st / 2.0)
+                    if (std::fabs(along - k.rho) < t.sl / 2.0 * across_scale(c, ux, uy, 1.0) && std::fabs(side) < t.st / 2.0)
                         row = std::clamp(static_cast<int>(side * k.sx * k.sy + t.st / 2.0), 0, t.st - 1);
                 }
-                track_under(p, x, y, across, row, t);
+                track_under(p, x, y, across, scale, row, t);
             }
     };
     // what lies under the rails first: the ballast and the sleepers; then the rails
@@ -668,8 +767,10 @@ void rails_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
         // a buffer stop: a beam across the track at the node, striped on the face the track comes up to
         const bool across_ns = mask == kLineN || mask == kLineS;
         const int h = c.S.pick(3, 3, 4), d = c.S.pick(2, 2, 3);
-        // (a beam that lies from north to south must leave room above its north end for its height)
-        const int half = across_ns ? t.g / 2 + c.S.pick(2, 2, 3) : std::min(t.g / 2 + c.S.pick(2, 2, 3), ny - c.R - h);
+        // (a beam that lies from north to south shows half as many rows as it is long, and must leave room above its
+        // north end for its height)
+        const int long_half = t.g / 2 + c.S.pick(2, 2, 3);
+        const int half = across_ns ? long_half : std::min(c.rows(2 * long_half) / 2, ny - c.R - h);
         for (int z = 0; z <= h; ++z)
             for (int i = -half; i < half; ++i)
                 for (int k = 0; k < d; ++k) {
@@ -691,10 +792,11 @@ void rails_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
     if (variant == 1) {
         // a joint: fishplates bolted to both rails, on their outer sides
         const int len = c.S.pick(3, 4, 6);
+        const int g = ns ? t.g / 2 : static_cast<int>(std::lround(c.V.rows_back(t.g / 2.0)));  // the middle of a rail, from that of the track
         for (const int side : {-1, 1})
             for (int i = 0; i < len; ++i) {
                 const int a = (ns ? ny : nx) - len / 2 + i;
-                const int b = nx + (side < 0 ? -t.g / 2 - (t.rw + 1) / 2 : t.g / 2 + t.rw / 2);
+                const int b = (ns ? nx : ny) + (side < 0 ? -g - (t.rw + 1) / 2 : g + t.rw / 2);
                 const bool bolt = len > 3 ? (i == 1 || i == len - 2) : i == 1;
                 if (ns) p.put(b, a, 1, kRlIron, bolt ? 8 : 5);
                 else p.put(a, b, 1, kRlIron, bolt ? 8 : 5);
@@ -703,7 +805,7 @@ void rails_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
         // a lever stand beside the track (west of it, or south): a small box with a lever up from it
         const int bw = c.S.pick(2, 3, 3), bh = c.S.pick(2, 3, 4), lv = c.S.pick(3, 4, 6);
         const int gx = ns ? std::max(c.R, nx - t.g / 2 - 2 - bw) : nx - bw / 2;
-        const int gy = ns ? ny : std::min(ny + t.g / 2 + 2, T - 2 - (bh + lv + 2) / 5);
+        const int gy = ns ? ny : std::min(ny + c.rows(t.g / 2 + 2), T - 2 - (bh + lv + 2) / 5);
         for (int z = 0; z < bh; ++z)
             for (int i = 0; i < bw; ++i) p.put(gx + i, gy, z, kRlSleeper, i == 0 ? 6 : 4);
         for (int i = 0; i < bw; ++i) p.put(gx + i, gy, bh, kRlSleeper, 7);
@@ -711,9 +813,9 @@ void rails_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
         p.put(gx + bw / 2 + (lv - 1) / 3, gy, bh + lv, kRlStripe, 7);
     } else {
         // a sleeper of new wood among the old ones
-        const int a = (ns ? ny : nx) - t.st / 2;
+        const int a = (ns ? ny : nx) - t.st / 2, sl = ns ? t.sl : c.rows(t.sl);  // (its length across: columns, or rows)
         for (int i = 0; i < t.st; ++i)
-            for (int k = -t.sl / 2; k < t.sl / 2; ++k) {
+            for (int k = -sl / 2; k < sl - sl / 2; ++k) {
                 const int x = ns ? nx + k : a + i, y = ns ? a + i : ny + k;
                 const uint8_t r = p.at(x, y).ramp;
                 if (r >= kRlSleeper && r <= kRlSleeperOld) p.screen(x, y, kRlNew, i == 0 ? 6 : (i == t.st - 1 ? 4 : 5));
@@ -765,6 +867,8 @@ LineSection line_section(std::string_view kind, int tile) {
         conduit_geometry(c);
         const Conduit q = conduit_of(c);
         out.half = q.w / 2.0, out.height = q.h, out.round = false;
+        out.west = -(q.w / 2), out.east = out.west + q.w;
+        out.north = -(q.rows / 2), out.south = out.north + q.rows;
     } else {
         return out;
     }

@@ -23,7 +23,9 @@
 //   tilegen woods [--out DIR]     things with height: woods (the floor of a
 //                                 forest with trees thick on it), a hedge
 //                                 maze, and a cave with dripstone in side
-//                                 view, each in every palette; swatches
+//                                 view, each in every palette; swatches;
+//                                 trees, bushes and a hedge before and after
+//                                 the view of what stands
 //   tilegen built [--out DIR]     more built grounds, and winter: a walled
 //                                 town (a rampart with battlements, roofs of
 //                                 shingles on half-timbered walls, a square
@@ -120,13 +122,15 @@ void usage(FILE* f) {
                  "           and the built grounds as laid, worn and old\n"
                  "  palettes the same scenes in every palette (biome): the two worlds, and the palettes\n"
                  "           painted over them\n"
-                 "  woods    things with height: woods, a hedge maze and a cave with dripstone, in every palette\n"
+                 "  woods    things with height: woods, a hedge maze and a cave with dripstone, in every palette;\n"
+                 "           trees, bushes and a hedge before and after the view of what stands\n"
                  "  built    more built grounds, and winter: a frozen pond in every palette; the designs of\n"
                  "           the floors and roofs; swatches\n"
                  "  machine  surfaces of the machine age: works and a station, in every palette and at three ages;\n"
                  "           the station in motion; designs; swatches\n"
                  "  lines    lines across tiles: every kind and design at 32, 24 and 16 pixels in four worlds and two\n"
-                 "           styles, the static sets, the conduits in motion, poles with wires, the scenes with lines\n"
+                 "           styles, every line before and after the view of what stands, the static sets, the\n"
+                 "           conduits in motion, poles with wires, the scenes with lines\n"
                  "  buildings buildings designed whole from their footprints: the town in every palette and at\n"
                  "           three ages, its smoke in motion; every wall, roof and shape of a house; contact sheets of\n"
                  "           houses over many seeds and every plan at 32 and 16 pixels; the roofs and where they meet\n"
@@ -1265,7 +1269,8 @@ void run_palettes(const Options& o) {
 }
 
 // Woods and gardens: the floor of a forest with trees thick on it, and
-// hedges; a woods and a hedge maze as scenes, the same maps in every palette.
+// hedges; a woods and a hedge maze as scenes, the same maps in every palette;
+// trees, bushes and a hedge before and after the view of what stands.
 void run_woods(const Options& o) {
     Staging rich;
     if (o.codes > 0) rich.codes = o.codes;
@@ -1336,6 +1341,58 @@ void run_woods(const Options& o) {
             save(o.out + "/cave_" + file + ".png", scene);
             sheets[2].push_back({scene, {all[b].name, all[b].note}, 0});
         }
+    }
+    // Before and after the view of what stands, at 32 pixels, in the first palette: trees, pines, dead trees and bushes on
+    // the floor of a forest, each drawn with the ground in full and then with tops at a half; then a piece of the woods
+    // and of the hedge maze, the things where the view of what stands puts them, drawn both ways (the hedge is ground of
+    // the map, laid on its tiles: it stays as it was, its front as tall as it is)
+    {
+        const Tint tint{0, seed};
+        const DetailSet before(View::top, tint, seed, 32, true), after(View::top, tint, seed, 32);
+        std::vector<SheetItem> items;
+        Tiler floor(stack, rich, tint, seed);
+        const TileMap woods = woods_map(seed, rich);
+        // a patch of the forest's floor, 4 x 4 tiles, from the woods
+        int fx = 0, fy = 0;
+        for (int j = 0; j + 4 < woods.H && !fx; ++j)
+            for (int i = 0; i + 4 < woods.W && !fx; ++i) {
+                bool all = true;
+                for (int k = 0; k < 25 && all; ++k) all = woods.get(i + k % 5, j + k / 5) == 2;
+                if (all) fx = i, fy = j;
+            }
+        const Image patch = crop(floor.assemble(woods), fx * T, fy * T, 4 * T, 4 * T);
+        for (const char* kind : {"tree", "pine", "bare tree", "bush"}) {
+            // of the shapes of the kind for bare ground, the first, the fourth and the seventh: small, middling and large
+            int shape = 0;
+            for (std::size_t k = 0; k < after.details().size(); ++k) {
+                const Detail& d = after.details()[k];
+                if (d.kind != kind || !(d.suits & kOnBare)) continue;
+                if (shape++ % 3 != 0) continue;
+                for (const DetailSet* set : {&before, &after}) {
+                    const Detail& dd = set->details()[k];
+                    Image img = patch;
+                    over_at(img, dd.image, 2 * T - dd.foot_x, 3 * T - dd.foot_y);
+                    items.push_back({img, {kind, set == &before ? "before: the ground in full" : "after: tops at a half"}, 2});
+                }
+            }
+        }
+        for (int n = 0; n < 2; ++n) {
+            Tiler tiler(stack, rich, tint, seed);
+            const TileMap m = samples[n].map(seed, rich);
+            const Image ground = tiler.assemble(m);
+            const std::vector<Placed> placed = after.scatter(tiler.grounds(m), stack, seed);
+            for (const DetailSet* set : {&before, &after}) {
+                Image scene = ground;
+                set->draw(scene, placed);
+                items.push_back({crop(scene, 0, 0, 12 * T, 8 * T), {std::string(samples[n].name) + ", a corner", set == &before ? "before: the ground in full" : "after: tops at a half"}, 0});
+            }
+        }
+        SheetOptions so;
+        so.columns = 6;
+        so.zoom = 1;
+        save(o.out + "/woods_views.png", make_sheet("Trees, pines, dead trees, bushes and a hedge before and after the view of what stands, at 32 pixels: the ground in full, then "
+                                                    "tops at a half (a crown less tall, the tree as tall; shadows by the light of the poles)",
+                                                    items, so));
     }
     if (!o.biome.empty()) return;
     static const char* const kTitle[3] = {"Woods in every palette: the same map and the same shapes", "A hedge maze in every palette: the maze rule (B3/S1234) lays out the walls",

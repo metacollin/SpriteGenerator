@@ -14,10 +14,18 @@
 // that are on the same line (the usual rule of autotiles).
 //
 // Inside a tile the runs meet at its node, which lies in the middle of the
-// tile across and, for a line that stands up, low in it: what stands is
-// seen from the front (a point z pixels above the ground at row gy is drawn
-// on row gy - z, as buildings are), and the node is low enough that a post
-// standing on it stays in its own tile.
+// tile across and, for a line that stands up, low in it, low enough that a
+// post standing on it stays in its own tile. A line runs on the ground of
+// the map (a row of the ground is a row of the screen), and what stands
+// along it is seen in the view of what stands, as houses and objects are
+// (see Projection in solids.hpp), anchored at the front edge of its tile: a
+// point z pixels above the ground at row gy is drawn on row gy - z, and a
+// part so many pixels deep from north to south (the top of a wall, a kerb,
+// the casing of a conduit, the gauge of a track) shows half as many rows.
+// What repeats along a line or across a top (posts, pickets, sleepers,
+// courses, joints, the rails of a track) is laid out in rows and columns of
+// the screen. LineLook::first_view draws a line with the ground in full, to
+// compare.
 //
 // A tile is drawn from what it may know: its own mask and fitting, and the
 // four edges it shares. Its picture is put together from pieces:
@@ -100,6 +108,9 @@ struct LineLook {
     int weather = 0;  // as for built grounds: 0 new, 1 worn, 2 old
     int tile = 32;    // pixels to a tile: 16, 24 or 32
     uint64_t seed = 1;
+    // Drawn in the first view, with the ground in full (a part as many rows
+    // deep as it is pixels deep), to compare with the view of what stands.
+    bool first_view = false;
 };
 
 // A tile of a line: its mask, the fitting at its node (0: none; a fitting on
@@ -157,16 +168,21 @@ struct MapLines {
 void fit_fittings(LineGrid& grid, const LineKind& kind, uint64_t seed, uint64_t salt = 0);
 
 // Where a line that lies low (a pipe, a conduit) lies across its tile on
-// tiles of `tile` pixels, for what is joined to it (the inlet of an object
-// that it runs on into): a run from north to south has its middle at column
-// nx of its tile, one from west to east lies along ground row ny; a pipe is
-// round, of radius `half`, its axis `height` pixels up; a conduit a casing
-// 2 half pixels wide and `height` high, its channel of light along its top.
+// tiles of `tile` pixels, in the view of what stands, for what is joined to
+// it (the inlet of an object that it runs on into): a run from north to
+// south has its middle at column nx of its tile, one from west to east lies
+// along ground row ny; a pipe is round, of radius `half`, its axis `height`
+// pixels up, over the middle of row ny from west to east; a conduit a casing
+// 2 half pixels wide and `height` high, its channel of light along its top,
+// whose sides lie on the edges of pixels: across a run from north to south
+// from column nx + west to nx + east, across one from west to east from the
+// ground row ny + north to ny + south (it covers the rows before that one).
 // For another kind, half is 0.
 struct LineSection {
     int nx = 16, ny = 16;
     double half = 0, height = 0;
     bool round = true;
+    int west = 0, east = 0, north = 0, south = 0;
 };
 LineSection line_section(std::string_view kind, int tile);
 
@@ -222,7 +238,9 @@ private:
 // every point of it and every few tiles along it, about seven tiles high on
 // the screen, with a cross-arm and insulators; between two poles three
 // wires hang in a catenary, and their shadow and the poles' falls on the
-// ground in two steps.
+// ground in two steps. They are seen in the view of what stands: a pole as
+// tall as it is, a cross-arm that lies from north to south half as deep as
+// it is long; a span and its sag go by its length on the screen.
 struct PoleLine {
     std::vector<std::pair<int, int>> points;  // tiles: (column, row), two at least
     bool operator==(const PoleLine& o) const { return points == o.points; }
@@ -231,8 +249,9 @@ struct PoleLine {
 std::vector<std::pair<int, int>> pole_sites(const PoleLine& line, int tile = 32);
 // Says what is wrong with a line of poles on a map of W x H tiles, if anything is.
 bool check_poles(const PoleLine& line, int W, int H, std::string& error);
-// All lines of poles of a map, drawn over a transparent picture of W x H tiles of `tile` pixels.
-Image draw_poles(const std::vector<PoleLine>& lines, int W, int H, const Tint& tint, uint64_t map_seed, int weather = 0, int tile = 32);
+// All lines of poles of a map, drawn over a transparent picture of W x H tiles of `tile` pixels (in the first view,
+// with the ground in full, to compare: see LineLook::first_view).
+Image draw_poles(const std::vector<PoleLine>& lines, int W, int H, const Tint& tint, uint64_t map_seed, int weather = 0, int tile = 32, bool first_view = false);
 // Where things of the detail layer may not stand: the foot of every pole and its shadow (pixels of the map).
 std::vector<Box> pole_keep_out(const std::vector<PoleLine>& lines, int tile = 32);
 

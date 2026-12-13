@@ -7,9 +7,11 @@
 //    reaching no further than the tile; a run inside the two tiles of its edge; their shadows fall inside those
 //    tiles; for every kind, design, size, two styles, three worlds, two weathers and every frame, and every
 //    fitting and pattern of a straight tile
-//  * lines_seams: maps of lines at random, put together from their tiles, are the lines drawn whole, in every
-//    frame, at every size, in two styles; the cells of a static set are the tiles of the drawer, and its small
-//    maps from the sheet are the maps drawn whole
+//  * lines_seams: maps of lines at random, put together from their tiles, are the lines drawn whole, pixel for
+//    pixel (so every tile meets its neighbours across every edge), in every frame, at every size, for every kind and
+//    design, in the classic style and two others, in four worlds and every weather, in the view of what stands and in
+//    the first view; the cells of a static set are the tiles of the drawer, and its small maps from the sheet are the
+//    maps drawn whole
 //  * lines_fittings: the automaton puts fittings on straight tiles only, symmetric along each straight run,
 //    on a few of them; the same seed gives the same fittings, another salt other ones
 #include <algorithm>
@@ -175,6 +177,33 @@ TEST_SUITE(lines_reach) {
 }
 
 TEST_SUITE(lines_seams) {
+    // every kind and design, every size, three styles, four worlds and every weather, both views, every frame: the map put
+    // together from its tiles is the map drawn whole
+    {
+        long maps = 0;
+        int broken = 0;
+        for (const LineKind& kind : line_kinds())
+            for (int design = 0; design < static_cast<int>(kind.designs.size()); ++design)
+                for (const int T : tile_sizes())
+                    for (const int64_t style : {int64_t{0}, int64_t{3}, int64_t{5}})
+                        for (const char* biome : {"temperate", "autumn", "frost", "twilight"})
+                            for (int weather = 0; weather < 3; ++weather)
+                                for (const bool first : {false, true}) {
+                                    LineLook look = look_of(kind, design, T, style, find_biome(biome), weather);
+                                    look.first_view = first;
+                                    LineDrawer d(look);
+                                    const LineGrid g = random_line(9, 7, static_cast<uint64_t>(T * 7 + weather * 3 + design) + static_cast<uint64_t>(style), d.kind());
+                                    for (int f = 0; f < d.frames(); ++f) {
+                                        ++maps;
+                                        const long diff = differing_pixels(d.assemble(g, f), d.draw(g, f));
+                                        if (diff != 0 && ++broken <= 8)
+                                            CHECK(false, "%s/%s at %d, style %d, %s, weather %d%s, frame %d: %ld pixels of the map from its tiles are not those of the map drawn whole",
+                                                  kind.name, kind.designs[static_cast<std::size_t>(design)], T, static_cast<int>(style), biome, weather, first ? ", first view" : "", f,
+                                                  diff);
+                                    }
+                                }
+        CHECK(broken == 0 && maps > 2000, "%d of %ld maps of lines put together from their tiles are not the maps drawn whole", broken, maps);
+    }
     for (const LineKind& kind : line_kinds())
         for (int design = 0; design < static_cast<int>(kind.designs.size()); ++design)
             for (const int T : tile_sizes())
@@ -182,7 +211,7 @@ TEST_SUITE(lines_seams) {
                     LineDrawer d(look_of(kind, design, T, style, style ? find_biome("frost") : 0, style ? 2 : 1));
                     const std::string what = std::string(kind.name) + "/" + kind.designs[static_cast<std::size_t>(design)] + " at " + std::to_string(T) + ", style " +
                                              std::to_string(style);
-                    // maps at random, from their tiles and drawn whole, in every frame
+                    // maps at random, from their tiles and drawn whole, in every frame; between them, every shape
                     unsigned masks = 0;
                     for (const uint64_t seed : {1ULL, 2ULL, 3ULL}) {
                         const LineGrid g = random_line(9, 7, seed * 31 + static_cast<uint64_t>(T), d.kind());

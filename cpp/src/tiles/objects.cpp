@@ -90,14 +90,16 @@ void finish(Solids& so, int first, int shadow_to) {
 }
 
 int inlets(const Scale& S, Solids& so, const Building& b, const Look& look) {
-    // (in the view of the object: its front edge on the ground at y = Y, its back edge at y = back, both where the view of
-    // the line's own tile has them, so that the line and its inlet meet there on the screen)
+    // (in the view of the object, which is the view of the line's own tile anchored elsewhere: its front edge on the
+    // ground at y = Y, its back edge at y = back, the rows of the ground where the line's tiles have them, so that the
+    // line and its inlet meet there on the screen, to the pixel)
     const Projection& V = so.view();
     const double W = S.T * b.w, Y = S.T * b.h, back = V.ground(0, 0).y;
     struct Part {
         bool round, along_x;
         V3 a, b;
         double half, height;
+        double lo, hi;     // a conduit: the sides of its casing on the ground, across it (x, or y)
         int clip;          // the side of the rectangle beyond which nothing of it is drawn on the screen
         uint8_t metal;     // a pipe: 1 copper, 0 iron
     };
@@ -105,10 +107,10 @@ int inlets(const Scale& S, Solids& so, const Building& b, const Look& look) {
     for (const Inlet& in : look.inlets) {
         const LineSection sec = line_section(in.conduit ? "conduit" : "pipe", S.T);
         if (sec.half <= 0) continue;
-        // the point of the line's section that the probe follows: the axis of a pipe, the top of a conduit's casing (a pipe
-        // from west to east lies on the middle of its ground row of the screen, a conduit's casing between two rows: on
-        // the ground of the object's view, where that row is)
-        const double z = sec.height, mid = in.conduit ? 0.0 : 0.5, gy = V.ground(0, in.at + mid).y;
+        // the point of the line's section that the probe follows: the axis of a pipe, the middle of the top of a
+        // conduit's casing (a pipe from west to east lies on the middle of its ground row, a conduit's casing between
+        // the edges of rows that its line's tile has: on the ground of the object's view, where those rows are)
+        const double z = sec.height, mid = in.conduit ? (sec.north + sec.south) / 2.0 : 0.5, gy = V.ground(0, in.at + mid).y;
         // walk in from the edge until the object hides that point on the screen (its face, or its underside); then a
         // little further (a few pixels of the screen), so that the inlet goes in under what hides it
         const bool ns = in.side == kLineN || in.side == kLineS;
@@ -129,7 +131,10 @@ int inlets(const Scale& S, Solids& so, const Building& b, const Look& look) {
                 break;
             }
         }
-        Part part{sec.round, !ns, at(0), at(reach), sec.half, sec.height, in.side, static_cast<uint8_t>(in.design == 1 ? 1 : 0)};
+        // the sides of a conduit's casing, as the line's tiles lay them: columns across a run from north to south, rows of
+        // the ground across one from west to east
+        const double lo = ns ? in.at + sec.west : V.ground(0, in.at + sec.north).y, hi = ns ? in.at + sec.east : V.ground(0, in.at + sec.south).y;
+        Part part{sec.round, !ns, at(0), at(reach), sec.half, sec.height, lo, hi, in.side, static_cast<uint8_t>(in.design == 1 ? 1 : 0)};
         inside.push_back(part);
         // beyond the edge, as far as the line's own tile shows it on the screen (only a run from north to south rises
         // over its edge on the screen: one from west to east meets its edge column for column): the run of the ground that
@@ -172,12 +177,12 @@ int inlets(const Scale& S, Solids& so, const Building& b, const Look& look) {
             return;
         }
         // a conduit: its casing, ribbed, in the colours of the line; the channel along its top dark where it goes in. Its
-        // top shows as many rows of the screen across as the line's own casing (which lies in the view of the lines): on
-        // a run from west to east, the run of the ground that shows them
-        const double deep = q.along_x ? V.run_of_rows(q.half) : q.half;
-        const V3 lo{std::min(q.a.x, q.b.x) - (q.along_x ? 0.0 : q.half), std::min(q.a.y, q.b.y) - (q.along_x ? deep : 0.0), 0};
-        const V3 hi{std::max(q.a.x, q.b.x) + (q.along_x ? 0.0 : q.half), std::max(q.a.y, q.b.y) + (q.along_x ? deep : 0.0), q.height};
+        // sides are the line's own (the line lies in the view of what stands too), so its top shows as many rows of the
+        // screen across a run from west to east as the line's casing, and as many columns across one from north to south
+        const V3 lo{q.along_x ? std::min(q.a.x, q.b.x) : q.lo, q.along_x ? q.lo : std::min(q.a.y, q.b.y), 0};
+        const V3 hi{q.along_x ? std::max(q.a.x, q.b.x) : q.hi, q.along_x ? q.hi : std::max(q.a.y, q.b.y), q.height};
         const double mid_x = (lo.x + hi.x) / 2, mid_y = (lo.y + hi.y) / 2;
+        const double half = q.along_x ? V.rows_back(q.hi - q.lo) / 2 : (q.hi - q.lo) / 2;  // the top across, in pixels of the screen
         const int rib = 4;
         so.box(lo, hi, [=](const Surf& f) -> Paint {
             if (cut(f)) return Paint{kAir, 0};
@@ -185,8 +190,8 @@ int inlets(const Scale& S, Solids& so, const Building& b, const Look& look) {
             if (f.face == Face::top) {
                 const double across = q.along_x ? V.rows_back(f.p.y - mid_y) : f.p.x - mid_x;  // in pixels of the screen
                 if (std::fabs(across) < S.pick(0.6, 1.0, 1.0)) return Paint{kConduitDark, 2};  // the channel, unlit
-                int tone = across < -q.half + 1 ? 7 : (across > q.half - 1 ? 3 : 6);
-                if (floor_mod(along, rib) == 0 && std::fabs(across) <= q.half - 1) tone -= 1;
+                int tone = across < -half + 1 ? 7 : (across > half - 1 ? 3 : 6);
+                if (floor_mod(along, rib) == 0 && std::fabs(across) <= half - 1) tone -= 1;
                 return Paint{kConduitCase, tone};
             }
             return Paint{kConduitDark, f.p.z > q.height - 1 ? 5 : (floor_mod(along, rib) == 0 ? 2 : (f.p.z < 1 ? 3 : 4))};

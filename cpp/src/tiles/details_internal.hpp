@@ -5,12 +5,24 @@
 #include <string>
 #include <vector>
 
+#include "solids.hpp"
 #include "spritegen/rng.hpp"
 #include "spritegen/tiles/automata.hpp"
 #include "spritegen/tiles/details.hpp"
 #include "spritegen/tiles/paint.hpp"
 
 namespace spritegen::tiles::detail {
+
+// Top-down, the things that stand are seen in the view of what stands (see
+// Projection in solids.hpp), as houses and objects are: a height shows as
+// tall as it is, a run straight back on the ground half as long; their
+// shadows fall by the view's light, 0.4 of the height of what casts them to
+// the east and 0.2 of it to the south on the screen. (The view is anchored
+// at a thing's foot: a thing is drawn from its foot up.) To compare, the
+// first view (DetailSet's first_view) shows the ground in full. The side
+// view sees no depth: its things are drawn as they were designed.
+using building_detail::Projection;
+using building_detail::V3;
 
 // The ramps of the detail layer. Most are those of a material, so that a
 // thing has the colours of the world it stands in.
@@ -103,12 +115,13 @@ enum TopKind { kBoulder, kStone, kTallGrass, kDryGrass, kFlowers, kLilyPads, kRe
 enum SideKind { kTuft, kSideFlowers, kToadstools, kSideStone, kVine, kRoots, kHangingMoss, kCreeper, kStalactite, kStalagmite, kSideTree, kSidePine, kSideBareTree, kSideBush };
 
 // The things of each view. `kind` numbers index kinds_top() / kinds_side().
-// They are drawn for tiles of S.T pixels: sizes are tuned for 32 and scaled.
-void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed, const Scale& S);
+// They are drawn for tiles of S.T pixels: sizes are tuned for 32 and scaled;
+// top-down, in the view V.
+void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed, const Scale& S, const Projection& V);
 void make_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed, const Scale& S);
 // ... and the tall ones among them: trees and bushes (details_trees.cpp).
-void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S);
-void make_trees_snow(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S);  // those that stand in the snow
+void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S, const Projection& V);
+void make_trees_snow(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S, const Projection& V);  // those that stand in the snow
 void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S);
 
 // Blades of grass before the foot of a thing that stands in it: each rises

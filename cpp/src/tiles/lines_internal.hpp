@@ -5,10 +5,23 @@
 // A kind draws pieces with a pen. The pen works in the frame of one tile:
 // (gx, gy) is a pixel of that tile's ground (0 to T - 1 inside it; a run
 // reaches on into its neighbour to the east or south), z a height in
-// pixels. What stands is drawn where it is seen: on the screen at
-// (gx, gy - z). Every point that stands casts its shadow on the ground, down
-// and to the right; a piece's shadow is a core and a fringe along its far
-// side (two steps, as the things of the detail layer have).
+// pixels. Where a line runs lies on that ground, as the map has it: a row of
+// the ground is a row of the screen. What stands is seen in the view of what
+// stands (LineCtx::V, anchored at the tile's front edge: see Projection in
+// solids.hpp), as houses and objects are: a height shows as tall as it is,
+// and a part that is so many pixels deep from north to south (the top of a
+// wall, a kerb, the casing of a conduit, the gauge of a track, a box) shows
+// half as many rows (LineCtx::rows). What repeats along a line or across a
+// top (posts, pickets, bars, sleepers, ribs, courses, joints, the rails of a
+// track) is laid out in rows and columns of the screen, so that it stays as
+// visible as it was. Everything that turns a point into a row goes through
+// the view. Every point that stands casts its shadow on the ground by the
+// view's light, 0.4 of its height to the east and 0.2 of it to the south on
+// the screen; a piece's shadow is a core and a fringe along its far side
+// (two steps, as the things of the detail layer have). The tones of the
+// faces are those they were designed in (the light of the tones: see
+// tone_light in solids.hpp), a face to the south a tone lighter than one to
+// the east.
 //
 // Lengths are tuned for tiles of 32 pixels and scaled (S.px), or chosen for
 // each size (S.pick): at 16 nothing is anti-aliased, and what would not
@@ -16,11 +29,13 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
 #include "materials_internal.hpp"
+#include "solids.hpp"
 #include "spritegen/rng.hpp"
 #include "spritegen/tiles/automata.hpp"
 #include "spritegen/tiles/layout.hpp"
@@ -28,6 +43,9 @@
 #include "spritegen/tiles/paint.hpp"
 
 namespace spritegen::tiles::line_detail {
+
+using building_detail::Projection;
+using building_detail::V3;
 
 // Ramp 0 of every kind has no colour: nothing is drawn there.
 constexpr uint8_t kClear = 0;
@@ -46,6 +64,16 @@ struct LineCtx {
     bool snowy = false, dusk = false;
     uint64_t seed = 1;  // for patterns that every tile of the set shares
     int nx = 16, ny = 16;  // the node
+    // The view the tile is seen in, in the frame of the tile: that of what
+    // stands, anchored at the tile's front edge (standing_view(T)); or, to
+    // compare, the first view, with the ground in full (hall_view()).
+    Projection V = building_detail::standing_view(32);
+    // The rows of the screen that a part so many pixels deep from north to
+    // south shows (rounded; one at least, for a part a pixel deep or more).
+    int rows(double deep) const {
+        const int n = static_cast<int>(std::lround(V.rows_back(deep)));
+        return deep >= 1.0 ? std::max(1, n) : n;
+    }
 };
 
 // A random value for a place of a piece (in the frame of its tile): the
@@ -70,9 +98,13 @@ public:
     // A point of what stands, z pixels above the ground at (gx, gy). It
     // casts its shadow if it stands above the ground and `shadow` is set.
     void put(int gx, int gy, int z, uint8_t ramp, int tone, bool shadow = true, uint8_t kind = kBody) {
-        set(gx, gy - z, Ink{ramp, Canvas::moved(tone, 0), kind});
+        set(gx, row(gx, gy, z), Ink{ramp, Canvas::moved(tone, 0), kind});
         if (shadow && z > 0) cast(gx, gy, z);
     }
+    // The point z pixels above the ground at (gx, gy), and the row of the
+    // screen it shows on.
+    V3 point(int gx, int gy, double z) const { return V3{static_cast<double>(gx), c.V.ground(gx, gy).y, z}; }
+    int row(int gx, int gy, double z) const { return static_cast<int>(std::lround(c.V.row(point(gx, gy, z)))); }
     // A pixel on the screen (as it is seen, z already taken off), without a shadow.
     void screen(int sx, int sy, uint8_t ramp, int tone, uint8_t kind = kBody) { set(sx, sy, Ink{ramp, Canvas::moved(tone, 0), kind}); }
     // Takes a pixel of the screen away (back to no colour).
@@ -91,8 +123,13 @@ public:
         if (i.ramp != kClear) i.tone = Canvas::moved(i.tone, delta);
     }
     // The shadow of a point z pixels above the ground at (gx, gy): where the
-    // light, from the upper left, puts it on the ground.
-    void cast(int gx, int gy, int z) { core_.push_back({gx + (2 * z + 2) / 5, gy + (z + 2) / 5}); }
+    // view's light, from the upper left, puts it on the ground (to the pixel
+    // whose middle lies within 0.6 of a pixel past it).
+    void cast(int gx, int gy, int z) {
+        const V3 p = point(gx, gy, z), s = c.V.shadow(p);
+        const double dx = s.x - p.x, dy = c.V.row(s) - c.V.row(V3{p.x, p.y, 0});
+        core_.push_back({gx + static_cast<int>(std::floor(dx + 0.4 + 1e-9)), gy + static_cast<int>(std::floor(dy + 0.4 + 1e-9))});
+    }
     // A pixel of the ground in the core of the shadow (something low that is not drawn: the foot of a thing).
     void darken(int gx, int gy) { core_.push_back({gx, gy}); }
     // Lays the piece's shadow on the board: its core, and a fringe of a
