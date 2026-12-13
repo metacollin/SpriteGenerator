@@ -837,9 +837,13 @@ Plan works_plan(uint64_t seed, const Staging& g) {
     return t;
 }
 
+// The size of the station: two rows of modules, and below them a yard for its consoles, racks, antennas, coil and
+// machines.
+constexpr int kStationW = 28, kStationH = 26;
+
 Plan station_plan(uint64_t seed, const Staging& g) {
     enum : uint8_t { kGrating, kHull, kDeck, kTread };
-    Plan t{TileMap(28, 18, g, seed), {}};
+    Plan t{TileMap(kStationW, kStationH, g, seed), {}};
     TileMap& m = t.ground;
     FeatureRng r(seed, salt("station_plan"));
     const auto box = [&](int x0, int y0, int x1, int y1, uint8_t v) {
@@ -1099,7 +1103,15 @@ std::vector<Building> works_buildings(uint64_t seed, const Staging& g) { return 
 std::vector<Building> works_objects(uint64_t seed, const Staging& g) { return works_layout(seed, g).objects; }
 TileMap station_map(uint64_t seed, const Staging& g) { return station_plan(seed, g).ground; }
 
-std::vector<MapLines> station_lines(uint64_t seed, const Staging& g) {
+namespace {
+
+// What lies and stands in the station's yard, laid out together with its conduits.
+struct StationLayout {
+    MapLines conduits;
+    std::vector<Building> objects;
+};
+
+StationLayout station_layout(uint64_t seed, const Staging& g) {
     enum : uint8_t { kGrating, kHull, kDeck, kTread };
     const Plan t = station_plan(seed, g);
     const TileMap& m = t.ground;
@@ -1115,8 +1127,80 @@ std::vector<MapLines> station_lines(uint64_t seed, const Staging& g) {
     conduit.run(0, 1, m.W - 1, 1);
     conduit.keep_if([&](int i, int j) { return corners_on(m, i, j, 1u << kHull); });
     conduit.tidy();
-    return {conduit.line};
+    StationLayout out;
+    // The yard, south of the lower deck: consoles, racks, antennas, a coil and machines of the station in a row, their
+    // fronts on one line, from the west and the east in turn, a tile apart (the coil two, for its arcs), off the deck
+    // that runs from north to south. A main conduit runs along the yard in front of them, a row before its edge, and a
+    // branch of a tile comes up from it to the middle of each front that takes one (all but an antenna's) and runs on
+    // into it (see line_grid): the conduit meets what it feeds.
+    {
+        FeatureRng p(seed, salt("station_yard"));
+        struct Want {
+            const char* kind;
+            int w, h;
+            std::vector<std::pair<const char*, const char*>> choices;
+        };
+        const int col = [&] {
+            for (int i = 0; i < m.W; ++i)
+                if (m.get(i, 0) == kDeck && m.get(i + 1, 0) == kDeck) return i;
+            return -1;
+        }();
+        const auto deck = [&](int i) { return col >= 0 && i >= col - 1 && i <= col + 2; };
+        std::vector<Want> wants;
+        wants.push_back({"console", 2 + p.below(2), 1, {}});
+        wants.push_back({"machine", 2 + p.below(2), 2, {{"make", "station"}}});
+        wants.push_back({"rack", 3 + p.below(2), 1, {}});
+        wants.push_back({"antenna", 2, 2, {{"make", "mast"}}});
+        wants.push_back({"coil", 1 + p.below(2), 0, {}});
+        wants.back().h = wants.back().w;
+        wants.push_back({"console", 2, 1, {}});
+        wants.push_back({"machine", 2, 1 + p.below(2), {{"make", "station"}}});
+        wants.push_back({"antenna", 1, 1, {{"make", p.chance(0.5) ? "whip" : "array"}}});
+        const int front = kStationH - 4, main_row = kStationH - 2;
+        const auto ground_ok = [&](int i, int j) { return corners_on(m, i, j, 1u << kHull); };
+        LinePaint yard("conduit", 0, m.W, m.H);
+        yard.run(0, main_row, m.W - 1, main_row);
+        yard.keep_if([&](int i, int j) { return ground_ok(i, j) && !deck(i); });
+        std::vector<Box> placed;
+        for (std::size_t k = 0; k < wants.size(); ++k) {
+            const Want& want = wants[k];
+            const int y = front - want.h + 1;
+            const bool fed = object_takes_line(want.kind, "conduit");
+            const int room = std::string(want.kind) == "coil" ? 2 : 1;  // the tiles kept clear round it
+            for (int step = 0; step <= m.W - want.w; ++step) {
+                const int x = k % 2 == 0 ? step : m.W - want.w - step;
+                bool free = true;
+                for (int j = y; j < y + want.h && free; ++j)
+                    for (int i = x; i < x + want.w && free; ++i) free = !deck(i) && ground_ok(i, j);
+                for (const Box& b : placed) free = free && !(x < b.x1 + room && b.x0 - room < x + want.w);
+                const int mid = x + (want.w - 1) / 2;
+                if (fed) free = free && yard.at(mid, main_row) && ground_ok(mid, front + 1);
+                if (!free) continue;
+                placed.push_back({x, y, x + want.w, y + want.h});
+                if (std::string(want.kind) == "coil") placed.back().x0 -= 1, placed.back().x1 += 1;  // its arcs want room
+                Building b = an_object(want.kind, x, y, want.w, want.h);
+                for (const auto& [key, value] : want.choices)
+                    for (const BuildingChoice& c : object_choices(want.kind))
+                        if (std::string(c.key) == key)
+                            for (std::size_t v = 0; v < c.values.size(); ++v)
+                                if (std::string(c.values[v]) == value) *object_choice(b, key) = static_cast<int>(v);
+                out.objects.push_back(b);
+                if (fed) yard.set(mid, front + 1);
+                break;
+            }
+        }
+        yard.tidy();
+        for (std::size_t k = 0; k < yard.line.on.size(); ++k)
+            if (yard.line.on[k]) conduit.line.on[k] = 1;
+    }
+    out.conduits = conduit.line;
+    return out;
 }
+
+}  // namespace
+
+std::vector<MapLines> station_lines(uint64_t seed, const Staging& g) { return {station_layout(seed, g).conduits}; }
+std::vector<Building> station_objects(uint64_t seed, const Staging& g) { return station_layout(seed, g).objects; }
 std::vector<Building> station_buildings(uint64_t seed, const Staging& g) { return station_plan(seed, g).buildings; }
 TileMap walled_map(uint64_t seed, const Staging& g) { return walled_plan(seed, g).ground; }
 

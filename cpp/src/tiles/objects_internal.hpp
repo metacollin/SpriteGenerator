@@ -21,6 +21,15 @@
 
 namespace spritegen::tiles::building_detail {
 
+// Where a line runs on into an object (see ObjectInlet in objects.hpp), in
+// pixels of the object's rectangle on tiles of the size it is drawn for.
+struct Inlet {
+    uint8_t side = 0;      // the side of the rectangle it comes in by: kLineN (from the north), kLineE, kLineS or kLineW
+    double at = 0;         // where along that side: the x of its axis (north, south), or the row of the ground it runs along (east, west)
+    bool conduit = false;  // a conduit; else a pipe
+    int design = 0;        // the line's design: a pipe of iron (0) or copper (1); a conduit cyan (0) or amber (1)
+};
+
 // The world an object is drawn in.
 struct Look {
     int weather = 0;  // 0 new, 1 worn, 2 old
@@ -28,6 +37,7 @@ struct Look {
     bool snowy = false, dusk = false;
     uint64_t seed = 1;  // the object's own
     int tile = 32;      // the pixels to a tile it is drawn for (the grain of its rust and flaking)
+    std::vector<Inlet> inlets;  // the lines that run on into it
 };
 
 // A round thing of an object, where the screen shows it, in pixels of its
@@ -64,6 +74,9 @@ struct ObjectDef {
     bool (*moves)(const Building& b, const Look& look);
     // Its round things in a frame, where the screen shows them (null: none).
     std::vector<Round> (*rounds)(const Scale& S, const Building& b, int frame);
+    // Its own reason to refuse a size its ranges allow (null: none): an
+    // antenna or a coil is square.
+    std::string (*refuse)(const Building& b);
 };
 
 const ObjectDef& crate_def();
@@ -75,11 +88,16 @@ const ObjectDef& boiler_def();
 const ObjectDef& tank_def();
 const ObjectDef& engine_def();
 const ObjectDef& machine_def();
+const ObjectDef& console_def();
+const ObjectDef& rack_def();
+const ObjectDef& antenna_def();
+const ObjectDef& coil_def();
 // The kind of object of that name; null if there is none.
 const ObjectDef* object_def(std::string_view name);
 // A settled object drawn alone for tiles of S.T pixels, on a picture of its
-// rectangle with its kind's reach around it.
-Image drawn_object(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame);
+// rectangle with its kind's reach around it, with the inlets of the lines that
+// run on into it.
+Image drawn_object(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, const std::vector<Inlet>& inlets = {});
 // The round things of a settled object in a frame, for tiles of S.T pixels.
 std::vector<Round> round_things(const Scale& S, const Building& s, int frame);
 
@@ -90,8 +108,19 @@ inline uint8_t wood_of(const Look& look) { return static_cast<uint8_t>(kWood + s
 // The ramp of a paint: 0 green, 1 blue, 2 red, 3 ochre.
 inline uint8_t coat_of(int paint) { return static_cast<uint8_t>(kGreen + std::clamp(paint, 0, 3)); }
 // After the shapes [first, count) of an object are drawn: the shade one casts
-// on another, an outline against the ground, and the shadow on the ground.
-void finish(Solids& so, int first);
+// on another, an outline against the ground, and the shadow on the ground (of
+// the shapes [first, shadow_to); all of them if it is below 0).
+void finish(Solids& so, int first, int shadow_to = -1);
+// The inlets of the lines that run on into an object (look.inlets): each the
+// line itself carried on from the edge of the rectangle, where the line's own
+// tile ends, to where the object hides it (its face, or under it), so that the
+// line meets what it runs into with no ground between; a pipe of the line's
+// radius at its height, a conduit's casing. Drawn after the object's shapes,
+// before finish(). What lies beyond the edge is drawn only to meet the line
+// there and is cut off at the edge on the screen; it casts no shadow of its
+// own (the line casts it): returns the number of the first such shape, to
+// give finish() as `shadow_to`.
+int inlets(const Scale& S, Solids& so, const Building& b, const Look& look);
 // A crate of side c whose north-west corner at its foot is `at`: of boards
 // (make 0) or bound with iron (make 1); `top` says whether its top shows (no
 // crate stands on it), and so may carry snow.
@@ -155,9 +184,11 @@ Surf on_drum(const Surf& f);
 int spoked_wheel(Solids& so, V3 c, double R, double t, int spokes, double turn, double rim, double spoke, const Skin& metal);
 // Steam let off from a valve whose mouth is at (fx, fy) on the screen: puffs
 // that rise, swell and thin out, a new one every half of the loop of
-// kSmokeFrames frames, so that frame kSmokeFrames is frame 0. Drawn over what
-// is there, in the inks of the smoke; it casts no shadow.
-void steam(const Scale& S, Pic& p, double fx, double fy, int frame);
+// kSmokeFrames frames, so that frame kSmokeFrames is frame 0. Drawn in the
+// inks of the smoke; it casts no shadow. Its puffs are round clouds over the
+// valve, whose mouth stands at depth gy on the ground: where a solid of `so`
+// stands nearer than a puff, the puff is hidden behind it.
+void steam(const Scale& S, Pic& p, double fx, double fy, int frame, const Solids& so, double gy);
 
 // The machine of a seed (see objects.hpp): its volumes and the cells of its
 // faces, in tiles of its rectangle (a tile a metre), so the same at every
@@ -173,7 +204,7 @@ struct MachinePlan {
         int mirror = -1;  // the volume that is its mirror image (itself if it stands on the middle)
     };
     // What a cell of a face holds.
-    enum Cell : uint8_t { panel, louvres, meter, hatch, valve, rivets, pipe };
+    enum Cell : uint8_t { panel, louvres, meter, hatch, valve, rivets, pipe, core };
     // A face that shows, cut into cells: the south face of a box, the front of
     // an upright drum (its columns along the arc from the front), the south
     // side of a drum lying east and west (its rows along the arc from the
@@ -203,10 +234,67 @@ struct MachinePlan {
     std::vector<Pipe> pipes;
     // The valve, if there is one: the face, row and column of its cell.
     int valve_face = -1, valve_row = -1, valve_col = -1;
+    // The look of a station (make station): plating and lights instead of
+    // paint and brass, and a core on the middle that glows: its face, its
+    // first row and column and how many of each it covers (a slot, upright
+    // on the middle, or a band across it; never round). No core: core_face -1.
+    bool station = false;
+    int core_face = -1, core_row = 0, core_rows = 0, core_col = 0, core_cols = 0;
 };
 // The plan of a settled machine (its choices made).
 MachinePlan plan_machine(const Building& b);
 // The cell of a quarter of a tile, the side of a cell of a machine's face.
 constexpr double kMachineCell = 0.25;
+// ---------------------------------------------------- the station's kinds --
+
+// The lights of the banks of a rack's cabinets (one cabinet, or three and
+// more): the width of the ring that rule 30 or 110 runs on, as wide as the
+// room of a door allows where the rule has orbits there (else narrower: see
+// `room`), and for each cabinet the generations of the orbit of its start,
+// a period of 8, 4 or 2 long. Row k of a bank in frame f shows generation
+// f + k, so the bank scrolls a row a frame and frame kSmokeFrames is frame 0.
+// Laid out in tiles: the same at every size.
+struct RackBank {
+    int width = 4, rule = 30, period = 8;
+    int room = 4;      // the lights a row of a door has room for, at 16 pixels a pixel and a gap each
+    int cabinets = 1;
+    std::vector<std::vector<std::vector<uint8_t>>> gens;  // [cabinet][generation][light]
+    bool lit(int cabinet, int row, int light, int frame) const;
+};
+constexpr int kBankRows = 8;
+int rack_cabinets(int w);
+RackBank rack_bank(const Building& b);
+// Where a rack's cabinets and banks lie in its picture on tiles of S.T
+// pixels (in pixels of its rectangle): the columns of each cabinet, the first
+// column of each bank and the row of the top of the banks; a light is lw x lh
+// pixels, px across and py down from the next.
+struct RackPixels {
+    double x0 = 0, x1 = 0, y0 = 0, y1 = 0, H = 0;
+    int n = 1;
+    double cw = 0;
+    int lw = 1, lh = 1, px = 2, py = 2;
+    std::vector<std::pair<int, int>> cabinet_x;
+    std::vector<int> bx0;
+    int by0 = 0;
+};
+RackPixels rack_pixels(const Scale& S, const Building& b);
+// The screens of a settled console (their columns, [x0, x1), on tiles of S.T
+// pixels): one wide one, or three and more; and its keys, row by row, 1 where
+// one is lit.
+std::vector<std::pair<int, int>> console_screens(const Scale& S, const Building& b);
+std::vector<std::vector<uint8_t>> console_keys(const Scale& S, const Building& b);
+// The rows of the screen its keys lie in, first and last (of its rectangle).
+std::pair<int, int> console_key_rows(const Scale& S, const Building& b);
+
+// The glowing core of a machine of the station: a cyclic automaton of
+// kSmokeFrames states on a torus of 16 x 8 cells (cells of a sixteenth of a
+// tile), run from a start the seed gives until every cell has come to move on
+// a state at every step: so frame f shows each cell's state plus f, and frame
+// kSmokeFrames is frame 0. (If no start settled so, waves in step from one
+// corner to the other: not reached in practice.) `settled` says whether it did.
+Grid core_waves(uint64_t seed, bool* settled = nullptr);
+// The tone of a cell of a core in state s (0 to kSmokeFrames - 1) at dusk:
+// 6 to 8, a shimmer with no dark marks in it (by day two less).
+int core_tone(int state);
 
 }  // namespace spritegen::tiles::building_detail

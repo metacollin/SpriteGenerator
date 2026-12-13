@@ -156,6 +156,20 @@ struct MapLines {
 // rhythm. `salt` keeps the lines of a map apart.
 void fit_fittings(LineGrid& grid, const LineKind& kind, uint64_t seed, uint64_t salt = 0);
 
+// Where a line that lies low (a pipe, a conduit) lies across its tile on
+// tiles of `tile` pixels, for what is joined to it (the inlet of an object
+// that it runs on into): a run from north to south has its middle at column
+// nx of its tile, one from west to east lies along ground row ny; a pipe is
+// round, of radius `half`, its axis `height` pixels up; a conduit a casing
+// 2 half pixels wide and `height` high, its channel of light along its top.
+// For another kind, half is 0.
+struct LineSection {
+    int nx = 16, ny = 16;
+    double half = 0, height = 0;
+    bool round = true;
+};
+LineSection line_section(std::string_view kind, int tile);
+
 // Draws the tiles of a kind of line, and maps of it.
 class LineDrawer {
 public:

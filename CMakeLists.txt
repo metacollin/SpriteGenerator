@@ -126,6 +126,7 @@ add_library(spritetiles STATIC
   cpp/src/tiles/objects.cpp
   cpp/src/tiles/objects_everyday.cpp
   cpp/src/tiles/objects_machine.cpp
+  cpp/src/tiles/objects_station.cpp
   cpp/src/tiles/objects_steam.cpp
   cpp/src/tiles/paint.cpp
   cpp/src/tiles/palettes.cpp
@@ -185,6 +186,7 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_tiles_solids.cpp
     cpp/tests/test_tiles_objects.cpp
     cpp/tests/test_tiles_machines.cpp
+    cpp/tests/test_tiles_station.cpp
     cpp/tests/test_tiles_golden.cpp
   )
   target_link_libraries(spritegen_tests PRIVATE spritegen spritetiles Threads::Threads)

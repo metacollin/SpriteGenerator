@@ -531,6 +531,7 @@ const ObjectDef& crate_def() {
         crate_height,
         still,
         nullptr,
+        nullptr,
     };
     return def;
 }
@@ -544,6 +545,7 @@ const ObjectDef& barrel_def() {
         barrel_height,
         still,
         barrel_rounds,
+        nullptr,
     };
     return def;
 }
@@ -557,6 +559,7 @@ const ObjectDef& lamp_def() {
         lamp_height,
         lamp_moves,
         lamp_rounds,
+        nullptr,
     };
     return def;
 }
@@ -569,6 +572,7 @@ const ObjectDef& sign_def() {
         draw_sign,
         sign_height,
         still,
+        nullptr,
         nullptr,
     };
     return def;
@@ -583,6 +587,7 @@ const ObjectDef& goods_def() {
         goods_height,
         still,
         goods_rounds,
+        nullptr,
     };
     return def;
 }

@@ -723,6 +723,9 @@ void rails_node(Pen& p, uint8_t mask, int variant, int /*pattern*/) {
 
 }  // namespace
 
+Inks pipe_line_inks(const Tint& t, int design) { return pipe_inks(t, design); }
+Inks conduit_line_inks(const Tint& t, int design) { return conduit_inks(t, design); }
+
 const KindDef& pipe_kind() {
     static const KindDef k{{"pipe", "a round pipe on low brackets, with fittings where it turns; iron, or copper that turns green", {"iron", "copper"},
                             {"a flange with bolts", "a valve with a hand wheel", "a valve with a lever"}, 1, false},
@@ -745,3 +748,28 @@ const KindDef& rails_kind() {
 }
 
 }  // namespace spritegen::tiles::line_detail
+
+namespace spritegen::tiles {
+
+LineSection line_section(std::string_view kind, int tile) {
+    using namespace line_detail;
+    LineCtx c;
+    c.T = tile <= 16 ? 16 : (tile <= 24 ? 24 : 32);
+    c.S = Scale{c.T};
+    LineSection out;
+    if (kind == "pipe") {
+        pipe_geometry(c);
+        const Pipe q = pipe_of(c);
+        out.half = q.r, out.height = q.zc, out.round = true;
+    } else if (kind == "conduit") {
+        conduit_geometry(c);
+        const Conduit q = conduit_of(c);
+        out.half = q.w / 2.0, out.height = q.h, out.round = false;
+    } else {
+        return out;
+    }
+    out.nx = c.nx, out.ny = c.ny;
+    return out;
+}
+
+}  // namespace spritegen::tiles

@@ -927,6 +927,7 @@ bool sample_map(std::string_view name, uint64_t seed, MapSpec& spec) {
     } else if (name == "station") {
         layer("station", station_map(seed, g));
         spec.buildings = station_buildings(seed, g);
+        spec.objects = station_objects(seed, g);
         spec.lines = station_lines(seed, g);
     } else if (name == "mine") {
         layer("badlands", mine_map(seed, g));
@@ -954,7 +955,7 @@ std::vector<Placed> things_of(const MapSpec& spec, const DetailSet& set, Tiler& 
     std::vector<Placed> placed = set.scatter(tiler.grounds(m), stack, spec.seed, so);
     std::vector<Box> keep_out = building_keep_out(spec.buildings, spec.seed, spec.tile);
     // the objects: every pixel they draw, in any frame, with their shadows
-    const std::vector<uint8_t> objects = object_keep_out(spec.objects, spec.W, spec.H, tint_of(spec), spec.seed, spec.weather, spec.tile);
+    const std::vector<uint8_t> objects = object_keep_out(spec.objects, spec.W, spec.H, tint_of(spec), spec.seed, spec.weather, spec.tile, map_inlets(spec));
     const int wide = spec.W * spec.tile, high = spec.H * spec.tile;
     for (const MapLines& lines : spec.lines)
         for (int j = 0; j < spec.H; ++j)
@@ -999,11 +1000,13 @@ LineLook look_of(const MapSpec& spec, std::size_t k) {
 LineGrid line_grid(const MapSpec& spec, std::size_t k) {
     LineGrid g(spec.W, spec.H);
     if (spec.lines[k].on.size() == g.on.size()) g.on = spec.lines[k].on;  // (a line of another size than the map has no tiles)
-    if (spec.lines[k].kind == "pipe" && !spec.objects.empty()) {
-        // an end of a pipe beside an object that takes pipes runs on into it: straight on, else east, south, west, north
+    if (!spec.objects.empty()) {
+        // an end of a pipe or a conduit beside an object that takes such a line runs on into it: straight on, else east,
+        // south, west, north
+        const std::string& line = spec.lines[k].kind;
         const auto takes = [&](int i, int j) {
             for (const Building& b : spec.objects)
-                if (object_takes_pipes(b.kind) && i >= b.x && i < b.x + b.w && j >= b.y && j < b.y + b.h) return true;
+                if (object_takes_line(b.kind, line) && i >= b.x && i < b.x + b.w && j >= b.y && j < b.y + b.h) return true;
             return false;
         };
         static const int kDx[4] = {0, 1, 0, -1}, kDy[4] = {-1, 0, 1, 0};  // the sides N, E, S, W: the bits 1, 2, 4, 8 of a mask
@@ -1024,6 +1027,22 @@ LineGrid line_grid(const MapSpec& spec, std::size_t k) {
     const LineKind* kind = find_line_kind(spec.lines[k].kind);
     if (kind) fit_fittings(g, *kind, spec.seed, k);
     return g;
+}
+
+std::vector<ObjectInlet> map_inlets(const MapSpec& spec) {
+    std::vector<ObjectInlet> out;
+    if (spec.objects.empty()) return out;
+    for (std::size_t k = 0; k < spec.lines.size(); ++k) {
+        const LineSection sec = line_section(spec.lines[k].kind, spec.tile);
+        if (sec.half <= 0) continue;
+        const LineGrid g = line_grid(spec, k);
+        for (int j = 0; j < g.H; ++j)
+            for (int i = 0; i < g.W; ++i) {
+                const uint8_t into = g.into[static_cast<std::size_t>(j) * static_cast<std::size_t>(g.W) + static_cast<std::size_t>(i)];
+                if (into) out.push_back({i, j, into, spec.lines[k].kind, spec.lines[k].design});
+            }
+    }
+    return out;
 }
 
 Image render_map(const MapSpec& spec, int frame) {
@@ -1049,7 +1068,7 @@ Image render_map(const MapSpec& spec, int frame) {
         over(img, drawer.draw(line_grid(spec, k), frame));
     }
     if (!spec.buildings.empty() || !spec.objects.empty())
-        over(img, draw_standing(spec.buildings, spec.objects, spec.W, spec.H, tint, spec.seed, spec.weather, frame, spec.tile));
+        over(img, draw_standing(spec.buildings, spec.objects, spec.W, spec.H, tint, spec.seed, spec.weather, frame, spec.tile, map_inlets(spec)));
     if (!spec.poles.empty()) over(img, draw_poles(spec.poles, spec.W, spec.H, tint, spec.seed, spec.weather, spec.tile));
     if (set && stands_over(spec)) set->draw(img, placed);
     return img;
@@ -1263,8 +1282,9 @@ Baked bake(const MapSpec& spec) {
         // frame of their loop and cut into tiles. Places that look alike in
         // every frame share a tile; a place where nothing moves has one frame.
         const int frames = standing_frames(spec.buildings, spec.objects, tint, spec.seed);
+        const std::vector<ObjectInlet> inlets = map_inlets(spec);
         std::vector<Image> pics;
-        for (int f = 0; f < frames; ++f) pics.push_back(draw_standing(spec.buildings, spec.objects, spec.W, spec.H, tint, spec.seed, spec.weather, f, spec.tile));
+        for (int f = 0; f < frames; ++f) pics.push_back(draw_standing(spec.buildings, spec.objects, spec.W, spec.H, tint, spec.seed, spec.weather, f, spec.tile, inlets));
         b.layers.push_back(cut_whole(pics, spec.W, spec.H, T, "standing", b.frames));
     }
     if (!spec.poles.empty()) {

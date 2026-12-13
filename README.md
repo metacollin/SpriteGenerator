@@ -421,6 +421,8 @@ mkdir out
 ./build/tilegen set --lines fence --design pickets --out out
 # objects among the buildings: every kind with its choices, generated machines, the sample maps with them, the loops
 ./build/tilegen objects --out out
+# the station: modules, and a yard of consoles, racks, antennas, a coil and machines fed by conduits
+./build/tilegen bake --scene station --out out
 # the same town on tiles of 16 pixels
 ./build/tilegen bake --scene town --tile 16 --out out
 # a map of your own, in another biome
@@ -584,11 +586,12 @@ others, with an electron every eight cells, so that the deck comes round in
 eight frames. Every lattice of these grounds is that of the tiles moved by
 half a tile: its seams lie where a straight border runs, so a floor that
 ends there is made of whole plates. The sample maps `works` and `station`
-stand halls and modules on them (see Buildings, below).
+stand halls and modules on them (see Buildings, below), and plant in their
+yards (see Objects and machines).
 
 ![Works: halls of brick and iron with stacks; in the yard a boiler, a tank, an engine and machines fed by copper pipes; a canal with a quay](docs/tiles/works.png)
 
-![A station in motion: modules whose lights run, decks whose lights run as Wireworld](docs/tiles/station.png)
+![A piece of a station in motion: the doors of modules whose lights run, a deck whose lights run as Wireworld, and its yard: a rack whose lights run, a coil whose arcs leap, a machine whose core glows, fed by conduits](docs/tiles/station.png)
 
 **Biomes.** A biome is a palette and a set of habits (how much there is of
 each kind of thing): temperate, pine coast, autumn, frost, savanna, swamp,
@@ -892,7 +895,8 @@ town railings along a quay by the canal and pickets across the gardens
 between the houses; at the works a railing round the pit and one along the
 far bank, copper pipes across the yard (two run in under the halls, and a
 second main along the front of the plant feeds a boiler, a tank, an engine and
-machines) and poles with wires; in the station conduits across the plating. The sample map `mine`
+machines) and poles with wires; in the station conduits across the plating, and a main along the front
+of the plant of its yard with a branch up into each console, rack, coil and machine. The sample map `mine`
 has tracks from two adits under a mesa down to a yard, with a siding, a
 crossing, buffer stops and poles, one line of them from north to south over
 the siding. `tilegen lines` writes every kind and design at the three sizes
@@ -910,8 +914,9 @@ its tiles), `fit_fittings` (which chooses the patterns too) and the poles;
 
 Objects stand on a map among its buildings, at their scale: crates, barrels,
 street lamps, signs, goods piled up by a door; boilers, tanks, engines, and
-machines that are no particular machine, generated whole from a seed. A map
-lists them after its keys:
+machines that are no particular machine, generated whole from a seed; and
+the plant of a station: consoles, racks of cabinets, antennas, coils, and
+machines in the look of a station. A map lists them after its keys:
 
 ```
 object crate 4 7 stack 2
@@ -919,6 +924,11 @@ object goods 9 7 3 2 high 3
 object sign 14 8 shows arrow points east
 object boiler 2 12 4 2 make riveted stack brick
 object machine 8 12 3 2 body upright
+object console 3 20 2 1 screens row shows grid
+object rack 6 20 3 1 rule 30 light lime
+object antenna 10 19 2 2 make mast
+object coil 14 20
+object machine 17 19 2 2 make station
 ```
 
 that is the kind, the top left tile, the width and the height in tiles if
@@ -928,7 +938,8 @@ size of tile. The rectangle of an object is the ground it stands on: no
 building, no other object and no pole may stand on those tiles. What stands
 up is drawn above the rectangle, as high as the kind reaches (`reach`: 96
 pixels at 32 for most kinds, 112 for a boiler with its stack and steam, 144
-for a tank of 4 m, 128 for a machine; in proportion on smaller tiles), and
+for a tank of 4 m, 128 for a machine, 160 for an antenna and for a coil with
+its arcs; in proportion on smaller tiles), and
 its shadow falls within the reach of buildings. The things of the detail
 layer keep off every pixel that an object draws in any frame of its loop,
 with its shadow and its steam: a thing is left out where its picture would
@@ -945,7 +956,11 @@ sign) keeps no more than its own pixels clear.
 | `boiler` | 2 x 1 to 4 x 2 (its own size 3 x 1), lying east and west | a drum on a firebox of brick with a coping of stone, its seams and rows of rivets round it and along it; a stack at one end on its smokebox; a steam dome; a panel of rectangular meters (three, or one at 16 pixels); a valve on its front with a red hand wheel of four spokes facing the south; a safety valve with its lever and weight on top, which lets off steam in the loop of eight frames; the door of the fire near the other end, which glows at dusk | `make` (`riveted`: plates of iron; `lagged`: boards bound with brass), `stack` (`iron`: rings riveted; `brick`: banded with stone as a hall's), `fire` (`west`, `east`: the end of the door) |
 | `tank` | 1 x 1 to 3 x 3 (its own size 2 x 2) | an upright tank on four legs, cross-braced in the planes that face the south (those facing east and west would lie along the legs on the screen); courses of plates riveted along their laps, the front halves of circles; a ladder up its south face from the ground through its railing; a railing round its top, posts and a ring rail, a circle on the screen; a square hatch where the ladder comes up | `high` (`2`, `3`, `4`: metres to the top of the railing), `roof` (`flat`, `cone`, `dome`), `paint` (`green`, `blue`, `red`, `ochre`) |
 | `engine` | 2 x 1 to 3 x 2 (its own size 3 x 1) | a steam engine on a bed: a cylinder lying east and west, banded with brass, on a block, a steam chest on it; guides, the piston rod, the crosshead and the connecting rod to a crank pin on a spoke of the flywheel; the flywheel stands in a plane that faces the south, so it is a circle, its lower part in a slot of the bed | `bed` (`stone`, `iron`), `wheel` (`east`, `west`), `paint` (`green`, `blue`, `red`, `ochre`) |
-| `machine` | 1 x 1 to 4 x 3 (its own size 2 x 2) | a machine generated whole (see below) | `body` (`box`, `upright`, `lying`), `metal` (`iron`, `copper`, `brass`), `paint` (`green`, `blue`, `red`, `ochre`) |
+| `machine` | 1 x 1 to 4 x 3 (its own size 2 x 2) | a machine generated whole (see below), of the works or in the look of a station | `body` (`box`, `upright`, `lying`), `metal` (`iron`, `copper`, `brass`), `paint` (`green`, `blue`, `red`, `ochre`), `make` (`works`, `station`: not left to the seed; a machine is of the works unless its map says otherwise) |
+| `console` | 1 x 1 to 3 x 2 (its own size 2 x 1) | a desk 0.7 m high at its front whose top slopes up to a back of 1.75 m (2.2 m on one two tiles deep) that holds the screens; keys in rows on the slope, a few lit; a kick plate along its foot | `screens` (`wide`: one wide one; `row`: three and more), `shows` (`text`, `trace`, `grid`), `light` (`cyan`, `amber`, `lime`), `make` (`light`, `dark`: its plating) |
+| `rack` | 1 x 1 to 4 x 1 (its own size 2 x 1) | a row of cabinets 2 m high (one, or three and more), each door with a bank of lights in eight rows, vents at its foot and a handle; a cable tray along the top | `rule` (`30`, `110`: the automaton of its lights), `light` (`cyan`, `amber`, `lime`), `doors` (`solid`, `mesh`), `make` (`light`, `dark`) |
+| `antenna` | 1 x 1 or 2 x 2 | a lattice mast of four legs that taper, cross-braced (4.7 m on two tiles, 3.4 m on one), a whip on a loading coil, or an array of rods of graded length in a frame on a pole; one light at the top that blinks | `make` (`mast`, `whip`, `array`), `light` (`red`, `amber`), `paint` (`plain`; `bands` of red and white) |
+| `coil` | 1 x 1 or 2 x 2 | a coil wound with fine turns of wire on an insulator and a base, a ring on top (2.2 m, 2.8 m on two tiles); arcs leap from the ring | `base` (`box`, `drum`), `wire` (`copper`, `brass`), `arcs` (`cyan`, `white`) |
 
 Goods are laid out by Eden growth: from a cell on the back row of the
 rectangle, each step takes a cell next to those taken, at random, until most
@@ -995,11 +1010,89 @@ iron rusts, copper browns and greens, and grime gathers at the foot with the
 years. So every machine is its own mirror image, but for the light, and no
 two seeds make the same one.
 
-![Objects: crates, barrels, lamps, signs and goods; a boiler, a tank, an engine and generated machines; by day and at dusk at 32 pixels, at 16, in frost and in another style](docs/tiles/objects.png)
+**The plant of a station.** What glows (screens, keys, lights, a beacon, arcs,
+a core) is drawn in the inks of light, brightest at dusk and two tones dimmer
+by day, so that it reads at dusk and does not swamp the picture by day; it
+casts no shadow, and no shade or outline darkens it. A *console* is a desk
+whose top slopes up to a back that holds its screens: one wide screen, or a
+row of three and more (two of a width, side by side, would stare). What a
+screen shows is drawn by rule 30: lines of text as bars (words its runs of
+live cells, none of a single pixel), a trace that wanders across it as two
+rows of it say (up, down or on), or a ruled grid with columns standing in it;
+never a circle. Its keys are rows of small rectangles on the slope, a few lit
+where two rows of rule 30 agree; a row never shows exactly two lit (of two,
+the second is put out).
+
+A *rack* is a row of cabinets, one or three and more, each door with a bank
+of lights in eight rows. Rule 30 or 110 runs the lights, a generation a
+frame; these rules do not come back to where they started by themselves, so
+each runs on a ring as wide as the bank, from a start whose orbit comes back
+in eight generations (a period of 8, 4 or 2, never 1: the bank must change).
+The starts are tried in an order the seed gives (a permutation of all of
+them), and a start is taken only if no generation of its orbit shows none or
+two lit lights: so every row of a bank shows one lit light or three and more
+in every frame, and the banks of three cabinets side by side never show two
+together either. The bank is as wide as the door has room for at 16 pixels
+(a pixel and a gap a light), if the rule has such orbits on a ring that wide;
+else it is narrowed to the widest that has: rule 30 has them on rings of 4, 7,
+8 and 12 (those of 8 show two lights), rule 110 on 4, 8 and 12, so the banks
+are 4 wide, and 7 on a rack of four tiles run by rule 30. Row k of a bank in
+frame f shows generation f + k: the bank scrolls up a row a frame, and frame 8
+is frame 0.
+
+An *antenna* is a lattice mast (four legs that taper to its top, a tie and a
+cross of braces in each section of its south and north faces; those of the
+faces that look east and west would lie along the legs on the screen), a
+whip on a loading coil, or an array of rods in a frame on a pole, with one
+light at its top that blinks, two frames of eight. The mast stands 4.7 m on
+two tiles, not 6: its shadow falls 0.4 of its height to the east, and from
+the top of its reach (160 pixels at 32) that is the 64 pixels of
+building_reach.
+
+A *coil* is wound with fine turns of wire, each a level ring round it and so
+the front half of a circle on the screen, on an insulator and a base, with a
+ring on top: a torus whose hole is capped flush with its top, so that it
+shows a lit crest round a plain cap and no dark middle. Arcs leap from it,
+grown by diffusion-limited aggregation on a grid of cells a sixteenth of a
+tile (so they are the same at every size): from a few points of the ring's
+edge, walkers set off one after another from a circle round it, wander a
+cell at a time (one step in five toward the ring), and stay where they touch
+an arc, as a twig of it; the ring takes in those that reach it, so the arcs
+grow outward from their tips. Grown so, the arcs are a dense crown, more coral
+than lightning, so only the longest streamers are kept: the tip farthest from
+where the arcs start, with its path back, then one after another the farthest
+whose path adds a branch of its own at least five twigs long, four in all;
+the fuzz between them is cut away. The arcs of frame f grow from a seed of f
+mod 8, so frame 8 is frame 0; how many walkers set off differs from frame to
+frame, and some frames show few. Each twig is drawn as a line of a pixel to
+the twig it grew on; what stands nearer than the arcs (the front of the ring)
+hides them.
+
+*Machines of the station* (`make station`) have the grammar of the others,
+mirrored, their cells a row of rule 90 or 150, but the materials of a
+station: plating in plates half a tile square (light for iron, dark for
+copper, light with hazard trim for brass), vents for louvres, lit readouts
+for meters (panels round an upright drum, where a row of cells bends into the
+front half of a circle), strips that are lit only alone on the middle of a
+flat face, hazard stripes along a plinth, cables for pipes, lights in lime,
+cyan, crimson or amber for green, blue, red and ochre; no valve. On the
+middle of the body's face stands a core: a slot, upright on the middle (lit
+round an upright drum as an upright rectangle), or a band across a box or
+along a drum that lies; never round. It glows by a cyclic automaton of eight
+states on a torus of 16 x 8 cells (a cell a sixteenth of a tile), run from a
+start the seed gives until every cell has come to move on a state at every
+step (391 random starts of 400 settle so within 400 steps; it tries 32, and
+failing all, would take waves in step): frame f shows each cell's state plus
+f, so frame 8 is frame 0. Its tones run 6 to 8, a shimmer
+with no dark marks in it.
+
+![Objects: crates, barrels, lamps, signs and goods; a boiler, a tank, an engine and generated machines; consoles, racks, antennas, a coil and machines of the station; by day and at dusk at 32 pixels, at 16, in frost](docs/tiles/objects.png)
 
 Nothing of an object looks back like a face. A meter is a rectangle (at 16
 pixels a light face with no mark in its middle, where it would be a pupil),
-a wheel or a valve has spokes and no hub, and no bank of lights shows two.
+a wheel or a valve has spokes and no hub, and no bank of lights shows two in
+a row; a console shows one screen or three and more, an antenna one light; a
+core is a slot or a band; the ring of a coil is capped.
 Mirror symmetry makes pairs, and a mirrored pair of round things reads as a
 pair of eyes, so round things (wheels, valves, hatches, lamps, a top or an
 end with a mark in its middle) stand on the middle, alone, or in rows of
@@ -1041,7 +1134,25 @@ clear, and in the yard a boiler, a tank, an engine and three machines in a
 row, their fronts on one line, off the walk to the bridge and the pit; a
 second copper main runs along in front of them (joined to the first at the
 edge of the yard), and a branch of a tile comes up from it to the middle of
-each one's front and runs on into it. In the town, lanterns along the quay
+each one's front and runs on into it. The station (28 x 26 tiles) has a yard
+below its lower deck: two consoles, a machine of the station, a rack, a
+lattice mast, a coil, a second machine and a smaller antenna in a row, their
+fronts on one line, a tile apart (the coil two, for its arcs), off the deck
+that runs from north to south; a conduit runs along the yard in front of
+them, and a branch of a tile comes up from it into each but the antennas.
+
+A line that runs on into an object meets it. The line's own tile ends at the
+edge of the object's ground (see line_grid), and the object carries the line
+on from there to its face, or in under it where it stands on legs: an inlet
+in the line's colours and at its height (a pipe of its radius, copper that
+browns and greens or iron that rusts as the line's own does; a conduit's
+ribbed casing, its channel dark where it goes in), cut off at the edge on the
+screen where the line's tile shows the rest, and casting no shadow beyond
+the edge (the line casts its own). So no ground shows between a pipe and the
+boiler, tank, engine or machine it feeds, nor between a conduit and a
+console, rack, coil or machine. Steam is drawn in depth: its puffs are round
+clouds over the valve they rise from, and what stands nearer than a puff (a
+stack, the valve itself) hides it. In the town, lanterns along the quay
 and lamps along the two upper streets, one kind to a street, their rhythm
 along a run of tiles a row of rule 90 from a start that is its own mirror
 image, none within two tiles of another, none in the columns of the door of
@@ -1054,18 +1165,25 @@ the grounds of the machine age, above.)
 On a baked map the objects are drawn with the buildings, from north to south
 by the foot of their fronts, each over what stands behind it, and cut into
 tiles in one layer `standing`: a lamp in the street stands in front of the
-house behind it. The JSON lists every object with its choices (`objects`),
+house behind it; the inlets of the lines are drawn with the objects they run
+into. The JSON lists every object with its choices (`objects`),
 and the map for Tiled has them as an object group, each with its kind, the
 rectangle of its ground in pixels, and its choices and seed as properties.
 In C++, `tiles/objects.hpp` has the kinds (`object_kinds()`,
 `object_choices()`, `object_reach()`), `draw_object`, `draw_standing`
-(buildings and objects together), `object_keep_out` (the pixels things keep
-off), `object_takes_pipes` and `object_frames`. `tilegen objects` writes
-every kind with all its choices at 32, 24 and 16 pixels in four worlds and
-two styles, contact sheets of forty generated machines of ten sizes at 32
-and at 16 pixels, the sample maps with objects at the three sizes, and the
-loops of the lamps at dusk, of boilers letting off steam and of engines
-turning.
+(buildings and objects together, with the inlets of a map's lines,
+`ObjectInlet`, which `map_inlets` in `tiles/sheets.hpp` finds),
+`object_keep_out` (the pixels things keep off), `object_takes_line` (which
+kinds a pipe or a conduit runs on into) and `object_frames`; `line_section`
+in `tiles/lines.hpp` says where a pipe or a conduit lies across its tile.
+`tilegen objects` writes every kind with all its choices at 32, 24 and 16
+pixels in four worlds and two styles, contact sheets of forty generated
+machines of ten sizes at 32 and at 16 pixels, of the works and of the
+station, the sample maps with objects at the three sizes (the works, the
+town, the mine, the station), and the loops of the lamps at dusk, of boilers
+letting off steam, of engines turning, of the lights of racks, of the light
+of antennas, of the arcs of coils and of the cores of machines of the
+station, by day and at dusk.
 
 ### Static sets
 
@@ -1339,7 +1457,7 @@ that share it.
   lamp lit at dusk flickers in a loop of eight frames, that a boiler and an
   engine move in every world with eight different frames, frame 8 frame 0,
   the flywheel itself turning, and that what does not move (a tank, a
-  machine) has one frame; `objects_maps` that maps with objects (boilers,
+  machine of the works) has one frame; `objects_maps` that maps with objects (boilers,
   tanks, engines and machines among them) read back from text, that the map
   baked is the map drawn whole in every frame, that a lamp in the street
   stands in front of the house behind it, that no thing stands on an object
@@ -1358,6 +1476,31 @@ that share it.
   one height but in a row of three, that drums side by side have plain tops,
   and that drawn, the middle of every wheel and valve has the colour of its
   spokes or its rim, not a dot of its own.
+* The same suites check the plant of a station (`test_tiles_station.cpp`):
+  the console, rack, antenna and coil with their sizes, refusals (an antenna
+  or a coil is square) and every choice, each of which changes the picture;
+  that a machine is of the works unless its map says station, and one of the
+  station has a core; that the banks of a rack are orbits of their rule on a
+  ring of the width the room of a door allows, of a period of 2, 4 or 8; that
+  the mast stands 4.5 to 5 m within its reach. The loops: a rack, an antenna,
+  a coil and a machine of the station come round in eight frames by day and
+  at dusk, each changing; the banks scroll a row a frame, in the plan and in
+  the pixels at 16; the core's automaton has settled; a console and a machine
+  of the works have one frame. The motifs, over many seeds and every frame:
+  no row of a bank, or of a rack with all its banks, shows exactly two lit
+  lights (in the plan and in the pixels at 16); a console shows one screen or
+  three and more and no row of its keys two lit; an antenna one light; the
+  ring of a coil no dark middle; a core is a slot or a band on the middle;
+  at 16 at dusk no row of a machine of the station shows two lit marks. Machines
+  of the station are their own mirror images and differ by seed. A map of
+  every kind that takes lines, fed from every side, reads back and bakes as
+  drawn whole; refusals name their reason and line; in the station every
+  console, rack, coil and machine of the yard is met by one conduit, none on
+  the decks, the pit or its walk or before a door. Every end of a pipe or a
+  conduit that runs on into an object, in the works, the station and that
+  map at every size, meets it: the line's pixel at the edge of its tile, the
+  object's just across it. A puff of steam behind a stack is hidden where the
+  stack is nearer, one before it is not.
 * `lines_reach` checks the rule of lines (see Lines) piece by piece, for
   every kind, design and size, two styles, three worlds, two weathers, every
   frame, and every fitting and pattern: a node draws inside its tile as far

@@ -15,6 +15,7 @@
 #include "objects_internal.hpp"
 #include "spritegen/rng.hpp"
 #include "spritegen/tiles/details.hpp"
+#include "spritegen/tiles/lines.hpp"
 
 namespace spritegen::tiles {
 
@@ -23,8 +24,9 @@ namespace building_detail {
 namespace {
 
 const std::vector<const ObjectDef*>& defs() {
-    static const std::vector<const ObjectDef*> all = {&crate_def(),  &barrel_def(), &lamp_def(),   &sign_def(),   &goods_def(),
-                                                      &boiler_def(), &tank_def(),   &engine_def(), &machine_def()};
+    static const std::vector<const ObjectDef*> all = {&crate_def(),  &barrel_def(), &lamp_def(),    &sign_def(),     &goods_def(),
+                                                      &boiler_def(), &tank_def(),   &engine_def(),  &machine_def(),  &console_def(),
+                                                      &rack_def(),   &antenna_def(), &coil_def()};
     return all;
 }
 
@@ -53,17 +55,123 @@ const ObjectDef* object_def(std::string_view name) {
     return nullptr;
 }
 
-void finish(Solids& so, int first) {
+void finish(Solids& so, int first, int shadow_to) {
+    // what glows in the inks of light (screens, keys, banks of lights, cores) is lit from within: no shade falls on it
+    // and no outline darkens it
+    Pic& p = so.pic();
+    const Canvas before = p.c;
     so.shade(first, so.count());
     so.outline(first, so.count());
-    so.shadow(first, so.count(), kThingShade, kThingShade2);
+    for (std::size_t i = 0; i < p.c.px.size(); ++i) {
+        const uint8_t r = before.px[i].ramp;
+        if (r == kCyan || r == kAmber || r == kLime || r == kCrimson) p.c.px[i] = before.px[i];
+    }
+    so.shadow(first, shadow_to < 0 ? so.count() : shadow_to, kThingShade, kThingShade2);
 }
 
-Image drawn_object(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame) {
+int inlets(const Scale& S, Solids& so, const Building& b, const Look& look) {
+    const double W = S.T * b.w, Y = S.T * b.h;
+    struct Part {
+        bool round, along_x;
+        V3 a, b;
+        double half, height;
+        int clip;          // the side of the rectangle beyond which nothing of it is drawn on the screen
+        uint8_t metal;     // a pipe: 1 copper, 0 iron
+    };
+    std::vector<Part> inside, beyond;
+    for (const Inlet& in : look.inlets) {
+        const LineSection sec = line_section(in.conduit ? "conduit" : "pipe", S.T);
+        if (sec.half <= 0) continue;
+        // the point of the line's section that the probe follows: the axis of a pipe, the top of a conduit's casing (a pipe
+        // from west to east lies on the middle of its ground row, a conduit's casing between two rows)
+        const double z = sec.height, mid = in.conduit ? 0.0 : 0.5;
+        // walk in from the edge until the object hides that point on the screen (its face, or its underside); then a
+        // little further, so that the inlet goes in under what hides it
+        const bool ns = in.side == kLineN || in.side == kLineS;
+        const double span = ns ? Y : W;
+        const auto at = [&](double t) {  // the point t pixels in from the edge
+            if (in.side == kLineS) return V3{in.at, Y - t, z};
+            if (in.side == kLineN) return V3{in.at, t, z};
+            if (in.side == kLineW) return V3{t, in.at + mid, z};
+            return V3{W - t, in.at + mid, z};
+        };
+        double reach = span * 0.5;
+        for (double t = 0.5; t < span; t += 1.0) {
+            const V3 q = at(t);
+            const int px = static_cast<int>(std::floor(q.x)), py = static_cast<int>(std::floor(q.y - q.z));
+            if (so.depth(px, py) > q.y + q.z + 0.25) {
+                reach = std::min(span, t + S.d(2.0));
+                break;
+            }
+        }
+        Part part{sec.round, !ns, at(0), at(reach), sec.half, sec.height, in.side, static_cast<uint8_t>(in.design == 1 ? 1 : 0)};
+        inside.push_back(part);
+        // beyond the edge, as far as the line's own tile shows it on the screen (only a run from north to south rises
+        // over its edge on the screen: one from west to east meets its edge column for column)
+        if (ns) {
+            const double out = sec.height + sec.half + 2.0;
+            part.b = part.a;
+            part.a = in.side == kLineS ? V3{in.at, Y + out, z} : V3{in.at, -out, z};
+            beyond.push_back(part);
+        }
+    }
+    const uint64_t id = b.seed;
+    const auto draw = [&](const Part& q) {
+        const int clip = q.clip;
+        const auto cut = [=](const Surf& f) {
+            const int x = static_cast<int>(std::floor(f.p.x)), y = static_cast<int>(std::floor(f.p.y - f.p.z));
+            return (clip == kLineS && y >= static_cast<int>(Y)) || (clip == kLineN && y < 0) || (clip == kLineW && x < 0) || (clip == kLineE && x >= static_cast<int>(W));
+        };
+        if (q.round) {
+            // a pipe in the colours of the line: copper that browns and then greens along its top with the years, or iron
+            // that rusts from below, in runs along it as the line's own do
+            const bool copper = q.metal == 1;
+            const int run = S.pick(2, 3, 4);
+            so.lying(q.a, q.b, q.half, [=](const Surf& f) -> Paint {
+                if (cut(f)) return Paint{kAir, 0};
+                if (look.snowy && f.n.z > 0.72) return Paint{kSnow, 7};
+                const int up = f.n.z > 0.55 ? 2 : (f.n.z > -0.1 ? 1 : 0);
+                const uint64_t h = hash3(id ^ 0x71ull, floor_div(static_cast<int>(std::floor(q.along_x ? f.p.x : f.p.y)) + 4096, run), 71);
+                const int tone = (q.along_x ? on_drum(f) : f).band;
+                uint8_t ramp = copper ? static_cast<uint8_t>(kPipeCopper) : static_cast<uint8_t>(kPipeIron);
+                if (copper && look.weather == 1) ramp = up == 2 && (h & 7) == 0 ? kPipeGreen : kPipeBrown;
+                else if (copper && look.weather >= 2) ramp = up >= 1 || (h & 3) == 0 ? kPipeGreen : kPipeBrown;
+                else if (!copper && look.weather == 1 && up == 0 && (h & 3) == 0) ramp = kPipeRust;
+                else if (!copper && look.weather >= 2 && (up == 0 || (up == 1 && (h & 3) != 1))) ramp = kPipeRust;
+                return Paint{ramp, tone};
+            });
+            return;
+        }
+        // a conduit: its casing, ribbed, in the colours of the line; the channel along its top dark where it goes in
+        const V3 lo{std::min(q.a.x, q.b.x) - (q.along_x ? 0.0 : q.half), std::min(q.a.y, q.b.y) - (q.along_x ? q.half : 0.0), 0};
+        const V3 hi{std::max(q.a.x, q.b.x) + (q.along_x ? 0.0 : q.half), std::max(q.a.y, q.b.y) + (q.along_x ? q.half : 0.0), q.height};
+        const double mid_x = (lo.x + hi.x) / 2, mid_y = (lo.y + hi.y) / 2;
+        const int rib = 4;
+        so.box(lo, hi, [=](const Surf& f) -> Paint {
+            if (cut(f)) return Paint{kAir, 0};
+            const int along = static_cast<int>(std::floor(q.along_x ? f.p.x : f.p.y));
+            if (f.face == Face::top) {
+                const double across = q.along_x ? f.p.y - mid_y : f.p.x - mid_x;
+                if (std::fabs(across) < S.pick(0.6, 1.0, 1.0)) return Paint{kConduitDark, 2};  // the channel, unlit
+                int tone = across < -q.half + 1 ? 7 : (across > q.half - 1 ? 3 : 6);
+                if (floor_mod(along, rib) == 0 && std::fabs(across) <= q.half - 1) tone -= 1;
+                return Paint{kConduitCase, tone};
+            }
+            return Paint{kConduitDark, f.p.z > q.height - 1 ? 5 : (floor_mod(along, rib) == 0 ? 2 : (f.p.z < 1 ? 3 : 4))};
+        });
+    };
+    for (const Part& q : inside) draw(q);
+    const int first_beyond = so.count();
+    for (const Part& q : beyond) draw(q);
+    return first_beyond;
+}
+
+Image drawn_object(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, const std::vector<Inlet>& inlets) {
     const ObjectDef* d = object_def(s.kind);
     Pic p(S.T * s.w, S.T * s.h, S.px(d->info.reach));
     Look look = look_of(tint, weather, frame, s.seed);
     look.tile = S.T;
+    look.inlets = inlets;
     d->draw(S, p, s, look);
     return render(p.c, inks, sprite_smoothing(S.T));
 }
@@ -145,6 +253,13 @@ bool check_object(const Building& b, int W, int H, std::string& error) {
                 (many ? b.kind + " are " : (vowel ? "an " : "a ") + b.kind + " is ") + sizes;
         return false;
     }
+    if (d->refuse) {
+        const std::string why = d->refuse(b);
+        if (!why.empty()) {
+            error = name + " is " + std::to_string(b.w) + " x " + std::to_string(b.h) + " tiles; " + why;
+            return false;
+        }
+    }
     if (b.x < 0 || b.y < 0 || b.x + b.w > W || b.y + b.h > H) {
         error = name + " (" + std::to_string(b.w) + " x " + std::to_string(b.h) + " tiles) does not lie inside the map of " + std::to_string(W) + " x " +
                 std::to_string(H) + " tiles";
@@ -178,7 +293,13 @@ Image draw_object(const Building& b, const Tint& tint, uint64_t map_seed, int we
 
 std::vector<Box> object_ground(const Building& b) { return {{b.x, b.y, b.x + b.w, b.y + b.h}}; }
 
-bool object_takes_pipes(std::string_view kind) { return kind == "boiler" || kind == "tank" || kind == "engine" || kind == "machine"; }
+bool object_takes_line(std::string_view kind, std::string_view line) {
+    if (line == "pipe") return kind == "boiler" || kind == "tank" || kind == "engine" || kind == "machine";
+    if (line == "conduit") return kind == "console" || kind == "rack" || kind == "coil" || kind == "machine";
+    return false;
+}
+
+bool object_takes_pipes(std::string_view kind) { return object_takes_line(kind, "pipe"); }
 
 bool object_moves(const Building& b, const Tint& tint, uint64_t map_seed) {
     const Building s = settled_object(b, map_seed);
@@ -192,14 +313,15 @@ int object_frames(const std::vector<Building>& objects, const Tint& tint, uint64
     return 1;
 }
 
-std::vector<uint8_t> object_keep_out(const std::vector<Building>& objects, int W, int H, const Tint& tint, uint64_t map_seed, int weather, int tile) {
+std::vector<uint8_t> object_keep_out(const std::vector<Building>& objects, int W, int H, const Tint& tint, uint64_t map_seed, int weather, int tile,
+                                     const std::vector<ObjectInlet>& inlets) {
     const int T = scale_of(tile).T, wide = W * T, high = H * T;
     std::vector<uint8_t> out(static_cast<std::size_t>(std::max(0, wide)) * static_cast<std::size_t>(std::max(0, high)), 0);
     if (objects.empty() || out.empty()) return out;
     // every pixel the objects draw in some frame of their loop, with their shadows and their steam
     const int frames = object_frames(objects, tint, map_seed);
     for (int f = 0; f < frames; ++f) {
-        const Image drawn = draw_standing({}, objects, W, H, tint, map_seed, weather, f, tile);
+        const Image drawn = draw_standing({}, objects, W, H, tint, map_seed, weather, f, tile, inlets);
         for (int y = 0; y < high; ++y)
             for (int x = 0; x < wide; ++x)
                 if ((drawn.get(x, y) >> 24) != 0) out[static_cast<std::size_t>(y) * static_cast<std::size_t>(wide) + static_cast<std::size_t>(x)] = 1;
@@ -208,7 +330,7 @@ std::vector<uint8_t> object_keep_out(const std::vector<Building>& objects, int W
 }
 
 Image draw_standing(const std::vector<Building>& buildings, const std::vector<Building>& objects, int W, int H, const Tint& tint, uint64_t map_seed, int weather,
-                    int frame, int tile) {
+                    int frame, int tile, const std::vector<ObjectInlet>& inlets) {
     const Scale S = scale_of(tile);
     const int T = S.T, building_margin = S.px(kBuildingReach);
     Image img;
@@ -239,7 +361,24 @@ Image draw_standing(const std::vector<Building>& buildings, const std::vector<Bu
         const Stand& s = all[i];
         if (s.object) {
             const int object_margin = S.px(object_def(s.b.kind)->info.reach);
-            over_at(img, drawn_object(S, s.b, tint, inks, weather, frame), s.b.x * T - object_margin, s.b.y * T - object_margin);
+            // the lines that run on into it: where each meets its rectangle, in its own pixels
+            std::vector<Inlet> its;
+            for (const ObjectInlet& in : inlets) {
+                static const int kDx[4] = {0, 1, 0, -1}, kDy[4] = {-1, 0, 1, 0};
+                int k = 0;
+                while (k < 4 && in.side != (1u << k)) ++k;
+                if (k == 4) continue;
+                const int bi = in.x + kDx[k], bj = in.y + kDy[k];
+                if (bi < s.b.x || bi >= s.b.x + s.b.w || bj < s.b.y || bj >= s.b.y + s.b.h) continue;
+                const LineSection sec = line_section(in.line, T);
+                Inlet inlet;
+                inlet.side = static_cast<uint8_t>(1u << ((k + 2) % 4));  // it comes in by the side that faces the line
+                inlet.conduit = in.line == "conduit";
+                inlet.design = in.design;
+                inlet.at = (k == 0 || k == 2) ? (bi - s.b.x) * T + sec.nx : (bj - s.b.y) * T + sec.ny;
+                its.push_back(inlet);
+            }
+            over_at(img, drawn_object(S, s.b, tint, inks, weather, frame, its), s.b.x * T - object_margin, s.b.y * T - object_margin);
         }
         else over_at(img, drawn(S, s.b, tint, inks, weather, frame, kind_of(s.b.kind)->has_back ? 2 : 0), s.b.x * T - building_margin, s.b.y * T - building_margin);
     }

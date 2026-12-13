@@ -127,10 +127,12 @@ int spoked_wheel(Solids& so, V3 c, double R, double t, int spokes, double turn, 
     return id;
 }
 
-void steam(const Scale& S, Pic& p, double fx, double fy, int frame) {
+void steam(const Scale& S, Pic& p, double fx, double fy, int frame, const Solids& so, double gy) {
     // two puffs in flight, half a loop apart, the second smaller than the first (so that every frame of the loop is
     // another): each is let off at the mouth, rises, swells, drifts east with the wind as the smoke does, and thins
-    // out; at the end of the loop it is gone and the next takes its place
+    // out; at the end of the loop it is gone and the next takes its place. A puff is a round cloud over the mouth:
+    // its middle stands at the depth of the mouth (gy on the ground), its front bulges toward the viewer as a ball
+    // does, and where a solid stands nearer than it (a stack, the valve it rises from) the puff is behind it
     for (int k = 0; k < 2; ++k) {
         const int age = floor_mod(frame - k * (kSmokeFrames / 2), kSmokeFrames);
         if (age >= kSmokeFrames - 1) continue;
@@ -146,11 +148,23 @@ void steam(const Scale& S, Pic& p, double fx, double fy, int frame) {
             }
             return false;
         };
+        // how far the cloud bulges toward the viewer at a pixel: as far as the lobe that bulges most there
+        const auto bulge = [&](int x, int y) {
+            double most = 0;
+            for (const auto& l : lobes) {
+                const double dx = x + 0.5 - l[0], dy = y + 0.5 - l[1], d2 = l[2] * l[2] - dx * dx - dy * dy;
+                if (d2 > 0) most = std::max(most, std::sqrt(d2));
+            }
+            return most;
+        };
         const bool thin = age >= kSmokeFrames - 3;
         const int x0 = cell(cx - 1.7 * r) - 1, x1 = cell(cx + 1.7 * r) + 1, y0 = cell(cy - 1.7 * r) - 1, y1 = cell(cy + 1.7 * r) + 1;
         for (int y = y0; y <= y1; ++y)
             for (int x = x0; x <= x1; ++x) {
                 if (!in(x, y)) continue;
+                // the depth of the cloud's front here: a point of the screen row y + 0.5 over the ground at gy stands
+                // gy - y - 0.5 up, so its depth is twice gy less the row; the bulge brings it nearer
+                if (so.depth(x, y) > 2 * gy - (y + 0.5) + bulge(x, y)) continue;
                 const bool lit = !in(x - 1, y) || !in(x, y - 1), dark = !in(x + 1, y) || !in(x, y + 1);
                 int tone = lit && !dark ? 7 : (dark && !lit ? 4 : 6);
                 if (thin) tone -= 1;
@@ -394,9 +408,10 @@ void draw_boiler(const Scale& S, Pic& p, const Building& b, const Look& look) {
         }
         return metal_at(Metal::iron, f, id, look, -2);
     });
-    finish(so, 0);
-    // ---- steam from the safety valve
-    steam(S, p, q.vx, q.cy - q.vtop - 1.0, look.frame);
+    const int ext = inlets(S, so, b, look);
+    finish(so, 0, ext);
+    // ---- steam from the safety valve: behind what stands nearer than it (the stack, the valve itself)
+    steam(S, p, q.vx, q.cy - q.vtop - 1.0, look.frame, so, q.cy);
 }
 
 int boiler_height(const Scale& S, const Building& b) {
@@ -546,7 +561,8 @@ void draw_tank(const Scale& S, Pic& p, const Building& b, const Look& look) {
     const double step = S.pick(4.0, 6.0, 8.0);
     for (const double x : {q.lx0, q.lx1}) so.rod(V3{x, q.ly, 0}, V3{x, q.ly, top + S.d(1.0)}, rail_r, iron);
     for (double z = step * 0.75; z < q.wall; z += step) so.rod(V3{q.lx0, q.ly, z}, V3{q.lx1, q.ly, z}, rail_r * 0.85, iron);
-    finish(so, 0);
+    const int ext = inlets(S, so, b, look);
+    finish(so, 0, ext);
 }
 
 int tank_height(const Scale& S, const Building& b) {
@@ -633,9 +649,10 @@ void draw_engine(const Scale& S, Pic& p, const Building& b, const Look& look) {
     const uint64_t id = b.seed;
     const uint8_t coat = coat_of(b.paint);
     const bool stone = b.wall == 0;
-    const double dir = q.east ? 1.0 : -1.0;
     const auto iron = [=](const Surf& f) { return metal_at(Metal::iron, f, id, look); };
-    const auto steel = [=](const Surf& f) { return metal_at(Metal::steel, f, id ^ 0x77, Look{0, 0, false, false, id}, 1); };  // polished: it does not rust
+    Look polished;  // polished: it does not rust
+    polished.seed = id;
+    const auto steel = [=](const Surf& f) { return metal_at(Metal::steel, f, id ^ 0x77, polished, 1); };
     // ---- the bed: blocks of dressed stone, or cast iron with a lit edge and bolts along it
     const int block = S.pick(8, 12, 16), crs = S.pick(4, 4, 5);
     so.box(V3{q.bx0, q.by0, 0}, V3{q.bx1, q.by1, q.bz}, [=](const Surf& f) -> Paint {
@@ -693,8 +710,8 @@ void draw_engine(const Scale& S, Pic& p, const Building& b, const Look& look) {
     const double hl = S.d(2.8);
     so.box(V3{q.head - hl, q.py - S.d(1.6), q.wz - gap + 0.3}, V3{q.head + hl, q.py + S.d(1.6), q.wz + gap - 0.3}, iron);
     so.rod(V3{q.head, q.py + S.d(0.5), q.wz}, V3{q.pin_x, q.py + S.d(0.5), q.pin_z}, S.pick(0.9, 1.2, 1.6), steel);
-    (void)dir;
-    finish(so, 0);
+    const int ext = inlets(S, so, b, look);
+    finish(so, 0, ext);
 }
 
 int engine_height(const Scale& S, const Building& b) {
@@ -726,6 +743,7 @@ const ObjectDef& boiler_def() {
         boiler_height,
         always,
         boiler_rounds,
+        nullptr,
     };
     return def;
 }
@@ -739,6 +757,7 @@ const ObjectDef& tank_def() {
         tank_height,
         [](const Building&, const Look&) { return false; },
         tank_rounds,
+        nullptr,
     };
     return def;
 }
@@ -752,6 +771,7 @@ const ObjectDef& engine_def() {
         engine_height,
         always,
         engine_rounds,
+        nullptr,
     };
     return def;
 }

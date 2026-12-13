@@ -48,10 +48,11 @@
 //                                 detail layer, and a map for Tiled
 //   tilegen objects [--out DIR]   objects among the buildings: crates, barrels,
 //                                 street lamps, signs, goods, boilers, tanks,
-//                                 engines and machines, each with all its
-//                                 choices at three sizes in four worlds;
-//                                 generated machines over many seeds; the
-//                                 sample maps with objects; the loops
+//                                 engines, machines, consoles, racks, antennas
+//                                 and coils, each with all its choices at three
+//                                 sizes in four worlds; generated machines of
+//                                 the works and of the station over many
+//                                 seeds; the sample maps with objects; the loops
 //   tilegen gallery [--out DIR]   the pictures of the README (docs/tiles)
 //   tilegen hero [--out DIR]      the hero materials in full colour (32 px)
 //   tilegen lab [--out DIR]       the automata lab: every candidate rule at
@@ -129,9 +130,10 @@ void usage(FILE* f) {
                  "  buildings buildings designed whole from their footprints: the town in every palette and at\n"
                  "           three ages, its smoke in motion; every wall, roof and shape of a house\n"
                  "  objects  objects among the buildings (crates, barrels, lamps, signs, goods, boilers, tanks, engines,\n"
-                 "           machines): every kind with all its choices at 32, 24 and 16 pixels in four worlds and two styles,\n"
-                 "           generated machines over many seeds and sizes, the sample maps with objects, and the loops of\n"
-                 "           lamps at dusk, boilers and engines\n"
+                 "           machines, consoles, racks, antennas, coils): every kind with all its choices at 32, 24 and 16\n"
+                 "           pixels in four worlds and two styles, generated machines of the works and of the station over\n"
+                 "           many seeds and sizes, the sample maps with objects, and the loops of lamps at dusk, boilers,\n"
+                 "           engines, racks, antennas, coils and the cores of machines of the station\n"
                  "  hero     the hero materials in full colour (32 px)\n"
                  "  lab      the automata lab: every candidate rule on labelled sheets\n"
                  "  legacy   the first look prototype (16 px): scenes, swatches, corner sets\n"

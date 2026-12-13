@@ -58,6 +58,15 @@ bool has(const std::string& text, const std::string& part) { return text.find(pa
 
 int alpha(uint32_t colour) { return static_cast<int>(colour >> 24); }
 
+// Does a kind have this size (within its ranges, and not refused: an antenna and a coil are square)?
+bool has_size(const ObjectKind& k, int w, int h) {
+    Building b;
+    b.kind = k.name;
+    b.w = w, b.h = h;
+    std::string why;
+    return check_object(b, 8, 8, why);
+}
+
 // Every object of every kind that its choices and sizes make, at 0, 0; for a kind of many choices and sizes (more
 // than 64 together), every value of every choice and every size at least once, the others turning with them.
 std::vector<Building> every_object() {
@@ -66,13 +75,17 @@ std::vector<Building> every_object() {
         const std::vector<BuildingChoice>& choices = object_choices(k.name);
         std::size_t combos = 1, most = 1;
         for (const BuildingChoice& c : choices) combos *= c.values.size(), most = std::max(most, c.values.size());
-        const int sizes = (k.max_w - k.min_w + 1) * (k.max_h - k.min_h + 1), across = k.max_w - k.min_w + 1;
-        if (combos * static_cast<std::size_t>(sizes) > 64) {
-            const int n = std::max(static_cast<int>(most), sizes);
+        std::vector<std::pair<int, int>> sizes;
+        for (int h = k.min_h; h <= k.max_h; ++h)
+            for (int w = k.min_w; w <= k.max_w; ++w)
+                if (has_size(k, w, h)) sizes.push_back({w, h});
+        const int many = static_cast<int>(sizes.size());
+        if (combos * static_cast<std::size_t>(many) > 64) {
+            const int n = std::max(static_cast<int>(most), many);
             for (int t = 0; t < n; ++t) {
                 Building b;
                 b.kind = k.name;
-                b.w = k.min_w + (t % sizes) % across, b.h = k.min_h + (t % sizes) / across;
+                b.w = sizes[static_cast<std::size_t>(t % many)].first, b.h = sizes[static_cast<std::size_t>(t % many)].second;
                 b.seed = 11 + out.size();
                 for (std::size_t c = 0; c < choices.size(); ++c) *object_choice(b, choices[c].key) = static_cast<int>((static_cast<std::size_t>(t) + c) % choices[c].values.size());
                 out.push_back(b);
@@ -83,6 +96,7 @@ std::vector<Building> every_object() {
         for (bool more = true; more;) {
             for (int w = k.min_w; w <= k.max_w; ++w)
                 for (int h = k.min_h; h <= k.max_h; ++h) {
+                    if (!has_size(k, w, h)) continue;
                     Building b;
                     b.kind = k.name;
                     b.w = w, b.h = h;
@@ -175,8 +189,8 @@ const char* const kPlant =
 
 TEST_SUITE(objects_kinds) {
     const std::vector<Building> all = every_object();
-    CHECK(object_kinds().size() == 9 && all.size() > 150, "%zu kinds of object, %zu objects with their choices", object_kinds().size(), all.size());
-    for (const char* name : {"crate", "barrel", "lamp", "sign", "goods", "boiler", "tank", "engine", "machine"})
+    CHECK(object_kinds().size() == 13 && all.size() > 200, "%zu kinds of object, %zu objects with their choices", object_kinds().size(), all.size());
+    for (const char* name : {"crate", "barrel", "lamp", "sign", "goods", "boiler", "tank", "engine", "machine", "console", "rack", "antenna", "coil"})
         CHECK(find_object_kind(name) != nullptr, "no kind of object called %s", name);
     CHECK(find_object_kind("house") == nullptr && object_choices("hall").empty(), "a building is taken for an object");
     // every value of every choice and every size of every kind is among them
@@ -189,6 +203,7 @@ TEST_SUITE(objects_kinds) {
             }
         for (int w = k.min_w; w <= k.max_w; ++w)
             for (int h = k.min_h; h <= k.max_h; ++h) {
+                if (!has_size(k, w, h)) continue;
                 bool seen = false;
                 for (const Building& b : all) seen = seen || (b.kind == k.name && b.w == w && b.h == h);
                 CHECK(seen, "no %s of %d x %d is checked", k.name, w, h);
@@ -214,20 +229,26 @@ TEST_SUITE(objects_kinds) {
                 const bool same = img.rgba == again.rgba;
                 const bool sized = img.width == b.w * T + 2 * M && img.height == b.h * T + 2 * M;
                 const int stands_high = building_detail::object_def(b.kind)->height(building_detail::scale_of(T), settled_object(b, 5));
-                // what is solid (the object) and what is not (its shadow, its smoothed edge)
-                int x0 = 1 << 20, x1 = -1, y0 = 1 << 20, y1 = -1, shade_out = 0, border = 0;
+                // what is solid (the object) and what is not (its shadow, its smoothed edge); and how far what is solid
+                // reaches across in the rows of its own tiles (above them, in the air, a lamp's arm or a coil's arcs may
+                // reach out over the tiles beside it, within its reach)
+                int x0 = 1 << 20, x1 = -1, y0 = 1 << 20, y1 = -1, gx0 = 1 << 20, gx1 = -1, shade_out = 0, border = 0;
                 for (int y = 0; y < img.height; ++y)
                     for (int x = 0; x < img.width; ++x) {
                         const int a = alpha(img.get(x, y));
                         if (a == 0) continue;
                         const int gx = x - M, gy = y - M;  // in pixels of its rectangle
                         border += x == 0 || y == 0 || x == img.width - 1 || y == img.height - 1;
-                        if (a == 255) x0 = std::min(x0, gx), x1 = std::max(x1, gx), y0 = std::min(y0, gy), y1 = std::max(y1, gy);
-                        else shade_out += gx < -reach || gy < -M || gx >= b.w * T + reach || gy >= b.h * T + reach;
+                        if (a == 255) {
+                            x0 = std::min(x0, gx), x1 = std::max(x1, gx), y0 = std::min(y0, gy), y1 = std::max(y1, gy);
+                            if (gy >= 0) gx0 = std::min(gx0, gx), gx1 = std::max(gx1, gx);
+                        } else {
+                            shade_out += gx < -reach || gy < -M || gx >= b.w * T + reach || gy >= b.h * T + reach;
+                        }
                     }
                 // it stands on its ground: its lowest row on the last row of its tiles, nothing below them or beside them;
                 // what stands up no higher than its kind says it stands, and that within its reach
-                const bool stands = y1 >= (b.h - 1) * T && y1 < b.h * T && x0 >= -1 && x1 <= b.w * T;
+                const bool stands = y1 >= (b.h - 1) * T && y1 < b.h * T && gx0 >= -1 && gx1 <= b.w * T;
                 const bool high_enough = -y0 <= stands_high && stands_high <= M;
                 const bool ok = same && sized && border == 0 && shade_out == 0 && stands && high_enough && x1 >= 0;
                 if (!ok && ++broken <= 12)

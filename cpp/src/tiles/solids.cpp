@@ -155,6 +155,17 @@ bool Solids::span(const Shape& s, const V3& o, const V3& d, Span& sp) const {
             half(sp, V3{0, 0, -1}, -z0, o, d, kOtherFace);
             break;
         }
+        case Shape::wedge: {
+            // a box whose top is the plane through its south edge at hi.z and its north edge at its back
+            const double k = (s.h - s.b.z) / std::max(1e-9, s.b.y - s.a.y);
+            half(sp, V3{0, k, 1}, s.b.z + k * s.b.y, o, d, kTopFace);
+            half(sp, V3{0, 1, 0}, s.b.y, o, d, kSouthFace);
+            half(sp, V3{1, 0, 0}, s.b.x, o, d, kOtherFace);
+            half(sp, V3{-1, 0, 0}, -s.a.x, o, d, kOtherFace);
+            half(sp, V3{0, -1, 0}, -s.a.y, o, d, kOtherFace);
+            half(sp, V3{0, 0, -1}, -s.a.z, o, d, kOtherFace);
+            break;
+        }
         case Shape::rod: {
             // within r of its axis (the parts of the ray and of the way to it across the axis), between its ends
             const V3& ax = s.axis;
@@ -286,6 +297,17 @@ int Solids::pyramid(V3 foot, double half_w, double half_d, double h, const Skin&
     return add(std::move(s), skin);
 }
 
+int Solids::wedge(V3 lo, V3 hi, double back, const Skin& skin) {
+    Shape s;
+    s.type = Shape::wedge;
+    s.a = lo;
+    s.b = hi;
+    s.h = back;
+    s.lo = lo;
+    s.hi = V3{hi.x, hi.y, std::max(hi.z, back)};
+    return add(std::move(s), skin);
+}
+
 int Solids::disc(V3 centre, double r, const Skin& skin, double hole) {
     Shape s;
     s.type = Shape::disc;
@@ -380,9 +402,10 @@ void Solids::draw(int id, const Skin& skin) {
                 seen = true;
                 switch (s.type) {
                     case Shape::box:
+                    case Shape::wedge:
                         if (sp.face == kTopFace) {
                             f.face = Face::top;
-                            f.n = V3{0, 0, 1};
+                            f.n = s.type == Shape::box ? V3{0, 0, 1} : unit(V3{0, (s.h - s.b.z) / std::max(1e-9, s.b.y - s.a.y), 1});
                             f.u = f.p.x - s.a.x;
                             f.v = f.p.y - s.a.y;
                         } else {

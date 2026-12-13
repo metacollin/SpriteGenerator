@@ -110,6 +110,15 @@ Inks building_inks(const Tint& t) {
     k.add(ramp_of(t, Stuff::stone, 0.470, 0.048, 105, 0.9));
     k.add(ramp_of(t, Stuff::white, 0.780, 0.045, 225, 0.8));
     k.add(ramp_of(t, Stuff::metal, 0.520, 0.016, 235, 1.0));
+    // the lines that run on into objects, as the lines have them
+    const Inks copper = line_detail::pipe_line_inks(t, 1), iron = line_detail::pipe_line_inks(t, 0), conduit = line_detail::conduit_line_inks(t, 0);
+    k.add(copper.ramps[1]);
+    k.add(copper.ramps[3]);
+    k.add(copper.ramps[4]);
+    k.add(iron.ramps[1]);
+    k.add(iron.ramps[3]);
+    k.add(conduit.ramps[1]);
+    k.add(conduit.ramps[2]);
     return k;
 }
 

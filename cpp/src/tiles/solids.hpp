@@ -134,6 +134,11 @@ public:
     int pyramid(V3 foot, double half_w, double half_d, double h, const Skin& skin);
     // A level disc round its middle, or a ring with a hole.
     int disc(V3 centre, double r, const Skin& skin, double hole = 0);
+    // A box from corner lo to corner hi whose top slopes: it rises from hi.z
+    // along its south edge to `back` along its north edge (the desk of a
+    // console). Its top (Face::top, its normal leaning toward the south) and
+    // its south face show; u and v as on a box.
+    int wedge(V3 lo, V3 hi, double back, const Skin& skin);
     // Where a shape is open, for the light and the shadows: a spoked wheel is
     // a disc to the rays of the pixels (its skin leaves the gaps out), and
     // here it lets the light through between its spokes. `where` is asked of
@@ -145,6 +150,8 @@ public:
     void floor(double y0, double z0, double slope);
 
     int count() const { return static_cast<int>(shapes_.size()); }
+    // The picture it draws on.
+    Pic& pic() { return p_; }
     // What a pixel shows: its depth (gy + z; lowest() where no shape is) and
     // the number of its shape (-1 where none is).
     double depth(int x, int y) const;
@@ -171,9 +178,9 @@ public:
 
 private:
     struct Shape {
-        enum Type : uint8_t { box, cylinder, lying_x, lying_y, revolve, pyramid, disc, rod } type = box;
-        V3 a, b;               // box: lo, hi; cylinder, revolve, pyramid: the foot; lying, rod: its ends; disc: its middle
-        double r = 0, h = 0;   // radius (pyramid: half width), height (pyramid: half depth in b.x; rod: its length)
+        enum Type : uint8_t { box, cylinder, lying_x, lying_y, revolve, pyramid, disc, rod, wedge } type = box;
+        V3 a, b;               // box, wedge: lo, hi; cylinder, revolve, pyramid: the foot; lying, rod: its ends; disc: its middle
+        double r = 0, h = 0;   // radius (pyramid: half width), height (pyramid: half depth in b.x; rod: its length; wedge: its back)
         V3 axis, across;       // a rod: the way from a to b, and the way round it that u starts from (both of length 1)
         double hole = 0;
         Profile profile;

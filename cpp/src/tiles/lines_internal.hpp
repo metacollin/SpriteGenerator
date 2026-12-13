@@ -142,6 +142,12 @@ const KindDef& rails_kind();
 
 // The weather of a ramp of wood: new, worn (greyer), old (grey).
 Ramp wood_ramp(const Tint& t, int weather, double light = 0.0);
+// The inks of a pipe and of a conduit of a design (ramp 0 without colour; a
+// pipe: its body, its fittings, its body weathered and more weathered; a
+// conduit: its casing, its dark, its light, its glass, its grime), for what
+// is joined to them in their colours (the inlet of an object).
+Inks pipe_line_inks(const Tint& t, int design);
+Inks conduit_line_inks(const Tint& t, int design);
 // Ramps that every kind may use.
 Ramp snow_ramp(const Tint& t);
 

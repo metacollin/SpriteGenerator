@@ -106,10 +106,16 @@ std::vector<Building> works_buildings(uint64_t seed, const Staging& g);
 std::vector<Building> works_objects(uint64_t seed, const Staging& g);
 // A station for station_grounds(): plating with two rows of modules
 // (station_buildings()), their fronts on decks with loops of light in them,
-// a deck from north to south across both rows, and a pit under a grating
-// with a walk of tread plate round it.
+// a deck from north to south across both rows and down through a yard below
+// them, and a pit under a grating with a walk of tread plate round it, among
+// the lower row. 28 x 26 tiles.
 TileMap station_map(uint64_t seed, const Staging& g);
 std::vector<Building> station_buildings(uint64_t seed, const Staging& g);
+// The station's yard (see objects.hpp): consoles, racks, a lattice mast and
+// a smaller antenna, a coil and machines of the station in a row, their
+// fronts on one line, a tile apart (the coil two), off the deck; each but the
+// antennas met by a conduit (see station_lines()).
+std::vector<Building> station_objects(uint64_t seed, const Staging& g);
 // A walled town for town_grounds(): a rampart round a court (see
 // walled_buildings()), a moat round the rampart and a causeway over it to the
 // gate; in the court a street with a row of houses on it, a square of mosaic
@@ -130,7 +136,9 @@ std::vector<Building> walled_buildings(uint64_t seed, const Staging& g);
 // first at the edge of the yard, with a branch of a tile up to the middle of
 // each machine's front, where it ends and runs on into it), and poles with
 // wires along the far bank. The
-// station: conduits across the plating. The mine (for badlands_grounds()): a
+// station: conduits across the plating, and in its yard a main along the
+// front of its objects with a branch of a tile up into each that takes one.
+// The mine (for badlands_grounds()): a
 // mesa along the top with two adits, tracks from them down to a loading yard
 // of cobbles, with a siding and buffer stops; poles beside the tracks, and a
 // line of them from north to south over the siding by the east edge.

@@ -49,6 +49,9 @@ enum : uint8_t {
     kSack, kBulb, kWhite,                                     // hessian; the light of a bulb; white paint
     kGrime, kSky,                                             // grime and moss on objects, as they read in every biome; glass that shows the sky
     kSteel,                                                   // iron plate and bright steel: the drums of boilers, the rods of engines
+    // the lines that run on into objects, in their own colours (the inlets of objects): a pipe of copper, turned
+    // brown, turned green; one of iron, rusted; the casing of a conduit and its dark
+    kPipeCopper, kPipeBrown, kPipeGreen, kPipeIron, kPipeRust, kConduitCase, kConduitDark,
 };
 
 // What is drawn that stands: not the air, not a shadow on the ground.

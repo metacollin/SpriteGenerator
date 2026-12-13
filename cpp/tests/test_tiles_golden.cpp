@@ -22,8 +22,9 @@
 //   lines/<map>/..., poles/<map>/...  the lines of a map drawn whole (see lines.hpp), and its poles
 //   lineset/<kind>/...                static sets of lines: sheet, JSON, Tiled tileset with its edge set
 //   objects/<kind>/..., standing/...  every object kind in its choices (boilers, tanks, engines and generated
-//                                     machines too), and what stands on the sample maps that have objects (their
-//                                     buildings and objects drawn together)
+//                                     machines, of the works and of the station; consoles, racks, antennas, coils),
+//                                     and what stands on the sample maps that have objects (their buildings and
+//                                     objects drawn together, with the inlets of the lines that run into them)
 // Every row but the styled ones is made in the classic style (style 0), so that
 // a round of styles shows that it left the classic look alone.
 #include <cinttypes>
@@ -93,7 +94,7 @@ void spec_rows(Rows& out, const std::string& name, const MapSpec& spec, std::ini
     if (!spec.objects.empty())
         for (const int f : frames)
             out.push_back({"standing/" + name + tail + "/f" + std::to_string(f),
-                           add(kStart, draw_standing(spec.buildings, spec.objects, spec.W, spec.H, tint, spec.seed, spec.weather, f, spec.tile))});
+                           add(kStart, draw_standing(spec.buildings, spec.objects, spec.W, spec.H, tint, spec.seed, spec.weather, f, spec.tile, map_inlets(spec)))});
     for (std::size_t k = 0; k < spec.lines.size(); ++k) {
         LineLook look;
         look.kind = spec.lines[k].kind;
@@ -282,6 +283,20 @@ Rows compute_rows() {
             {"machine", 3, 2, {{"body", "upright"}, {"metal", "copper"}, {"paint", "blue"}}},
             {"machine", 4, 3, {{"body", "lying"}, {"metal", "brass"}, {"paint", "red"}}},
             {"machine", 1, 1, {{"body", "box"}, {"metal", "copper"}, {"paint", "ochre"}}},
+            {"machine", 2, 2, {{"body", "box"}, {"metal", "iron"}, {"paint", "blue"}, {"make", "station"}}},
+            {"machine", 3, 2, {{"body", "lying"}, {"metal", "copper"}, {"paint", "green"}, {"make", "station"}}},
+            {"machine", 2, 3, {{"body", "upright"}, {"metal", "brass"}, {"paint", "red"}, {"make", "station"}}},
+            {"console", 2, 1, {{"screens", "row"}, {"shows", "text"}, {"light", "cyan"}, {"make", "light"}}},
+            {"console", 3, 2, {{"screens", "wide"}, {"shows", "trace"}, {"light", "amber"}, {"make", "dark"}}},
+            {"console", 1, 1, {{"screens", "row"}, {"shows", "grid"}, {"light", "lime"}, {"make", "light"}}},
+            {"rack", 2, 1, {{"rule", "30"}, {"light", "cyan"}, {"doors", "solid"}, {"make", "light"}}},
+            {"rack", 4, 1, {{"rule", "110"}, {"light", "amber"}, {"doors", "mesh"}, {"make", "dark"}}},
+            {"rack", 1, 1, {{"rule", "30"}, {"light", "lime"}, {"doors", "mesh"}, {"make", "light"}}},
+            {"antenna", 2, 2, {{"make", "mast"}, {"light", "red"}, {"paint", "bands"}}},
+            {"antenna", 1, 1, {{"make", "whip"}, {"light", "amber"}, {"paint", "plain"}}},
+            {"antenna", 2, 2, {{"make", "array"}, {"light", "red"}, {"paint", "plain"}}},
+            {"coil", 1, 1, {{"base", "box"}, {"wire", "copper"}, {"arcs", "cyan"}}},
+            {"coil", 2, 2, {{"base", "drum"}, {"wire", "brass"}, {"arcs", "white"}}},
         };
         for (const Show& sh : shows) {
             Building b;

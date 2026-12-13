@@ -1,8 +1,10 @@
 // tilegen: objects that stand among the buildings (`tilegen objects`): a sheet
 // per kind with every choice, at 32, 24 and 16 pixels in four worlds and two
 // styles; contact sheets of generated machines over many seeds and sizes, at
-// 32 and at 16 pixels; the sample maps that have objects; the loops of the
-// lamps at dusk, of a boiler's steam and of an engine.
+// 32 and at 16 pixels, of the works and of the station; the sample maps that
+// have objects; the loops of the lamps at dusk, of a boiler's steam, of an
+// engine, of the lights of racks, the light of an antenna, the arcs of a coil
+// and the cores of machines of the station.
 #include <algorithm>
 #include <cstdio>
 #include <string>
@@ -170,6 +172,77 @@ std::vector<Show> shows(uint64_t seed) {
         out.push_back(s);
     }
     {
+        Show s{"console", 22, 7, "station", 1, {}, "one wide screen, a row; text, a trace, a grid; cyan, amber, lime; light and dark: at 1 x 1, 2 x 1, 3 x 1, 1 x 2, 2 x 2, 3 x 2"};
+        const struct {
+            int w, h;
+            const char* screens;
+            const char* shows;
+            const char* light;
+            const char* make;
+        } kinds[] = {{1, 1, "row", "text", "cyan", "light"}, {2, 1, "wide", "trace", "amber", "dark"}, {3, 1, "row", "grid", "lime", "light"},
+                     {1, 2, "wide", "grid", "amber", "light"}, {2, 2, "row", "text", "lime", "dark"},   {3, 2, "wide", "text", "cyan", "dark"},
+                     {2, 1, "row", "trace", "cyan", "light"}};
+        int x = 1;
+        for (const auto& k : kinds) {
+            s.objects.push_back(object("console", x, 6 - k.h, k.w, k.h, {{"screens", k.screens}, {"shows", k.shows}, {"light", k.light}, {"make", k.make}},
+                                       seed * 79 + static_cast<uint64_t>(x)));
+            x += k.w + 1;
+        }
+        s.W = x;
+        out.push_back(s);
+    }
+    {
+        Show s{"rack", 22, 6, "station", 1, {}, "rule 30, rule 110; cyan, amber, lime; doors solid, mesh; light and dark: at 1 x 1 to 4 x 1"};
+        const struct {
+            int w;
+            const char* rule;
+            const char* light;
+            const char* doors;
+            const char* make;
+        } kinds[] = {{1, "30", "cyan", "solid", "light"}, {2, "110", "amber", "mesh", "dark"}, {3, "30", "lime", "mesh", "light"},
+                     {4, "110", "cyan", "solid", "dark"}, {4, "30", "amber", "solid", "light"}, {2, "30", "lime", "mesh", "dark"}};
+        int x = 1;
+        for (const auto& k : kinds) {
+            s.objects.push_back(object("rack", x, 4, k.w, 1, {{"rule", k.rule}, {"light", k.light}, {"doors", k.doors}, {"make", k.make}}, seed * 83 + static_cast<uint64_t>(x)));
+            x += k.w + 1;
+        }
+        s.W = x;
+        out.push_back(s);
+    }
+    {
+        Show s{"antenna", 20, 9, "station", 1, {}, "a lattice mast, a whip, an array of rods; a red light, amber; plain, in bands: at 1 x 1 and 2 x 2"};
+        const struct {
+            int w;
+            const char* make;
+            const char* light;
+            const char* paint;
+        } kinds[] = {{2, "mast", "red", "bands"}, {1, "mast", "amber", "plain"}, {1, "whip", "red", "plain"},
+                     {2, "whip", "amber", "bands"}, {1, "array", "red", "plain"}, {2, "array", "amber", "bands"}};
+        int x = 1;
+        for (const auto& k : kinds) {
+            s.objects.push_back(object("antenna", x, 8 - k.w, k.w, k.w, {{"make", k.make}, {"light", k.light}, {"paint", k.paint}}, seed * 89 + static_cast<uint64_t>(x)));
+            x += k.w + 1;
+        }
+        s.W = x;
+        out.push_back(s);
+    }
+    {
+        Show s{"coil", 15, 7, "station", 1, {}, "a base of plating, a drum; wound with copper, brass; arcs cyan, white: at 1 x 1 and 2 x 2"};
+        const struct {
+            int w;
+            const char* base;
+            const char* wire;
+            const char* arcs;
+        } kinds[] = {{1, "box", "copper", "cyan"}, {2, "drum", "brass", "white"}, {1, "drum", "copper", "white"}, {2, "box", "copper", "cyan"}};
+        int x = 1;
+        for (const auto& k : kinds) {
+            s.objects.push_back(object("coil", x, 6 - k.w, k.w, k.w, {{"base", k.base}, {"wire", k.wire}, {"arcs", k.arcs}}, seed * 97 + static_cast<uint64_t>(x)));
+            x += k.w + 2;
+        }
+        s.W = x;
+        out.push_back(s);
+    }
+    {
         Show s{"goods", 17, 6, "works", 2, {}, "1 x 1, 2 x 1, 3 x 1, 2 x 2, 3 x 2; highest 3, 2, 3, 2, 3"};
         const struct {
             int w, h;
@@ -227,31 +300,38 @@ void run_objects(const Options& o) {
         save(dir + name + ".png", make_sheet(std::string(s.kind) + ": " + kind->note + " (" + s.what + ")", items, so));
         std::printf("%s.png  %zu pictures\n", name.c_str(), items.size());
     }
-    // Generated machines over many seeds and sizes, each on a patch of concrete, at 32 and at 16 pixels.
-    {
+    // Generated machines over many seeds and sizes, each on a patch of concrete (the works) or of plating (the station),
+    // at 32 and at 16 pixels; those of the station by day and, every fourth, at dusk.
+    for (const bool station : {false, true}) {
         const std::pair<int, int> sizes[] = {{2, 2}, {1, 1}, {3, 2}, {2, 1}, {4, 3}, {3, 3}, {2, 3}, {4, 2}, {3, 1}, {1, 2}};
         for (const int T : {32, 16}) {
             std::vector<SheetItem> items;
             for (int k = 0; k < 40; ++k) {
                 const auto [w, h] = sizes[k % 10];
-                Show s{"machine", w + 2, h + 4, "works", 2, {}, ""};
-                s.objects.push_back(object("machine", 1, 3, w, h, {}, seed * 1000 + static_cast<uint64_t>(k + 1)));
+                Show s{"machine", w + 2, h + 4, station ? "station" : "works", static_cast<uint8_t>(station ? 1 : 2), {}, ""};
+                if (station) s.objects.push_back(object("machine", 1, 3, w, h, {{"make", "station"}}, seed * 1000 + static_cast<uint64_t>(k + 1)));
+                else s.objects.push_back(object("machine", 1, 3, w, h, {}, seed * 1000 + static_cast<uint64_t>(k + 1)));
                 const Building settled = settled_object(s.objects[0], seed);
                 std::string what;
-                for (const BuildingChoice& c : object_choices("machine")) what += std::string(what.empty() ? "" : ", ") + c.values[static_cast<std::size_t>(object_choice(settled, c.key))];
-                items.push_back({shown(s, kWorlds[k % 4 == 3 ? 1 : 0], T, seed), {"seed " + std::to_string(settled.seed % 100000) + ", " + std::to_string(w) + " x " + std::to_string(h), what},
+                for (const BuildingChoice& c : object_choices("machine")) {
+                    if (std::string(c.key) == "make") continue;
+                    what += std::string(what.empty() ? "" : ", ") + c.values[static_cast<std::size_t>(object_choice(settled, c.key))];
+                }
+                const World world = station ? (k % 4 == 3 ? World{"twilight", 0, 1} : World{"temperate", 0, 1}) : kWorlds[k % 4 == 3 ? 1 : 0];
+                items.push_back({shown(s, world, T, seed), {"seed " + std::to_string(settled.seed % 100000) + ", " + std::to_string(w) + " x " + std::to_string(h), what},
                                  T == 16 ? 2 : 1});
             }
             SheetOptions mo = so;
             mo.columns = 8;
             mo.zoom = 1;
-            const std::string name = "objects_machines" + std::string(T == 32 ? "" : "_t16");
-            save(dir + name + ".png", make_sheet("Generated machines: 40 seeds and ten sizes, at " + std::to_string(T) + " pixels" + (T == 16 ? " (twice as large)" : ""), items, mo));
+            const std::string name = std::string(station ? "objects_station_machines" : "objects_machines") + (T == 32 ? "" : "_t16");
+            const std::string title = station ? "Machines of the station (make station): 40 seeds and ten sizes, at " : "Generated machines: 40 seeds and ten sizes, at ";
+            save(dir + name + ".png", make_sheet(title + std::to_string(T) + " pixels" + (T == 16 ? " (twice as large)" : "") + (station ? "; every fourth at dusk" : ""), items, mo));
             std::printf("%s.png  %zu machines\n", name.c_str(), items.size());
         }
     }
     // The sample maps with objects, at 32, 24 and 16 pixels.
-    for (const char* scene : {"works", "town", "mine"}) {
+    for (const char* scene : {"works", "town", "mine", "station"}) {
         MapSpec spec;
         if (!sample_map(scene, seed, spec)) continue;
         spec.style = 0;
@@ -303,6 +383,46 @@ void run_objects(const Options& o) {
             save_animation(dir + name, frames, kFrameMs / 10);
             std::printf("%s.gif (and .png)  %s in its loop, %d frames\n", name.c_str(), boiler ? "boilers letting off steam, by day and at dusk" : "engines turning", kSmokeFrames);
         }
+    }
+    // The loops of the station, by day and at dusk, at 32 pixels and at 16: the lights of racks (rule 30 and 110), the
+    // light of an antenna, the arcs of coils, the cores of machines of the station.
+    {
+        struct Loop {
+            const char* name;
+            const char* what;
+            int W, H;
+            std::vector<Building> objects;
+        };
+        std::vector<Loop> loops;
+        loops.push_back({"rack", "racks: their lights run by rule 30 and 110 on rings, a generation a frame, each row a generation on", 14, 4,
+                         {object("rack", 1, 2, 3, 1, {{"rule", "30"}, {"light", "lime"}}, seed * 83 + 1), object("rack", 5, 2, 4, 1, {{"rule", "30"}, {"light", "amber"}}, seed * 83 + 2),
+                          object("rack", 10, 2, 2, 1, {{"rule", "110"}, {"light", "cyan"}}, seed * 83 + 3), object("rack", 13, 2, 1, 1, {{"rule", "110"}, {"light", "lime"}}, seed * 83 + 4)}});
+        loops.push_back({"antenna", "antennas: one light at the top that blinks", 10, 8,
+                         {object("antenna", 1, 5, 2, 2, {{"make", "mast"}, {"paint", "bands"}}, seed * 89 + 1), object("antenna", 4, 6, 1, 1, {{"make", "whip"}}, seed * 89 + 2),
+                          object("antenna", 6, 5, 2, 2, {{"make", "array"}, {"light", "amber"}}, seed * 89 + 3)}});
+        loops.push_back({"coil", "coils: arcs grown by diffusion-limited aggregation, new each frame", 9, 6,
+                         {object("coil", 1, 3, 2, 2, {{"arcs", "cyan"}}, seed * 97 + 1), object("coil", 5, 4, 1, 1, {{"arcs", "white"}}, seed * 97 + 2)}});
+        loops.push_back({"core", "machines of the station: cores that glow by a cyclic automaton", 12, 5,
+                         {object("machine", 1, 2, 2, 2, {{"make", "station"}, {"body", "box"}, {"paint", "blue"}}, seed * 101 + 11),
+                          object("machine", 4, 2, 3, 2, {{"make", "station"}, {"body", "lying"}, {"paint", "green"}}, seed * 101 + 12),
+                          object("machine", 8, 1, 3, 3, {{"make", "station"}, {"body", "upright"}, {"paint", "ochre"}, {"metal", "copper"}}, seed * 101 + 13)}});
+        const World day{"temperate", 0, 1}, dusk{"twilight", 0, 1};
+        for (const Loop& l : loops)
+            for (const int T : {32, 16}) {
+                Show s{l.name, l.W, l.H, "station", 1, l.objects, ""};
+                std::vector<Image> frames;
+                for (int f = 0; f < kSmokeFrames; ++f) {
+                    const Image a = shown(s, day, T, seed, f), b = shown(s, dusk, T, seed, f);
+                    Image both;
+                    both.resize(a.width, a.height * 2);
+                    blit(both, a, 0, 0);
+                    blit(both, b, 0, a.height);
+                    frames.push_back(upscale(both, T == 16 ? 4 : 2));
+                }
+                const std::string name = std::string("objects_") + l.name + "_loop" + (T == 32 ? "" : "_t16");
+                save_animation(dir + name, frames, kFrameMs / 10);
+                std::printf("%s.gif (and .png)  %s, by day and at dusk, %d frames\n", name.c_str(), l.what, kSmokeFrames);
+            }
     }
 }
 

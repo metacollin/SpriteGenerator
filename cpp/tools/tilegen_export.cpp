@@ -490,13 +490,15 @@ void run_gallery(const Options& o) {
     report("works.png", render_map(sample("works", seed, "temperate")),
            "works: halls of brick and iron with stacks; in the yard a boiler, a tank, an engine and machines fed by copper pipes; a canal with a quay");
     {
+        // the foot of the lower row of modules, its deck, and the yard below it: a rack, a coil, the deck from north to
+        // south, a machine of the station, and their conduits
         const MapSpec station = sample("station", seed, "temperate");
         std::vector<Image> frames;
-        for (int f = 0; f < kSmokeFrames; ++f) frames.push_back(crop(render_map(station, f), 0, 0, 16 * 32, 10 * 32));
+        for (int f = 0; f < kSmokeFrames; ++f) frames.push_back(crop(render_map(station, f), 2 * 32, 15 * 32, 16 * 32, 10 * 32));
         std::vector<ApngFrame> apng;
         for (const Image& f : frames) apng.push_back({&f, static_cast<uint16_t>(kFrameMs), 1000});
         if (!write_file(dir + "station.png", encode_apng(apng))) fail("cannot write " + dir + "station.png");
-        std::printf("%-22s %4d x %-4d %s\n", "station.png", frames[0].width, frames[0].height, "a piece of the station, in motion (animated PNG)");
+        std::printf("%-22s %4d x %-4d %s\n", "station.png", frames[0].width, frames[0].height, "a piece of the station and its yard, in motion (animated PNG)");
     }
     // The water in motion: a piece of the coast, all frames of the loop.
     {
@@ -586,6 +588,27 @@ void run_gallery(const Options& o) {
         for (int i = 1; i <= 11; ++i) pipe.on[static_cast<std::size_t>(6 * plant.W + i)] = 1;  // along the front, up into the engine's middle
         pipe.on[static_cast<std::size_t>(6 * plant.W + 11)] = 0;
         plant.lines = {pipe};
+        // the station: consoles, racks, an antenna of each make, coils and machines of the station, a conduit along their
+        // fronts with a branch up into each that takes one
+        MapSpec station = everyday;
+        station.W = 31;
+        station.H = 8;
+        station.layers = {{"station", std::vector<uint8_t>(static_cast<std::size_t>(32 * 9), 1)}};
+        station.objects = {object("console", 1, 5, 2, 1, {{"screens", "row"}, {"shows", "grid"}, {"light", "cyan"}}, seed * 103 + 1),
+                           object("console", 4, 4, 3, 2, {{"screens", "wide"}, {"shows", "text"}, {"light", "amber"}, {"make", "dark"}}, seed * 103 + 2),
+                           object("rack", 8, 5, 4, 1, {{"rule", "30"}, {"light", "lime"}}, seed * 103 + 3),
+                           object("antenna", 13, 4, 2, 2, {{"make", "mast"}, {"paint", "bands"}}, seed * 103 + 4),
+                           object("coil", 16, 4, 2, 2, {{"arcs", "cyan"}}, seed * 103 + 5),
+                           object("machine", 20, 4, 2, 2, {{"make", "station"}, {"body", "box"}, {"paint", "blue"}}, seed * 103 + 6),
+                           object("machine", 23, 4, 3, 2, {{"make", "station"}, {"body", "lying"}, {"paint", "green"}}, seed * 103 + 7),
+                           object("antenna", 27, 5, 1, 1, {{"make", "array"}, {"light", "amber"}}, seed * 103 + 8),
+                           object("rack", 29, 5, 1, 1, {{"rule", "110"}, {"light", "cyan"}, {"make", "dark"}}, seed * 103 + 9)};
+        MapLines conduit;
+        conduit.kind = "conduit";
+        conduit.on.assign(static_cast<std::size_t>(station.W * station.H), 0);
+        for (int i = 1; i <= 29; ++i) conduit.on[static_cast<std::size_t>(7 * station.W + i)] = 1;  // a main along the yard
+        for (const int i : {1, 5, 9, 16, 20, 24, 29}) conduit.on[static_cast<std::size_t>(6 * station.W + i)] = 1;  // a branch up into each that takes one
+        station.lines = {conduit};
         std::vector<SheetItem> items;
         const auto panel = [&](MapSpec& spec, int T, const char* biome, int style, const std::string& caption) {
             spec.tile = T;
@@ -599,13 +622,15 @@ void run_gallery(const Options& o) {
         panel(everyday, 32, "twilight", 0, "at dusk, 32 pixels: the lamps lit");
         panel(plant, 32, "temperate", 0, "a boiler, a tank, an engine and generated machines, by day, 32 pixels");
         panel(plant, 32, "twilight", 0, "at dusk: the door of the fire glows; the boiler lets off steam and the engine turns in a loop of eight frames");
+        panel(station, 32, "temperate", 0, "a station: consoles, racks, antennas, a coil and machines, fed by a conduit, by day, 32 pixels");
+        panel(station, 32, "twilight", 0, "at dusk: screens, keys, lights and cores glow; lights run, the beacon blinks, arcs leap in a loop");
         panel(everyday, 16, "temperate", 0, "by day, 16 pixels");
         panel(plant, 16, "temperate", 0, "the plant at 16 pixels");
+        panel(station, 16, "temperate", 0, "the station at 16 pixels");
         panel(plant, 24, "frost", 0, "the plant in frost, 24 pixels");
-        panel(everyday, 24, "autumn", 5, "in autumn, 24 pixels, the style of seed 5");
         page.columns = 1;
-        report("objects.png", make_sheet("Objects: crates, barrels, street lamps, signs and goods; boilers, tanks, engines and machines", items, page),
-               "every kind of object, at 32 pixels by day and at dusk, at 16, in frost and in another style");
+        report("objects.png", make_sheet("Objects: everyday ones, the plant of works, the plant of a station", items, page),
+               "every kind of object, at 32 pixels by day and at dusk, at 16, in frost");
     }
     // Every biome: the same piece of the coast.
     {
