@@ -1789,6 +1789,49 @@ void run_buildings(const Options& o) {
         save(o.out + name, make_sheet("Houses over many seeds, eight of each plan (block, ell, tee, you, tower), at " + std::to_string(T) + " pixels", items, cs));
         std::printf("%s: %zu houses (%d plans that do not fit their rectangles left out)\n", name.c_str() + 1, items.size(), refused);
     }
+    // the details of houses, close: a window, a door, a dormer, a chimney, a ridge, a valley, a gutter, each on a house
+    // that has it, at 32 pixels (four times as large) and at 16 (eight times), so that both show at one size; each house
+    // drawn anew for its size
+    {
+        static const char* const kDetails[] = {"window", "door", "dormer", "chimney", "ridge", "valley", "gutter"};
+        std::vector<SheetItem> items;
+        for (const int T : {32, 16}) {
+            for (int which = 0; which < 7; ++which) {
+                const char* const want = kDetails[which];
+                const std::string name = want;
+                bool found = false;
+                for (uint64_t tries = 0; tries < 400 && !found; ++tries) {
+                    Building house;
+                    house.x = 1, house.y = 1, house.w = 7, house.h = 7;
+                    // (an ell for a valley, the rest on blocks; each on its own wall and roof first, then the others in turn, but
+                    // thatch, which has no gutter)
+                    static const int kWall[7] = {1, 2, 3, 2, 0, 1, 2}, kRoof[7] = {1, 2, 0, 2, 2, 1, 1};
+                    house.plan = name == "valley" ? 1 : 0;
+                    house.wall = (kWall[which] + static_cast<int>(tries % 4)) % 4, house.roof = (kRoof[which] + static_cast<int>((tries / 4) % 3)) % 3, house.smoke = 0;
+                    house.seed = seed * 4099 + tries + 1;
+                    std::string why;
+                    if (!check_building(house, house.w + 2, house.h + 3, why, T)) continue;
+                    for (const HouseDetail& d : house_details(house, seed, T)) {
+                        if (d.name != name || found) continue;
+                        found = true;
+                        const Image img = alone_at(house, "temperate", 0, T);
+                        const int side = T * 3 / 2;
+                        const int x = std::clamp(d.x - side / 2, 0, img.width - side), y = std::clamp(d.y - side / 2, 0, img.height - side);
+                        const Building s = settled(house, seed);
+                        items.push_back({crop(img, x, y, side, side), {name + " (" + std::to_string(T) + " px)", value("wall", s.wall) + ", " + value("roof", s.roof)},
+                                         T == 32 ? 4 : 8});
+                    }
+                }
+                if (!found) std::printf("details: no house with a %s at %d pixels\n", want, T);
+            }
+        }
+        SheetOptions ds;
+        ds.columns = 7;
+        ds.text_scale = 1;
+        save(o.out + "/house_details.png", make_sheet("The details of houses at 32 pixels (x4) and at 16 (x8): a window set into its wall with its reveal, sill and head; a "
+                                                      "door with its steps; a dormer; a chimney; a ridge and its cap; a valley and its lead; a gutter",
+                                                      items, ds));
+    }
     // the roofs: each shape, and where roofs meet (valleys where a lower roof runs into a higher one, hips), at 32
     // pixels; slate, whose courses show best, on walls of stone or timber
     {

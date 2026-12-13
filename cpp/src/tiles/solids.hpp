@@ -128,6 +128,22 @@ struct Projection {
 // half.
 constexpr double kStandingTops = 0.5;
 inline Projection standing_view(double yf) { return Projection{kStandingTops, 1.0, yf}; }
+
+// The light of the fronts, as the way to it (a step of it rises a unit). A
+// front faces the south, away from the light of the view, which comes from
+// the north-west behind what stands; it takes its tone in its band, as
+// everything was designed (tone_light). What stands out of a front (a sill,
+// a hood, a string course, the eaves, a wing before it) throws its shade on
+// it by the light of the view mirrored in the plane of the front: from the
+// south-west and above, as steep as the light comes down on the ground and
+// leaning as far to the east. In the view of what stands a thing that stands
+// out s throws its shadow on the front s / 0.4 = 2.5 s lower and s to the
+// east; it shows s / 2 rows lower itself, so 2 s rows of its shadow show
+// below it.
+inline V3 front_light(const Projection& view) {
+    const V3 l = view.to_light();
+    return V3{l.x, -l.y, l.z};
+}
 // The view of the halls, the ramparts and the modules (and of the stack of a
 // hall), until part 3 of the buildings pass builds them for the view of what
 // stands: depth on the ground in full, as everything that stood was at first.
@@ -270,20 +286,32 @@ public:
     // The view it draws in.
     const Projection& view() const { return view_; }
     // What a pixel shows: its depth (view().depth of its point; lowest()
-    // where no shape is) and the number of its shape (-1 where none is).
+    // where no shape is), the number of its shape (-1 where none is) and the
+    // face of it (-1 where none is; else a Face).
     double depth(int x, int y) const;
     int owner(int x, int y) const;
+    int face(int x, int y) const;
     static double lowest() { return -std::numeric_limits<double>::infinity(); }
     // The point that a pixel of a shape shows.
     V3 point(int x, int y) const;
 
     // Is the point in the light: does no shape (but `except`) stand between
-    // it and the light?
+    // it and the light? (Or a light given as the way to it, a step of which
+    // rises a unit.)
     bool lit(const V3& q, int except = -1) const;
-    // Shades the pixels of the shapes [first, last) that another shape keeps
-    // from the light: two tones darker, and one along the far side of that
-    // shade.
-    void shade(int first, int last);
+    bool lit(const V3& q, int except, const V3& to_light) const;
+    // Shades the pixels of the shapes [first, last) that face the light and
+    // that another shape keeps from it: two tones darker, and one along the
+    // far side of that shade. Only the pixels that `receives` takes (asked
+    // with the number of their shape and their Face), if it is given.
+    using Takes = std::function<bool(int shape, int face)>;
+    void shade(int first, int last, const Takes& receives = nullptr);
+    // The same by the light of the fronts (front_light), for the pixels that
+    // face it: kFrontShade tones darker (the fronts, in their soft light, are
+    // busy with courses and joints, so their shade is a tone deeper), and one
+    // along its far side.
+    static constexpr int kFrontShade = 3;
+    void shade_front(int first, int last, const Takes& receives = nullptr);
     // Outlines the shapes [first, last) against the air: their pixels next to
     // a pixel where nothing solid is drawn grow darker, most on the side away
     // from the light.
@@ -312,13 +340,16 @@ private:
     bool span(const Shape& s, const V3& o, const V3& d, Span& out) const;
     int add(Shape s, const Skin& skin);
     void draw(int id, const Skin& skin);
+    void shade_by(const V3& to_light, const std::vector<uint8_t>& facing, int first, int last, const Takes& receives, int deep);
 
     Pic& p_;
     Projection view_;
     V3 to_light_, light_;  // the way to the light that casts shadows and shade in its view: a step of it rises a unit; of length 1
+    V3 to_front_, front_;  // ... to the light of the fronts
     std::vector<double> depth_;
     std::vector<int> owner_;
-    std::vector<uint8_t> facing_;  // 1 where what is drawn faces the light
+    std::vector<uint8_t> facing_, facing_front_;  // 1 where what is drawn faces the light, the light of the fronts
+    std::vector<int8_t> face_;                     // the Face of what is drawn (-1: nothing)
     std::vector<Shape> shapes_;
     double floor_y0_ = 0, floor_z0_ = 0, floor_slope_ = 0;
 };

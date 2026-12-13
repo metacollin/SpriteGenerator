@@ -408,6 +408,14 @@ std::vector<std::string> house_parts(const Building& b, uint64_t map_seed) {
     return out;
 }
 
+std::vector<HouseDetail> house_details(const Building& b, uint64_t map_seed, int tile) {
+    if (b.kind != "house") return {};
+    const Scale S = scale_of(tile);
+    std::vector<HouseDetail> out = house_details_of(S, settled(b, map_seed));
+    for (HouseDetail& d : out) d.x += b.x * S.T, d.y += b.y * S.T;
+    return out;
+}
+
 int building_frames(const std::vector<Building>& list, uint64_t map_seed) {
     for (const Building& b : list) {
         const Kind* k = kind_of(b.kind);

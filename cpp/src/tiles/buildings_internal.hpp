@@ -177,6 +177,9 @@ struct HousePlan {
     // Its roof: a gable whose ridge runs east and west or north and south, a
     // hip, a lean-to falling east or west, a cone or a pyramid over a tower.
     enum Top : uint8_t { gable_x, gable_y, hip, lean_e, lean_w, cone, pyramid };
+    // What is over the windows of a front: nothing more than the wall (a frame of timber has its rails), a lintel of
+    // stone, an arch of stone, a soldier course of brick, an arch of brick, a head of timber.
+    enum Head : uint8_t { no_head, lintel, stone_arch, soldiers, brick_arch, timber_head };
     struct Volume {
         Role role = main;
         Top top = gable_x;
@@ -186,6 +189,11 @@ struct HousePlan {
         int storeys = 1;
         int wall = 0, roof = 0;                 // its materials, as a house's choices name them
         int mirror = -1;                        // its mirror image about the axis of a house that is its own (itself on the axis)
+        // how its front is dressed, by its wall and the seed: the heads of its windows; quoins of stone at its corners
+        // (stone, and some brick); a string course between its storeys (stone and brick of two); a plinth of stone that
+        // stands out under it (timber and boards; under stone and brick it is flush)
+        Head head = no_head;
+        bool quoins = false, course = false, plinth = false;
     };
     // A front that shows: the south face of a volume, and the places in it.
     struct Front {
@@ -207,19 +215,65 @@ struct HousePlan {
         double foot = 0, top = 0;
         int volume = 0;
     };
+    // A dormer on the south slope of a volume's roof: a small volume whose front stands on the slope, under a gable of
+    // its own that runs back into the slope, with a window.
+    struct Dormer {
+        int volume = 0;
+        double x0 = 0, x1 = 0;  // its cheeks
+        double y0 = 0, y1 = 0;  // its back (inside the roof it stands on) and its front
+        double foot = 0;        // where its front stands on the slope (the slope's outer surface there)
+        double zw = 0;          // the top of its walls
+        bool lit = false;       // its window lit at dusk
+        int mirror = -1;        // its mirror image on a house that is its own (itself on the axis)
+    };
     int w = 0, h = 0;
     int plan = 0;             // block, ell, tee, you, tower
     std::vector<int> parts;   // the additions: kBehind, kAnnex, kPorch, kTurret
     std::vector<Volume> volumes;  // the main block first
     std::vector<Front> fronts;    // the one with the door first
     std::vector<Chimney> chimneys;  // the first is the one that smokes
+    std::vector<Dormer> dormers;    // in a row from west to east: one on the axis of their front, or three and more
     double door = 0;          // the middle of the door, on the first front
     bool symmetric = false;   // the house is its own mirror image about x = axis
     double axis = 0;
+    // The dress of the door: a hood on brackets, a small canopy, or neither (a porch has a roof of its own); one step
+    // before it or two, of stone or of timber.
+    enum Hood : uint8_t { no_hood, hood, canopy };
+    Hood over_door = no_hood;
+    int steps = 1;
+    bool timber_steps = false;
+    // Gutters along the eaves of the south slopes (not of thatch); downpipes at the corners of the main front that
+    // show, from its gutter to the ground (bit 1 the west corner, bit 2 the east).
+    bool gutters = false;
+    int downpipes = 0;
+    // The caps of every ridge and hip: a row of capping tiles, a roll of lead, a ridge of straw (thatch).
+    enum Cap : uint8_t { tiles, lead, straw };
+    Cap cap = tiles;
 };
 enum : int { kBehind = 0, kAnnex = 1, kPorch = 2, kTurret = 3 };
 // The plan of a settled house.
 HousePlan plan_house(const Building& b);
+// What stands out of the fronts of a settled house on tiles of S.T pixels, as boxes in pixels of its rectangle in the
+// view of houses (x east, y south on the ground, the front edge of the rectangle at y = S.T h; z up; see solids.hpp):
+// the sills under its windows (the top of each at the foot of its hole), the string courses between storeys, the
+// plinths that stand out under timber and boards, the steps before the door, a hood over it, the brackets under the hood
+// or the canopy, and the canopy (the box of its slab: from the wall, x0 to x1, out to y1; its underside at the front at
+// z0, against the wall at z1). Drawn so by draw_house; the checks see where each falls.
+struct HouseBox {
+    double x0 = 0, y0 = 0, z0 = 0, x1 = 0, y1 = 0, z1 = 0;
+    int volume = 0;  // the volume whose front it stands out of (a dormer's: 100 and up)
+};
+struct HouseDress {
+    std::vector<HouseBox> sills, courses, plinths, steps, hoods, brackets;
+    bool canopy = false;
+    HouseBox canopy_slab;
+};
+HouseDress house_dress(const Scale& S, const Building& s);
+// Where the details of a settled house show, in pixels of its rectangle (see house_details).
+std::vector<HouseDetail> house_details_of(const Scale& S, const Building& s);
+// A settled house drawn on its picture as Kind::draw draws it; for the checks, without the shade that the light of the
+// fronts casts (front_shade false), to see where it falls.
+void draw_house_checked(const Scale& S, Pic& p, const Building& s, const Tint& tint, int weather, int frame, bool front_shade);
 // Where the things of the detail layer may not stand near a settled house, in
 // pixels of its rectangle on tiles of S.T pixels: every pixel it draws (but
 // its smoke), its shadow and its step, as runs along the rows.
@@ -228,6 +282,12 @@ std::vector<Box> house_keep_out(const Scale& S, const Building& b);
 // storey and of two.
 constexpr double kHousePitch = 0.9, kHouseOver = 0.125, kHouseThick = 3.0 / 32;
 constexpr double kOneStorey = 2.0, kTwoStoreys = 2.0 + 54.0 / 32;
+// How far above the main roof a wing behind shows at the least, in tiles of the screen.
+constexpr double kHouseBehindShows = 0.875;
+// The cap along a ridge or a hip: a round of this radius whose middle lies so far under the ridge, in metres: its top
+// is the ridge, so it shows as a band along it, proud of the slopes, and the outline of a roof (and the room a plan
+// takes on the screen) is what it was without it.
+constexpr double kHouseCapR = 2.0 / 32, kHouseCapSink = kHouseCapR;
 
 const Kind& house_kind();
 const Kind& rampart_kind();

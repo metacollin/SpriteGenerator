@@ -203,7 +203,8 @@ bool Solids::span(const Shape& s, const V3& o, const V3& d, Span& sp) const {
 // ============================================================ shapes ==
 
 Solids::Solids(Pic& p, const Projection& view)
-    : p_(p), view_(view), to_light_(view.to_light()), light_(unit(view.to_light())), depth_(p.c.px.size(), lowest()), owner_(p.c.px.size(), -1), facing_(p.c.px.size(), 0) {}
+    : p_(p), view_(view), to_light_(view.to_light()), light_(unit(view.to_light())), to_front_(front_light(view)), front_(unit(front_light(view))),
+      depth_(p.c.px.size(), lowest()), owner_(p.c.px.size(), -1), facing_(p.c.px.size(), 0), facing_front_(p.c.px.size(), 0), face_(p.c.px.size(), -1) {}
 
 void Solids::open(int shape, std::function<bool(const V3&)> where) {
     if (shape >= 0 && shape < count()) shapes_[static_cast<std::size_t>(shape)].open = std::move(where);
@@ -567,12 +568,16 @@ void Solids::draw(int id, const Skin& skin) {
             depth_[i] = d;
             owner_[i] = id;
             facing_[i] = dot(f.n, light_) > 0.05 ? 1 : 0;  // (toward the light that casts the shade, in its view)
+            facing_front_[i] = dot(f.n, front_) > 0.05 ? 1 : 0;
+            face_[i] = static_cast<int8_t>(f.face);
         }
 }
 
 double Solids::depth(int x, int y) const { return p_.in(x, y) ? depth_[p_.at(x, y)] : lowest(); }
 
 int Solids::owner(int x, int y) const { return p_.in(x, y) ? owner_[p_.at(x, y)] : -1; }
+
+int Solids::face(int x, int y) const { return p_.in(x, y) ? face_[p_.at(x, y)] : -1; }
 
 V3 Solids::point(int x, int y) const { return view_.point(x + 0.5, y + 0.5, depth(x, y)); }
 
@@ -600,11 +605,12 @@ bool through_box(const V3& lo, const V3& hi, const V3& o, const V3& d, double tm
 
 }  // namespace
 
-bool Solids::lit(const V3& q, int except) const {
+bool Solids::lit(const V3& q, int except) const { return lit(q, except, to_light_); }
+
+bool Solids::lit(const V3& q, int except, const V3& L) const {
     for (std::size_t k = 0; k < shapes_.size(); ++k) {
         if (static_cast<int>(k) == except) continue;
         const Shape& s = shapes_[k];
-        const V3& L = to_light_;
         double b0 = 0, b1 = 0;
         if (!through_box(s.lo, s.hi, q, L, 1e-6, b0, b1)) continue;
         if (s.type == Shape::revolve) {
@@ -629,26 +635,30 @@ bool Solids::lit(const V3& q, int except) const {
     return true;
 }
 
-void Solids::shade(int first, int last) {
+void Solids::shade(int first, int last, const Takes& receives) { shade_by(to_light_, facing_, first, last, receives, 2); }
+
+void Solids::shade_front(int first, int last, const Takes& receives) { shade_by(to_front_, facing_front_, first, last, receives, kFrontShade); }
+
+void Solids::shade_by(const V3& to_light, const std::vector<uint8_t>& facing, int first, int last, const Takes& receives, int deep) {
     const int W = p_.c.w, H = p_.c.h, M = p_.M;
     std::vector<uint8_t> core(depth_.size(), 0);
     for (int y = -M; y < H - M; ++y)
         for (int x = -M; x < W - M; ++x) {
             const std::size_t i = p_.at(x, y);
             const int who = owner_[i];
-            if (who < first || who >= last || !facing_[i]) continue;
-            if (!lit(point(x, y), who)) core[i] = 1;
+            if (who < first || who >= last || !facing[i] || (receives && !receives(who, face_[i]))) continue;
+            if (!lit(point(x, y), who, to_light)) core[i] = 1;
         }
     for (int y = -M; y < H - M; ++y)
         for (int x = -M; x < W - M; ++x) {
             const std::size_t i = p_.at(x, y);
             const int who = owner_[i];
-            if (who < first || who >= last) continue;
+            if (who < first || who >= last || (receives && !receives(who, face_[i]))) continue;
             if (core[i]) {
-                p_.shade(x, y, -2);
+                p_.shade(x, y, -deep);
                 continue;
             }
-            // the fringe: along the far side of the shade, away from the light
+            // the fringe: along the far side of the shade, away from the light (on the screen, down and to the east)
             if ((p_.in(x - 1, y) && core[p_.at(x - 1, y)]) || (p_.in(x, y - 1) && core[p_.at(x, y - 1)])) p_.shade(x, y, -1);
         }
 }

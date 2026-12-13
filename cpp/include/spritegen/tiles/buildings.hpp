@@ -146,6 +146,16 @@ std::vector<BuildingOpening> building_openings(const Building& b, uint64_t map_s
 // "wing" (each wing toward the street), "wing behind", "annex", "porch",
 // "tower" (of a house of plan tower), "turret". Empty for other kinds.
 std::vector<std::string> house_parts(const Building& b, uint64_t map_seed);
+// Where the details of a house show, in pixels of the map of tiles of `tile`
+// pixels (for sheets that show them close): "door", "window" (the first of
+// its main front), "dormer", "chimney", "ridge" (the middle of the main
+// ridge), "valley" (where a wing's roof runs into the main roof), "gutter"
+// (the middle of the main gutter), each where the house has one.
+struct HouseDetail {
+    std::string name;
+    int x = 0, y = 0;
+};
+std::vector<HouseDetail> house_details(const Building& b, uint64_t map_seed, int tile = kBuildingTile);
 // How many frames the buildings of a map have: kSmokeFrames if smoke rises
 // from any of them, else 1.
 int building_frames(const std::vector<Building>& list, uint64_t map_seed);

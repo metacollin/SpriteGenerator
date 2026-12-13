@@ -1,7 +1,8 @@
 // Tile generator checks for houses as volumes on a plan grown by a grammar (see buildings_house.cpp):
 //  * houses_plans: every plan, shape, number of storeys and of more parts, on rectangles of several sizes: the plan
 //    keeps its volumes inside the rectangle, on the ground and on the screen; no volume overlaps another but where a
-//    part joins the main block; every volume stands under a roof; a wing behind shows above the main roof; there is exactly one door, the first of the
+//    part joins the main block; every volume stands under a roof; a wing behind shows well above the main roof (so that it
+//    reads as a wing, not as a small peak), its caps too; there is exactly one door, the first of the
 //    openings, on a front that faces the street (of the main block or of a wing), and nothing stands between it and
 //    the street; drawn at 16, 24 and 32 pixels a house stays inside its rectangle and its reach (nothing at the edge
 //    of its picture, nothing west of its rectangle), comes out the same twice, its openings where they are at 32
@@ -14,8 +15,8 @@
 //    a row of the screen, on one that faces east or west a column), and meet the next slope's in a hip; where a lower
 //    roof runs into a higher one, what is drawn is the nearer surface, whatever the order they are drawn in
 //  * houses_variety: over 60 seeds on a few rectangles, many plans, many sets of parts, many silhouettes
-//  * houses_dusk: in no row of windows of a house are two lit alone that are mirror images about its door or about
-//    the middle of their front, over many seeds; some are lit
+//  * houses_dusk: in no row of windows of a house (a row of dormers too) are two lit alone that are mirror images about
+//    its door or about the middle of their front (of the row), over many seeds; some are lit
 //  * houses_maps: maps with the new choices read back from text, and the JSON lists the parts of a house; what a
 //    house asks for that does not fit is refused, and the reason names the size it needs, which is enough; the town
 //    baked is the town drawn whole
@@ -69,14 +70,15 @@ double screen_top(const HousePlan::Volume& v, int h) {
     const building_detail::Projection view = building_detail::standing_view(h);
     const double ov = building_detail::kHouseOver, t = building_detail::kHouseThick, p = v.pitch;
     const double ze = v.zw + t - p * ov, back = v.y0 - ov, middle = (v.y0 + v.y1) / 2;
+    const double cap = building_detail::kHouseCapR - building_detail::kHouseCapSink;  // (the cap on a ridge rises so far above it)
     std::vector<building_detail::V3> points = {{v.x0 - ov, back, ze}, {v.x1 + ov, back, ze}};
     switch (v.top) {
-        case HousePlan::gable_x: points.push_back({v.x0, middle, v.zw + t + p * (v.y1 - v.y0) / 2}); break;
-        case HousePlan::hip: points.push_back({(v.x0 + v.x1) / 2, middle, v.zw + t + p * std::min(v.x1 - v.x0, v.y1 - v.y0) / 2}); break;
-        case HousePlan::gable_y: points.push_back({(v.x0 + v.x1) / 2, back, v.zw + t + p * (v.x1 - v.x0) / 2}); break;
+        case HousePlan::gable_x: points.push_back({v.x0, middle, v.zw + t + p * (v.y1 - v.y0) / 2 + cap}); break;
+        case HousePlan::hip: points.push_back({(v.x0 + v.x1) / 2, middle, v.zw + t + p * std::min(v.x1 - v.x0, v.y1 - v.y0) / 2 + cap}); break;
+        case HousePlan::gable_y: points.push_back({(v.x0 + v.x1) / 2, back, v.zw + t + p * (v.x1 - v.x0) / 2 + cap}); break;
         case HousePlan::lean_e: points.push_back({v.x0, back, v.zw + t}); break;
         case HousePlan::lean_w: points.push_back({v.x1, back, v.zw + t}); break;
-        default: points.push_back({(v.x0 + v.x1) / 2, middle, v.zw + t + p * (v.x1 - v.x0) / 2}); break;
+        default: points.push_back({(v.x0 + v.x1) / 2, middle, v.zw + t + p * (v.x1 - v.x0) / 2 + (v.top == HousePlan::pyramid ? cap : 0.0)}); break;
     }
     double top = 1e9;
     for (const building_detail::V3& q : points) top = std::min(top, view.row(q));
@@ -127,11 +129,11 @@ TEST_SUITE(houses_plans) {
                                   "%s: a %s (%.3f..%.3f x %.3f..%.3f) is not inside the rectangle, on the ground or on the screen (its top on row %.3f)", name.c_str(),
                                   kRoles[v.role], v.x0, v.x1, v.y0, v.y1, screen_top(v, r[1]));
                         }
-                        // a wing behind shows above the main roof
+                        // a wing behind shows well above the main roof (kHouseBehindShows: so that it reads as a wing, not as a small peak)
                         for (const HousePlan::Volume& v : P.volumes)
                             if (v.role == HousePlan::behind)
-                                CHECK(screen_top(v, r[1]) <= screen_top(P.volumes[0], r[1]) - 0.5 + 1e-9, "%s: a wing behind does not show above the main roof (its top on row "
-                                      "%.3f, the main roof's on %.3f)", name.c_str(), screen_top(v, r[1]), screen_top(P.volumes[0], r[1]));
+                                CHECK(screen_top(v, r[1]) <= screen_top(P.volumes[0], r[1]) - building_detail::kHouseBehindShows + 1e-9, "%s: a wing behind does not show "
+                                      "above the main roof (its top on row %.3f, the main roof's on %.3f)", name.c_str(), screen_top(v, r[1]), screen_top(P.volumes[0], r[1]));
                         // no volume overlaps another but where a part joins the main block, or a porch the front it stands before
                         for (std::size_t a = 0; a < P.volumes.size(); ++a)
                             for (std::size_t c = a + 1; c < P.volumes.size(); ++c) {
@@ -435,7 +437,7 @@ TEST_SUITE(houses_variety) {
 }
 
 TEST_SUITE(houses_dusk) {
-    int houses = 0, lit_houses = 0, pairs = 0;
+    int houses = 0, lit_houses = 0, pairs = 0, dormer_rows = 0;
     for (uint64_t seed = 1; seed <= 300; ++seed) {
         const Building s = settled(a_house(5 + static_cast<int>(seed % 4), 6 + static_cast<int>(seed % 3), seed * 101), 2);
         const HousePlan P = plan_house(s);
@@ -459,6 +461,11 @@ TEST_SUITE(houses_dusk) {
             const HousePlan::Volume& gv = P.volumes[static_cast<std::size_t>(f.volume)];
             if (f.gable && f.gable_lit) lit.push_back({{foot, 2}, {(gv.x0 + gv.x1) / 2, static_cast<int>(k)}}), ++any;
         }
+        // the dormers, a row of their own (their front: -1, about the middle of the row)
+        for (const HousePlan::Dormer& d : P.dormers)
+            if (d.lit) lit.push_back({{std::lround(d.y1 * 64 + d.foot * 4096), 5}, {(d.x0 + d.x1) / 2, -1}}), ++any;
+        const double dormers_axis = P.dormers.empty() ? 0.0 : (P.dormers.front().x0 + P.dormers.back().x1) / 2;
+        dormer_rows += !P.dormers.empty();
         lit_houses += any > 0;
         for (std::size_t a = 0; a < lit.size(); ++a) {
             int in_row = 0;
@@ -468,14 +475,17 @@ TEST_SUITE(houses_dusk) {
             if (in_row != 2 || other < a) continue;
             const double sum = lit[a].second.x + lit[other].second.x;
             const bool about_door = std::fabs(sum - 2 * P.door) < 1e-9;
-            const bool about_front = lit[a].second.front == lit[other].second.front && std::fabs(sum - 2 * P.fronts[static_cast<std::size_t>(lit[a].second.front)].axis) < 1e-9;
+            const int fa = lit[a].second.front;
+            const double axis = fa < 0 ? dormers_axis : P.fronts[static_cast<std::size_t>(fa)].axis;
+            const bool about_front = fa == lit[other].second.front && std::fabs(sum - 2 * axis) < 1e-9;
             if (about_door || about_front) {
                 ++pairs;
                 CHECK(false, "seed %d: two lit windows alone in a row, mirror images about the %s", static_cast<int>(seed), about_door ? "door" : "middle of their front");
             }
         }
     }
-    CHECK(pairs == 0 && lit_houses > houses / 2, "%d houses, %d with lit windows at dusk, %d mirrored pairs", houses, lit_houses, pairs);
+    CHECK(pairs == 0 && lit_houses > houses / 2 && dormer_rows > 30, "%d houses, %d with lit windows at dusk, %d mirrored pairs; %d rows of dormers", houses, lit_houses, pairs,
+          dormer_rows);
 }
 
 TEST_SUITE(houses_maps) {

@@ -479,7 +479,11 @@ of a house a tile wide and a tile and a half high.
 * Buildings and the things of the detail layer are drawn for the size of
   the tiles of their map, and things are scattered as thickly to a tile. A
   building takes as many tiles at every size, so a map that is right at one
-  size is right at all.
+  size is right at all. What would be noise at 16 pixels is drawn simpler
+  there: the frames of windows of one ring, the arches over them bands
+  without their voussoirs, a small window (a dormer's) one pane, the lead of
+  a valley a pixel wide, a course of a roof's slope to the east or west four
+  columns or more.
 * The side view too: the turf and its overhang, the courses of brick, the
   planks of platforms, the back of a cave, and the things that grow or hang
   there.
@@ -762,25 +766,33 @@ and the room allow,
   a pyramid, rising a storey or so above the main eaves, its point above the
   main ridge;
 * and up to three more parts (`adds`): a wing behind, whose gable runs back
-  and shows above the main roof; an annex on a side (a pair of them,
+  and shows well above the main roof (seven eighths of a tile at the least,
+  so that it reads as a wing and not as a small peak over the main ridge:
+  where it would not, the grammar leaves it out and takes another part); an
+  annex on a side (a pair of them,
   mirrored, on a `tee` or a `you`), under a lean-to where one fits below the
   main eaves, else under a gable of its own; a porch at the door, a small
   gable on two posts; a turret at a front corner.
 
-Each volume has its own storeys, roof and materials. A wing may be lower
-than the main block and an annex is; a wing may be of stone on a house of
-timber or of boards, an annex of boards, under shakes, a tower of stone or
-brick under slate. A wing's ridge stays under the main ridge and runs into
-its slope. The rules of the grammar are rules of room: what rises above the
-main block's back (its roof, a wing behind, the point of a tower) and what
-stands before its front (wings, a tower, a porch) share the height of the
-rectangle with the depth of the main block; a gable to the front rises with
-the width of its block, so it is no wider than the height allows; every
-volume stays inside the rectangle on the screen (its ridges, its chimney and
-the point of its tower too), and its shadow within the reach (a tall house
-keeps a little away from the east edge). What is left is garden: beside the
-wings, behind the house where its roofs are low, above a block that does not
-fill its rectangle.
+Each volume has its own storeys, roof and materials, and its front the dress
+of its wall and its seed (see below): stone its quoins, lintels or arches
+and a string course, brick a soldier course or an arch and now and then
+quoins, timber and boards a plinth, boards heads of timber; the door a hood,
+a canopy or neither, one step or two; the roof gutters or none, dormers or
+none, caps of tiles or lead; so neighbouring houses differ more. A wing may
+be lower than the main block and an annex is; a wing may be of stone on a
+house of timber or of boards, an annex of boards, under shakes, a tower of
+stone or brick under slate. A wing's ridge stays under the main ridge and
+runs into its slope. The rules of the grammar are rules of room: what rises
+above the main block's back (its roof, a wing behind, the point of a tower)
+and what stands before its front (wings, a tower, a porch) share the height
+of the rectangle with the depth of the main block; a gable to the front
+rises with the width of its block, so it is no wider than the height allows;
+every volume stays inside the rectangle on the screen (its ridges, its
+chimney and the point of its tower too), and its shadow within the reach (a
+tall house keeps a little away from the east edge). What is left is garden:
+beside the wings, behind the house where its roofs are low, above a block
+that does not fill its rectangle.
 
 ![Houses of every plan](docs/tiles/houses.png)
 
@@ -804,13 +816,52 @@ into a higher one, and the hips where the slopes of one roof meet, come from
 the geometry, without being drawn. The eaves reach a little past the walls
 and show their boards, a gable to the front its barge boards. A chimney is a
 box of brick under a cap of stone, on the main ridge or at a gable end, its
-flue a slot in its cap (never a dot).
+flue a slot in its cap (never a dot). A large house that is not its own
+mirror image (a main block 5 metres wide, or 4 of two storeys, or one with a
+wing behind) now and then has a second chimney, at the back of its wing
+behind or toward the other end of the main ridge, never over the first on
+the screen and never its mirror image (two chimneys at the two ends of a
+block would stand as a pair).
 
 A front faces the south, so it is drawn straight on: a frame of timber
-filled with plaster (posts, rails and braces), stone in courses with quoins
-at its corners, brick in its bond, or boards, over a plinth of stone;
-windows with their frames, bars and sills, shutters and boxes of flowers,
-and the door, all drawn flat in the skin of the wall. The roofs are of wooden shakes, slate, clay pantiles
+filled with plaster (posts, rails and braces), stone in courses, brick in its
+bond, or boards, over a plinth of stone; windows with their frames and bars,
+shutters and boxes of flowers, and the door, drawn flat in the skin of the
+wall. It has depth: its windows and its door are set into the wall, so the
+wall's thickness shows in a reveal along the top of each hole and down its
+west side, in shade, the frame standing back in the rest of it; over each
+window is a head in the wall's own stuff (a lintel or an arch of stone, a
+soldier course or an arch of brick, a head of timber on boards; the rails of
+a timber frame are its heads); stone has quoins at its corners, and some
+brick quoins of stone. What stands out of the wall is a solid of its own, in
+the view of what stands, so it shows lower by half as far as it stands out,
+and is placed so that it still sits where it belongs: a sill under every
+window, of stone on stone and brick, of timber on timber and boards, its top
+at the foot of the hole; a string course at the floor of the upper storey of
+stone and brick; a plinth of stone under timber and boards, broken by the
+door; one step before the door or two, of stone, or of timber on a timber
+house; over the door of a house without a porch, now and then a hood on two
+brackets or a small canopy, raised as far as standing out brings it down, so
+that it shows over the head of the door.
+
+**The light of the fronts.** A front faces the south, away from the light of
+the view, which comes from the north-west behind the houses; it keeps the
+tone of its band, a tone lighter than a wall to the east, as everything was
+designed. What stands out of a front throws its shade on it by the light of
+the view mirrored in the plane of the front (`front_light` in `solids.hpp`):
+from the south-west and above, as steep as the light comes down on the ground
+and leaning as far to the east. So a thing that stands out s throws its
+shadow 2.5 s down the front and s to the east, and as it shows s / 2 lower
+itself, 2 s rows of the shadow show below it: under a sill a row or two,
+under a hood more, a band under the eaves (twice as many rows as the eaves
+reach out) that follows the barge boards down a gable, a strip beside a
+downpipe, the shade of a porch's roof on the door behind it. It is cast ray
+by ray, as every shadow is, in two steps: three tones in its core (a front is
+busy with courses and joints), one along its far side. The tops of what
+stands out (a sill, a step, a hood) take the same light, not the view's, in
+whose shadow they would all lie.
+
+The roofs are of wooden shakes, slate, clay pantiles
 or thatch, their courses laid on each slope along its eaves: on a slope that
 faces the south a course is a row of the screen, on one that faces east or
 west a column, on a cone a level ring (the front half of an ellipse on the
@@ -819,11 +870,39 @@ meet in its hips. In each course the butt catches the light and the course
 above shades its top. Each slope takes its tone from the light: those that
 face the west and the north lit, those that face the east in shade, and one
 part shades another where it stands between it and the light (a tower, a
-chimney). A slope that faces the north is steeper than the view and is not
-seen. Their shadow falls as the objects' and the poles' do, 0.4 of the
+chimney, a dormer, a higher volume: their shadows fall down the slopes below
+them). A slope that faces the north is steeper than the view and is not
+seen. On tiles of 16 a course on a slope that faces east or west would be a
+column two or three pixels wide, which reads as stripes: there every other
+course of the south slope's is laid (four columns or more), and they still
+meet in the hips.
+
+Roofs are not plain. Along every ridge and hip runs a cap, a round solid
+whose top is the ridge, so that it stands proud of the slopes and the outline
+of the roof is what it was (capping tiles of the roofing's clay or wood, a
+roll of lead on some slate, a ridge of straw on thatch); a lean-to has none,
+a cone its point. Where one roof runs into another (a valley), where a
+roof meets the foot of a chimney or the front of a dormer, or runs against
+the walls of another volume, there is lead: two pixels side by side, of two
+such parts, whose points lie within a little over two pixels of each other
+are where they meet, so the flashing follows every valley the geometry makes.
+Gutters hang under the eaves of the south slopes (not of thatch, which drips
+from its eaves), and downpipes run from the main gutter down the corners of
+the main front that show (on a house that is its own mirror image, both or
+neither). Large roofs carry dormers on their south slope, by a rule: in a
+row about the axis of the main front (of the house, on one that is its own
+mirror image), a metre and a half apart, one on the axis, or three, four or
+five, never a pair alone; each a small volume whose front stands on the
+slope under a gable of its own that runs back into the roof (its valleys
+leaded), with a window set into it and a sill, its ridge a quarter of a metre
+under the main ridge, within the slope (inside its hips) and clear of the
+roofs of wings and towers; boarded on a house of timber or boards. Its
+window is lit at dusk by the rule of the fronts.
+
+The shadow of a house falls as the objects' and the poles' do, 0.4 of the
 height to the east and 0.2 of it to the south on the screen, in two steps:
-the light of the view of what stands is set so that it does (on their
-ground, which shows at a half, it falls 0.4 of the height to the south).
+the light of the view of what stands is set so that it does (on the ground
+of a house, which shows at a half, it falls 0.4 of the height to the south).
 
 Each front has a place for a window on every tile of it, laid about its
 middle, or about the door (an odd number then, the door in the middle one).
@@ -836,13 +915,14 @@ above whatever is lower than its sills, its windows over those below. The
 braces of a timber frame are set by the same rule. Buildings age with the
 map (`weather`): moss gathers where the damp stays (low on the slopes, on
 the slopes in shade), shingles fall, plaster comes away from the wattle. In
-frost their roofs are under snow, with icicles at the eaves; at dusk (the
-biome `twilight`) their windows are lit, never as a pair: in no row of
-windows are two lit alone that are mirror images about the door or the
-middle of their front (a third is lit, or one put out). Smoke rises from the
-chimneys of some houses and the stacks of halls, in the loop of eight
-frames; the lights of modules run along a band under their roofs, and their
-beacons blink.
+frost their roofs are under snow, and what faces up (a sill, a step, a hood,
+a cap, a gutter) too, with icicles at the eaves; at dusk (the biome
+`twilight`) their windows are lit, never as a pair: in no row of windows (a
+row of dormers too) are two lit alone that are mirror images about the door
+or the middle of their front (a third is lit, or one put out). Smoke rises
+from the chimneys of some houses and the stacks of halls, in the loop of
+eight frames; the lights of modules run along a band under their roofs, and
+their beacons blink.
 
 What a map asks of a house must fit its rectangle: a plan, two storeys, a
 gable to the front, more parts. A house that asks for what does not fit is
@@ -882,12 +962,14 @@ garden takes things. In C++, `draw_buildings` draws the buildings of a map
 over a transparent picture, `draw_standing` the buildings and the objects
 together, `building_openings` says where a door is, `house_parts` what a
 house is made of, and `render_map` draws a whole map (ground, what stands and
-things) without baking it. `tilegen buildings` writes the town in every
-palette and at three ages, its smoke in motion, every wall and roofing of a
-block in each shape of its main roof, contact sheets of houses over many
-seeds and every plan at 32 and at 16 pixels, a sheet of the roofs and where
-they meet, the walled town, and the halls, modules and ramparts in their
-choices.
+things) without baking it; `house_details` says where the details of a
+house show (its door, a window, a dormer, a chimney, its ridge, a valley, its
+gutter). `tilegen buildings` writes the town in every palette and at three
+ages, its smoke in motion, every wall and roofing of a block in each shape of
+its main roof, contact sheets of houses over many seeds and every plan at 32
+and at 16 pixels, a sheet of the details of houses close at 32 and at 16
+pixels (`house_details.png`), a sheet of the roofs and where they meet, the
+walled town, and the halls, modules and ramparts in their choices.
 
 ### Lines
 
@@ -1627,8 +1709,9 @@ that share it.
   roof, number of storeys and of more parts, on rectangles of several sizes,
   keeps its volumes inside the rectangle on the ground and on the screen,
   overlapping only where a part joins the main block, every one under a
-  roof, a wing behind showing above the main roof, with one door, the first of its openings, on a front that faces the
-  street and nothing between it and the street; drawn at 16, 24 and 32
+  roof, a wing behind showing well above the main roof, with
+  one door, the first of its openings, on a front that faces the street and
+  nothing between it and the street; drawn at 16, 24 and 32
   pixels it stays inside its rectangle and reach, comes out the same twice,
   and its choices do not depend on the size. Over every rectangle a house
   may have and every choice, what is not refused is laid out as it was
@@ -1639,14 +1722,36 @@ that share it.
   south, a column on one that faces east or west) and meet in the hips;
   where a wing's roof runs into a main roof, the nearer surface is drawn
   whatever the order. Over 60 seeds on a rectangle, every plan comes, and
-  some 50 silhouettes at 16 pixels; over 300 houses no row of windows shows
-  two lit alone as a mirrored pair. Maps with plans read back from text,
+  some 50 silhouettes at 16 pixels; over 300 houses no row of windows (nor
+  of dormers) shows two lit alone as a mirrored pair. Maps with plans read
+  back from text,
   what does not fit is refused naming the size it needs (which is enough),
   and the town baked is the town drawn whole. In the view of what stands
   (`houses_view`) a level circle is an ellipse twice as wide as it is deep,
   the top of a box shows half as deep and its front as tall, and the shadow
   of a post ends 0.4 of its height east and 0.2 south on the screen, as in the
   view of the halls, which is still exactly what it was.
+* The dress of houses (`houses_fronts`, `houses_dormers`): the light of the
+  fronts is the view's mirrored in the plane of a front, and a wall with a
+  sill or a hood out of it, drawn as solids, is shaded pixel for pixel as the
+  ray from each point toward that light says (three tones in the core, one
+  in the fringe), its shadow reaching 2.5 times as far down as the thing
+  stands out and as far east, nothing above it shaded. On houses of every
+  wall at 16, 24 and 32 pixels, under every sill of a front and under a
+  hood the first pixel of the wall is darker for that light; every window
+  but a slit shows its reveal along the top and the west of its hole, in
+  the wall's own stuff and in shade, never along its east side, and has a
+  sill; a door shows its reveal along the top and the west of its leaf;
+  stone has quoins, two storeys of stone or brick a string course, timber
+  and boards a plinth; over 48 houses every head, every dress of a door and
+  every cap comes, and gutters and downpipes. Dormers come one, or three and
+  more, never two: in a row at one height, as far apart, about the axis of
+  their front (on a house that is its own mirror image, in mirrored pairs
+  about its axis), within the south slope of the main roof and inside its
+  hips, their ridges under its ridge, clear of wings and towers; over 300
+  houses they come on more than a third of the roofs that may take them,
+  alone and in rows; at dusk a dormer's window shows its lamp just as its
+  plan says, by day never.
 * `solids` checks the solids in the view of what stands: a level disc shows
   exactly the pixels whose ground lies within its radius, an ellipse twice
   as wide as it is deep, and at height z the same ellipse moved up z rows; a
