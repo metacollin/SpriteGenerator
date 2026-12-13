@@ -105,6 +105,11 @@ Inks building_inks(const Tint& t) {
     k.add(ramp_of(t, Stuff::straw, 0.640, 0.055, 72, 0.9));
     k.add(ramp_of(t, Stuff::glow, 0.860, 0.050, 95));
     k.add(ramp_of(t, Stuff::dye, 0.800, 0.018, 95, 0.9));
+    // the grime of objects: an olive moss of little colour, made of the stuff of stone, which every biome keeps much as
+    // it is (the moss of the ground turns teal at dusk, and on a crate it read as cyan dots); glass that shows the sky
+    k.add(ramp_of(t, Stuff::stone, 0.470, 0.048, 105, 0.9));
+    k.add(ramp_of(t, Stuff::white, 0.780, 0.045, 225, 0.8));
+    k.add(ramp_of(t, Stuff::metal, 0.520, 0.016, 235, 1.0));
     return k;
 }
 

@@ -47,6 +47,8 @@ enum : uint8_t {
     // objects
     kWood, kWoodWorn, kWoodOld,                               // wood as the fences have it: new, worn, old
     kSack, kBulb, kWhite,                                     // hessian; the light of a bulb; white paint
+    kGrime, kSky,                                             // grime and moss on objects, as they read in every biome; glass that shows the sky
+    kSteel,                                                   // iron plate and bright steel: the drums of boilers, the rods of engines
 };
 
 // What is drawn that stands: not the air, not a shadow on the ground.

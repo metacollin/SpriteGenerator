@@ -71,7 +71,10 @@ struct Surf {
     //     end; its south end: u east, v up from the axis;
     //   the inside of a hollow: u the arc from the back round to the east, v
     //     down from the rim;
-    //   a slope of a pyramid: u east of its middle, v up from its foot.
+    //   a slope of a pyramid: u east of its middle, v up from its foot;
+    //   a rod: u the arc round it from the side that faces up most, v along
+    //     it from its first end; its ends: u and v across the end (face
+    //     south).
     double u = 0, v = 0;
     int band = 5;  // the tone of the angle to the light, in bands: 2 (turned away) to 7 (toward it)
     int slope = 0;  // which slope of a pyramid: 0 south, 1 east, 2 west, 3 north
@@ -116,6 +119,10 @@ public:
     // A cylinder that lies from the middle of one end to the middle of the
     // other: along x (a and b at one y and z) or along y (at one x and z).
     int lying(V3 a, V3 b, double r, const Skin& skin);
+    // A round bar from the middle of one end to the middle of the other, in
+    // any direction: a brace, a rung, a rod of an engine. Its round side is
+    // Face::side, its ends Face::south.
+    int rod(V3 a, V3 b, double r, const Skin& skin);
     // An upright solid of revolution on its foot: a cone, a dome, a barrel.
     int revolve(V3 foot, double h, const Profile& radius, const Skin& skin);
     // A cone on its foot, of radius r there, its tip h above it.
@@ -127,6 +134,11 @@ public:
     int pyramid(V3 foot, double half_w, double half_d, double h, const Skin& skin);
     // A level disc round its middle, or a ring with a hole.
     int disc(V3 centre, double r, const Skin& skin, double hole = 0);
+    // Where a shape is open, for the light and the shadows: a spoked wheel is
+    // a disc to the rays of the pixels (its skin leaves the gaps out), and
+    // here it lets the light through between its spokes. `where` is asked of
+    // the point half way along a ray's way through the shape.
+    void open(int shape, std::function<bool(const V3&)> where);
     // The ground the shapes drawn from now on stand on: the plane
     // z = z0 + slope * (y - y0); a roof that falls to the south has a slope
     // below 0. They are cut off below it. Level ground (z = 0) at first.
@@ -159,13 +171,15 @@ public:
 
 private:
     struct Shape {
-        enum Type : uint8_t { box, cylinder, lying_x, lying_y, revolve, pyramid, disc } type = box;
-        V3 a, b;               // box: lo, hi; cylinder, revolve, pyramid: the foot; lying: its ends; disc: its middle
-        double r = 0, h = 0;   // radius (pyramid: half width), height (pyramid: half depth in b.x)
+        enum Type : uint8_t { box, cylinder, lying_x, lying_y, revolve, pyramid, disc, rod } type = box;
+        V3 a, b;               // box: lo, hi; cylinder, revolve, pyramid: the foot; lying, rod: its ends; disc: its middle
+        double r = 0, h = 0;   // radius (pyramid: half width), height (pyramid: half depth in b.x; rod: its length)
+        V3 axis, across;       // a rod: the way from a to b, and the way round it that u starts from (both of length 1)
         double hole = 0;
         Profile profile;
         double floor_y0 = 0, floor_z0 = 0, floor_slope = 0;
         V3 lo, hi;             // a box round it
+        std::function<bool(const V3&)> open;  // where it lets the light through (see open())
     };
     // The ray o + t d inside the shape: [t0, t1], and the face it enters by
     // from above (the side of growing t). False if it misses.

@@ -103,7 +103,9 @@ int find_line_design(const LineKind& kind, std::string_view design) {
 
 uint8_t LineGrid::mask(int i, int j) const {
     if (!at(i, j)) return 0;
-    return static_cast<uint8_t>((at(i, j - 1) ? kLineN : 0) | (at(i + 1, j) ? kLineE : 0) | (at(i, j + 1) ? kLineS : 0) | (at(i - 1, j) ? kLineW : 0));
+    const std::size_t k = static_cast<std::size_t>(j) * W + i;
+    return static_cast<uint8_t>((at(i, j - 1) ? kLineN : 0) | (at(i + 1, j) ? kLineE : 0) | (at(i, j + 1) ? kLineS : 0) | (at(i - 1, j) ? kLineW : 0) |
+                                (k < into.size() ? into[k] : 0));
 }
 
 LineTile LineGrid::tile(int i, int j) const {
@@ -294,6 +296,9 @@ const Image& LineDrawer::tile(LineTile t, int frame) {
 Image LineDrawer::draw(const LineGrid& grid, int frame) const {
     const int T = impl_->base.T;
     std::vector<PieceRef> pieces;
+    // the tiles that an end runs on into: the run across that edge is drawn whole, as the end's tile draws it, and the
+    // tile beyond it (no tile of the line) is left empty, as a line put together from its tiles leaves it
+    std::vector<uint8_t> beyond(static_cast<std::size_t>(grid.W) * static_cast<std::size_t>(grid.H), 0);
     for (int j = 0; j < grid.H; ++j)
         for (int i = 0; i < grid.W; ++i) {
             if (!grid.at(i, j)) continue;
@@ -301,6 +306,15 @@ Image LineDrawer::draw(const LineGrid& grid, int frame) const {
             if (grid.at(i + 1, j)) pieces.push_back({1, i, j, {}});
             const LineTile t = impl_->normal(grid.tile(i, j));
             if (t.mask) pieces.push_back({2, i, j, t});
+            const std::size_t k = static_cast<std::size_t>(j) * grid.W + i;
+            const uint8_t into = k < grid.into.size() ? grid.into[k] : 0;
+            if (!into) continue;
+            const int bi = i + ((into & kLineE) ? 1 : (into & kLineW) ? -1 : 0), bj = j + ((into & kLineS) ? 1 : (into & kLineN) ? -1 : 0);
+            if (into & kLineS) pieces.push_back({0, i, j, {}});
+            if (into & kLineE) pieces.push_back({1, i, j, {}});
+            if (into & kLineN) pieces.push_back({0, i, j - 1, {}});
+            if (into & kLineW) pieces.push_back({1, i - 1, j, {}});
+            if (bi >= 0 && bj >= 0 && bi < grid.W && bj < grid.H) beyond[static_cast<std::size_t>(bj) * grid.W + bi] = 1;
         }
     Board b((grid.W + 2) * T, (grid.H + 2) * T);
     impl_->draw(b, -T, -T, pieces, frame);
@@ -308,7 +322,8 @@ Image LineDrawer::draw(const LineGrid& grid, int frame) const {
     Image img;
     img.resize(grid.W * T, grid.H * T);
     for (int y = 0; y < img.height; ++y)
-        for (int x = 0; x < img.width; ++x) img.set(x, y, all.get(T + x, T + y));
+        for (int x = 0; x < img.width; ++x)
+            if (!beyond[static_cast<std::size_t>(y / T) * grid.W + static_cast<std::size_t>(x / T)]) img.set(x, y, all.get(T + x, T + y));
     return img;
 }
 

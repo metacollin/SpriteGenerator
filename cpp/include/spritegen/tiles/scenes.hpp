@@ -81,8 +81,10 @@ std::vector<Building> town_buildings(uint64_t seed, const Staging& g);
 // (one in every four tiles at most) and lamps along the south side of the two
 // upper streets (one in every three), one kind to a street, in a rhythm of
 // rule 90 that is symmetric along each run, none within two tiles of
-// another; signs where the street from the north crosses them. They keep off
-// the houses and the lines.
+// another, none in the columns of the door of the house just north of it nor
+// a column either side (such a lamp takes a dead cell of the rhythm next to
+// it, or is left out); signs where the street from the north crosses them.
+// They keep off the houses and the lines.
 std::vector<Building> town_objects(uint64_t seed, const Staging& g);
 // Winter for winter_grounds(): a pond frozen over, with open water in its
 // middle, in a field of snow; a patch where the grass shows through, a path
@@ -90,14 +92,17 @@ std::vector<Building> town_objects(uint64_t seed, const Staging& g);
 TileMap winter_map(uint64_t seed, const Staging& g);
 // Works for works_grounds(), at the scale of their buildings: a yard of
 // concrete with halls along its top (works_buildings()), their fronts on an
-// apron of tread plate; a pit under a grating; a canal along the bottom with
-// a quay of riveted iron, and a walk of tread plate down the yard and over
-// the canal.
+// apron of tread plate; a pit under a grating; room in the yard for plant; a
+// canal along the bottom with a quay of riveted iron, and a walk of tread
+// plate down the yard and over the canal. 30 x 26 tiles.
 TileMap works_map(uint64_t seed, const Staging& g);
 std::vector<Building> works_buildings(uint64_t seed, const Staging& g);
 // Goods (see objects.hpp) on the apron of most halls, beside the door: the
 // way in and a tile on either side of it stay clear, and so do the pipes and
-// the walk.
+// the walk. And the plant of the yard: a boiler, a tank, an engine and three
+// machines in a row south of the main pipe, their fronts on one line, a tile
+// apart, off the walk and the pit; each is met by a copper branch from a
+// second main in front of them (see works_lines()).
 std::vector<Building> works_objects(uint64_t seed, const Staging& g);
 // A station for station_grounds(): plating with two rows of modules
 // (station_buildings()), their fronts on decks with loops of light in them,
@@ -120,7 +125,11 @@ std::vector<Building> walled_buildings(uint64_t seed, const Staging& g);
 // pickets, a pen of dry stone by the road. The town: railings along a quay
 // by the canal, and pickets across the gardens between the houses of a
 // row. The works: a railing round the pit, one along the far bank of the
-// canal, pipes across the yard, and poles with wires along the quay. The
+// canal, copper pipes across the yard (a main under the apron with branches
+// into two halls; a second main along the front of the plant, joined to the
+// first at the edge of the yard, with a branch of a tile up to the middle of
+// each machine's front, where it ends and runs on into it), and poles with
+// wires along the far bank. The
 // station: conduits across the plating. The mine (for badlands_grounds()): a
 // mesa along the top with two adits, tracks from them down to a loading yard
 // of cobbles, with a siding and buffer stops; poles beside the tracks, and a

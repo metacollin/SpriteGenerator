@@ -19,7 +19,12 @@ For every baked map in DIR (a <base>.json of kind "map"):
     the things by themselves.
   * a layer of a line (kind "lines") holds at every place the tile whose mask
     is the place's neighbours on the line (N 1, E 2, S 4, W 8): the usual rule
-    of autotiles, worked out here from the table alone; its fittings and the
+    of autotiles, worked out here from the table alone; and a pipe meets the
+    machines it ends beside: a place of a pipe with one neighbour on it, next
+    to the ground of a boiler, a tank, an engine or a machine (the objects of
+    the JSON), has the side toward it in its mask too, straight on if one
+    stands there, else the first of east, south, west and north where one
+    does (into() below); its fittings and the
     patterns of its middles lie on straight tiles only, never both on one; the
     layer of what stands (kind "standing": the buildings and the objects) and
     that of poles (cut from what is drawn whole) have no two tiles alike;
@@ -116,6 +121,28 @@ def mask_of(on, i, j):
     if not at(i, j):
         return 0
     return (1 if at(i, j - 1) else 0) | (2 if at(i + 1, j) else 0) | (4 if at(i, j + 1) else 0) | (8 if at(i - 1, j) else 0)
+
+
+# The kinds of object that a pipe runs on into, where it ends beside them.
+TAKES_PIPES = ("boiler", "tank", "engine", "machine")
+
+
+def into(on, objects, i, j):
+    """The side by which the end of a pipe at (i, j) runs on into an object beside it: 0 if it is no end, or if no
+    object that takes pipes stands beside it. on[j][i] is True where the pipe is; objects as the JSON lists them."""
+    h, w = len(on), len(on[0])
+    at = lambda x, y: 0 <= x < w and 0 <= y < h and on[y][x]
+    ways = [(0, -1), (1, 0), (0, 1), (-1, 0)]  # N E S W: the bits 1, 2, 4, 8
+    near = [s for s, (dx, dy) in enumerate(ways) if at(i + dx, j + dy)]
+    if not at(i, j) or len(near) != 1:
+        return 0
+    def takes(x, y):
+        return any(o["kind"] in TAKES_PIPES and o["x"] <= x < o["x"] + o["w"] and o["y"] <= y < o["y"] + o["h"] for o in objects)
+    frm = near[0]
+    for s in [(frm + 2) % 4, 1, 2, 3, 0]:
+        if s != frm and takes(i + ways[s][0], j + ways[s][1]):
+            return 1 << s
+    return 0
 
 
 def baked_cell(meta, layer, i, j, frame=0):
@@ -311,8 +338,13 @@ def check_map(ck, folder, name, meta):
                       f"{where}, layer {layer['name']}: a pattern on a tile that is not straight, or with a fitting")
             ck.expect(all(0 <= tile["pattern"] < layer["patterns"] for tile in layer["tiles"]), f"{where}, layer {layer['name']}: a pattern it has not")
             on = [[layer["map"][j * W + i] != empty for i in range(W)] for j in range(H)]
-            wrong = sum(1 for j in range(H) for i in range(W) if on[j][i] and layer["tiles"][layer["map"][j * W + i]]["mask"] != mask_of(on, i, j))
+            objects = meta.get("objects", []) if layer.get("line") == "pipe" else []
+            wrong = sum(1 for j in range(H) for i in range(W)
+                        if on[j][i] and layer["tiles"][layer["map"][j * W + i]]["mask"] != mask_of(on, i, j) | into(on, objects, i, j))
             ck.expect(wrong == 0, f"{where}, layer {layer['name']}: {wrong} places hold a tile of another shape than their neighbours give")
+            meets = sum(1 for j in range(H) for i in range(W) if into(on, objects, i, j))
+            if meets:
+                print(f"  {where}, layer {layer['name']}: the pipe runs on into the machines it ends beside at {meets} places")
         else:
             ids = {(tuple(tile["grounds"]), tuple(tile["codes"]), tile["variant"]) for tile in layer["tiles"]}
             ck.expect(len(ids) == len(layer["tiles"]), f"{where}, layer {layer['name']}: {len(layer['tiles']) - len(ids)} tiles are listed twice")

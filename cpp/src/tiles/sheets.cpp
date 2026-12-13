@@ -511,6 +511,12 @@ bool read_building(std::string_view text, Building& b, std::string& error) {
 }
 
 // "crate 4 7 1 1 stack 2": the kind, its top left tile, its size if it is not the kind's own, its choices.
+// "a crate", "an engine", "goods": an object of a kind, as a message names it.
+std::string a_kind(const std::string& kind) {
+    if (kind == "goods") return kind;
+    return (std::string("aeiou").find(kind.empty() ? 'x' : kind[0]) != std::string::npos ? "an " : "a ") + kind;
+}
+
 bool read_object(std::string_view text, Building& b, std::string& error) {
     std::vector<std::string_view> words;
     for (std::size_t pos = 0; pos < text.size();) {
@@ -577,7 +583,7 @@ bool read_object(std::string_view text, Building& b, std::string& error) {
         if (!choice || !c) {
             std::string known = "seed";
             for (const BuildingChoice& e : object_choices(b.kind)) known += ", " + std::string(e.key);
-            error = "'" + std::string(key) + "' is not a choice of a " + b.kind + " (" + known + ")";
+            error = "'" + std::string(key) + "' is not a choice of " + a_kind(b.kind) + " (" + known + ")";
             return false;
         }
         *choice = -1;
@@ -586,7 +592,7 @@ bool read_object(std::string_view text, Building& b, std::string& error) {
         if (*choice < 0) {
             std::string known;
             for (const char* n : c->values) known += (known.empty() ? "" : ", ") + std::string(n);
-            error = "'" + std::string(value) + "' is not a " + std::string(key) + " of a " + b.kind + " (there are: " + known + ")";
+            error = "'" + std::string(value) + "' is not a " + std::string(key) + " of " + a_kind(b.kind) + " (there are: " + known + ")";
             return false;
         }
     }
@@ -939,14 +945,17 @@ bool sample_map(std::string_view name, uint64_t seed, MapSpec& spec) {
 namespace {
 
 // The detail layer of a map: scattered over the grounds of its main layer,
-// and clear of its buildings, their shadows and their steps, of its objects
-// and their shadows, of the tiles of its lines, and of the feet of its poles.
+// and clear of its buildings, their shadows and their steps, of every pixel
+// that its objects draw (with their shadows and steam, in any frame), of the
+// tiles of its lines, and of the feet of its poles.
 std::vector<Placed> things_of(const MapSpec& spec, const DetailSet& set, Tiler& tiler, const TileMap& m, const std::vector<Ground>& stack) {
     ScatterOptions so;
     so.density = spec.details;
     std::vector<Placed> placed = set.scatter(tiler.grounds(m), stack, spec.seed, so);
     std::vector<Box> keep_out = building_keep_out(spec.buildings, spec.seed, spec.tile);
-    for (const Box& b : object_keep_out(spec.objects, spec.seed, spec.tile)) keep_out.push_back(b);
+    // the objects: every pixel they draw, in any frame, with their shadows
+    const std::vector<uint8_t> objects = object_keep_out(spec.objects, spec.W, spec.H, tint_of(spec), spec.seed, spec.weather, spec.tile);
+    const int wide = spec.W * spec.tile, high = spec.H * spec.tile;
     for (const MapLines& lines : spec.lines)
         for (int j = 0; j < spec.H; ++j)
             for (int i = 0; i < spec.W; ++i)
@@ -960,6 +969,10 @@ std::vector<Placed> things_of(const MapSpec& spec, const DetailSet& set, Tiler& 
                                     const int x0 = p.x - d.foot_x, y0 = p.y - d.foot_y, x1 = x0 + d.image.width, y1 = y0 + d.image.height;
                                     for (const Box& r : keep_out)
                                         if (x0 < r.x1 && r.x0 < x1 && y0 < r.y1 && r.y0 < y1) return true;
+                                    if (!spec.objects.empty())
+                                        for (int y = std::max(0, y0); y < std::min(high, y1); ++y)
+                                            for (int x = std::max(0, x0); x < std::min(wide, x1); ++x)
+                                                if (objects[static_cast<std::size_t>(y) * static_cast<std::size_t>(wide) + static_cast<std::size_t>(x)]) return true;
                                     return false;
                                 }),
                  placed.end());
@@ -986,6 +999,28 @@ LineLook look_of(const MapSpec& spec, std::size_t k) {
 LineGrid line_grid(const MapSpec& spec, std::size_t k) {
     LineGrid g(spec.W, spec.H);
     if (spec.lines[k].on.size() == g.on.size()) g.on = spec.lines[k].on;  // (a line of another size than the map has no tiles)
+    if (spec.lines[k].kind == "pipe" && !spec.objects.empty()) {
+        // an end of a pipe beside an object that takes pipes runs on into it: straight on, else east, south, west, north
+        const auto takes = [&](int i, int j) {
+            for (const Building& b : spec.objects)
+                if (object_takes_pipes(b.kind) && i >= b.x && i < b.x + b.w && j >= b.y && j < b.y + b.h) return true;
+            return false;
+        };
+        static const int kDx[4] = {0, 1, 0, -1}, kDy[4] = {-1, 0, 1, 0};  // the sides N, E, S, W: the bits 1, 2, 4, 8 of a mask
+        for (int j = 0; j < g.H; ++j)
+            for (int i = 0; i < g.W; ++i) {
+                if (!g.at(i, j)) continue;
+                int neighbours = 0, from = 0;
+                for (int s = 0; s < 4; ++s)
+                    if (g.at(i + kDx[s], j + kDy[s])) ++neighbours, from = s;
+                if (neighbours != 1) continue;
+                for (const int s : {(from + 2) % 4, 1, 2, 3, 0})
+                    if (s != from && takes(i + kDx[s], j + kDy[s])) {
+                        g.into[static_cast<std::size_t>(j) * g.W + i] = static_cast<uint8_t>(1u << s);
+                        break;
+                    }
+            }
+    }
     const LineKind* kind = find_line_kind(spec.lines[k].kind);
     if (kind) fit_fittings(g, *kind, spec.seed, k);
     return g;

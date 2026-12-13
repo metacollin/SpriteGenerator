@@ -70,7 +70,7 @@ void crate(const Scale& S, Solids& so, V3 at, double c, int make, uint64_t id, c
         // the boards of the top run north and south, those of the front across it, a dark gap between two
         const int row = up ? u - bw : v - bw;
         if (floor_mod(row, board) == board - 1) return Paint{wood, base - 2};
-        if (look.weather >= 2 && !up && at.z == 0 && v < bw + 2 && hash3(id, u, 99) % 3 == 0) return Paint{kMoss, 4};  // moss, at the foot of a crate on the ground
+        if (look.weather >= 2 && !up && at.z == 0 && v < bw + 2 && hash3(id, u, 99) % 3 == 0) return Paint{kGrime, 4};  // grime, at the foot of a crate on the ground
         int tone = base;
         if (hash3(id, up ? 1 : 2, floor_div(row, board)) % (look.weather >= 1 ? 3 : 5) == 0) tone -= 1;  // a board darker than the rest
         return Paint{wood, tone};
@@ -201,6 +201,22 @@ void draw_barrel(const Scale& S, Pic& p, const Building& b, const Look& look) {
 
 int barrel_height(const Scale& S, const Building&) { return static_cast<int>(std::ceil(S.d(28.8))) + S.px(4); }
 
+// The top of a barrel standing on (x, y): a whole circle, plain (a rim, and at 24 and 32 a groove inside it: no dot).
+Round barrel_top(const Scale& S, double x, double y, int make) {
+    Round r;
+    r.what = Round::top;
+    r.x = x, r.y = y - S.d(28.8);
+    r.r = make == 1 ? S.d(9.0) : S.d(8.0);
+    r.plain = true;
+    return r;
+}
+
+std::vector<Round> barrel_rounds(const Scale& S, const Building& b, int) {
+    const double T = S.T;
+    if (b.storeys == 0) return {barrel_top(S, T * 0.5, T * 0.5, b.wall)};
+    return {barrel_top(S, std::floor(T * 0.29), std::floor(T * 0.31), b.wall), barrel_top(S, std::floor(T * 0.71), std::floor(T * 0.69), b.wall)};
+}
+
 // ================================================================= lamp ==
 
 void settle_lamp(Building& b, FeatureRng& rng) {
@@ -226,17 +242,17 @@ void draw_lamp(const Scale& S, Pic& p, const Building& b, const Look& look) {
         so.cylinder(V3{cx, cy, base_h + flare}, post, top - base_h - flare, metal);
         const double bar = S.d(63.0), reach = S.d(5.0);
         so.lying(V3{cx - reach, cy, bar}, V3{cx + reach, cy, bar}, S.pick(0.6, 0.8, 1.0), metal);
-        const double half = S.d(4.5), glass = S.d(13.0);
-        const int n = static_cast<int>(std::lround(2 * half)), m = static_cast<int>(std::lround(glass));
+        // (the glass a little wider than in proportion on small tiles, so that it reads as glass and not as a dark block)
+        const double half = S.pick(2.5, 3.5, 4.5), glass = S.d(13.0);
         so.box(V3{cx - half, cy - half, top}, V3{cx + half, cy + half, top + glass}, [=](const Surf& f) -> Paint {
             if (f.face == Face::top) return metal(f);
-            const int u = std::clamp(cell(f.u), 0, n - 1), v = std::clamp(cell(f.v), 0, m - 1);
-            if (u == 0 || u == n - 1 || v == 0 || v == m - 1) return metal(f);  // the frame
-            // one pane: at dusk the flame behind it, flickering a little; by day the glass, the sky in its upper west corner
-            if (lit) return Paint{kLamp, std::clamp(7 + kFlicker[look.frame] - (v > m * 2 / 3 ? 1 : 0), 0, 8)};
-            return Paint{kGlass, u + (m - 1 - v) < n / 2 ? 4 : 2};
+            if (f.u < 1.0 || f.u > 2 * half - 1.0 || f.v < 1.0 || f.v > glass - 1.0) return metal(f);  // the frame
+            // one pane: at dusk the flame behind it, flickering a little; by day the glass shows the sky, pale in a dark
+            // frame, in two tones: lighter in its upper west corner, toward the light
+            if (lit) return Paint{kLamp, std::clamp(7 + kFlicker[look.frame] - (f.v < glass / 3 ? 1 : 0), 0, 8)};
+            return Paint{kSky, f.u + (glass - f.v) < (2 * half + glass) / 3 ? 7 : 5};
         });
-        const double roof = S.d(5.0), eave = S.d(6.0);
+        const double roof = S.d(4.5), eave = half + S.pick(0.75, 1.0, 1.5);
         so.pyramid(V3{cx, cy, top + glass}, eave, eave, roof, [=](const Surf& f) -> Paint {
             if (look.snowy && f.slope != 0) return Paint{kSnow, f.band + 1};
             if (look.snowy) return Paint{kSnow, f.band + 2};
@@ -274,6 +290,22 @@ void draw_lamp(const Scale& S, Pic& p, const Building& b, const Look& look) {
 int lamp_height(const Scale& S, const Building&) { return static_cast<int>(std::ceil(S.d(92.0))) + S.px(2); }
 
 bool lamp_moves(const Building&, const Look& look) { return look.dusk; }
+
+// The light of a lamp: one, on its post or at the end of its arm.
+std::vector<Round> lamp_rounds(const Scale& S, const Building& b, int) {
+    Round r;
+    r.what = Round::lamp;
+    r.plain = false;
+    const double cx = S.pick(8.0, 12.5, 16.5), cy = std::floor(S.T * 0.5);
+    if (b.wall == 0) {
+        const double half = S.pick(2.5, 3.5, 4.5);
+        r.x = cx, r.y = cy + half - S.d(70.0) - S.d(6.5), r.r = half;  // the middle of its glass
+    } else {
+        const double dir = (hash3(b.seed, 0, 7) & 1) ? 1.0 : -1.0, R = S.pick(2.2, 3.0, 3.6);
+        r.x = std::floor(cx + dir * S.d(9.0)) + 0.5, r.y = cy - (S.d(83.0) - S.d(2.0) - R), r.r = R;
+    }
+    return {r};
+}
 bool still(const Building&, const Look&) { return false; }
 
 // ================================================================= sign ==
@@ -303,7 +335,7 @@ void draw_sign(const Scale& S, Pic& p, const Building& b, const Look& look) {
     for (const double x : posts)
         so.box(V3{x - post, cy - post, 0}, V3{x + post, cy + post, top + S.d(2.0)}, [=](const Surf& f) -> Paint {
             if (f.face == Face::top) return look.snowy ? Paint{kSnow, 7} : Paint{wood, 6};
-            if (look.weather >= 2 && f.v < S.d(4.0) && hash3(id, cell(f.u), cell(f.v)) % 3 == 0) return Paint{kMoss, 4};
+            if (look.weather >= 2 && f.v < S.d(4.0) && hash3(id, cell(f.u), cell(f.v)) % 3 == 0) return Paint{kGrime, 4};
             return Paint{wood, f.band + (f.u < 1 ? 1 : 0)};
         });
     // the board, in front of the posts: its edge of bare wood, its face painted, and on it an arrow, bars or nothing
@@ -403,15 +435,23 @@ std::vector<Good> plan_goods(const Building& b) {
     }
     // the cells taken first the highest; and none as high as what stands behind it (barrels stand on the ground, a
     // crate high), so that the pile falls toward the front
+    // crates stand three high only on the back row of a pile two rows deep, and two high elsewhere: a stack of three
+    // in the open, alone or in a pile of one row, looks like a pillar
     const int high = std::clamp(b.storeys + 1, 1, 3);
     std::vector<int> stacks(static_cast<std::size_t>(n), 0);
-    for (std::size_t k = 0; k < order.size(); ++k) stacks[static_cast<std::size_t>(order[k])] = std::max(1, high - static_cast<int>(3 * k / order.size()));
+    for (std::size_t k = 0; k < order.size(); ++k) {
+        const int c = order[k];
+        stacks[static_cast<std::size_t>(c)] = std::min(std::max(1, high - static_cast<int>(3 * k / order.size())), c < W && H >= 2 ? 3 : 2);
+    }
     for (int c = W; c < n; ++c) {
         const std::size_t front = static_cast<std::size_t>(c), back = static_cast<std::size_t>(c - W);
         if (stacks[front] == 0 || stacks[back] == 0) continue;
         const int behind = what_in[back] == 1 ? 1 : stacks[back];
         stacks[front] = std::min(stacks[front], std::max(1, behind - 1));
     }
+    // and a stack of three on the back row has something before it, or it comes down to two
+    for (int c = 0; c < W && H >= 2; ++c)
+        if (stacks[static_cast<std::size_t>(c)] == 3 && stacks[static_cast<std::size_t>(c + W)] == 0) stacks[static_cast<std::size_t>(c)] = 2;
     std::vector<Good> out;
     for (std::size_t k = 0; k < order.size(); ++k) {
         const int c = order[k];
@@ -470,66 +510,79 @@ void draw_goods(const Scale& S, Pic& p, const Building& b, const Look& look) {
 
 int goods_height(const Scale& S, const Building& b) { return static_cast<int>(crate_side(S)) * std::clamp(b.storeys + 1, 1, 3) + static_cast<int>(std::ceil(S.d(16.0))); }
 
+// The tops of the barrels of a pile, where nothing stands on them: plain circles.
+std::vector<Round> goods_rounds(const Scale& S, const Building& b, int) {
+    std::vector<Round> out;
+    for (const Good& g : plan_goods(b))
+        if (g.what == 1) out.push_back(barrel_top(S, std::floor(g.x * S.T + 0.5), std::floor(g.y * S.T + 0.5), g.make));
+    return out;
+}
+
 }  // namespace
 
 // ================================================================ kinds ==
 
 const ObjectDef& crate_def() {
     static const ObjectDef def = {
-        {"crate", 1, 1, 1, 1, 1, 1, "a crate of 0.8 m, of boards with battens or bound with iron, one to three stacked"},
+        {"crate", 1, 1, 1, 1, 1, 1, 96, "a crate of 0.8 m, of boards with battens or bound with iron, one to three stacked"},
         {{{"make", {"boards", "iron"}}, &Building::wall}, {{"stack", {"1", "2", "3"}}, &Building::storeys}},
         settle_crate,
         draw_crate,
         crate_height,
         still,
+        nullptr,
     };
     return def;
 }
 
 const ObjectDef& barrel_def() {
     static const ObjectDef def = {
-        {"barrel", 1, 1, 1, 1, 1, 1, "barrels 0.6 m across and 0.9 m high, of staves with hoops or an iron drum, one or two to a tile"},
+        {"barrel", 1, 1, 1, 1, 1, 1, 96, "barrels 0.6 m across and 0.9 m high, of staves with hoops or an iron drum, one or two to a tile"},
         {{{"make", {"staves", "drum"}}, &Building::wall}, {{"count", {"1", "2"}}, &Building::storeys}, {{"paint", {"green", "blue", "red", "ochre"}}, &Building::paint}},
         settle_barrel,
         draw_barrel,
         barrel_height,
         still,
+        barrel_rounds,
     };
     return def;
 }
 
 const ObjectDef& lamp_def() {
     static const ObjectDef def = {
-        {"lamp", 1, 1, 1, 1, 1, 1, "a street lamp 2.8 m high: a lantern on an iron post, or an electric lamp; lit at dusk"},
+        {"lamp", 1, 1, 1, 1, 1, 1, 96, "a street lamp 2.8 m high: a lantern on an iron post, or an electric lamp; lit at dusk"},
         {{{"make", {"lantern", "electric"}}, &Building::wall}},
         settle_lamp,
         draw_lamp,
         lamp_height,
         lamp_moves,
+        lamp_rounds,
     };
     return def;
 }
 
 const ObjectDef& sign_def() {
     static const ObjectDef def = {
-        {"sign", 1, 1, 1, 1, 2, 1, "a board on one post (1 x 1) or two (2 x 1) showing an arrow, bars or nothing"},
+        {"sign", 1, 1, 1, 1, 2, 1, 96, "a board on one post (1 x 1) or two (2 x 1) showing an arrow, bars or nothing"},
         {{{"shows", {"arrow", "bars", "blank"}}, &Building::shape}, {{"points", {"east", "west"}}, &Building::roof}, {{"paint", {"green", "blue", "red", "ochre"}}, &Building::paint}},
         settle_sign,
         draw_sign,
         sign_height,
         still,
+        nullptr,
     };
     return def;
 }
 
 const ObjectDef& goods_def() {
     static const ObjectDef def = {
-        {"goods", 3, 2, 1, 1, 3, 2, "crates, barrels and sacks stacked up to three high, laid out by Eden growth from the back"},
+        {"goods", 3, 2, 1, 1, 3, 2, 96, "crates, barrels and sacks stacked up to three high on the back row, two before it, laid out by Eden growth from the back"},
         {{{"high", {"1", "2", "3"}}, &Building::storeys}},
         settle_goods,
         draw_goods,
         goods_height,
         still,
+        goods_rounds,
     };
     return def;
 }

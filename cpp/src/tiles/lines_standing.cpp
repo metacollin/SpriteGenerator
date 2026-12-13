@@ -9,6 +9,8 @@
 // column. Everything is drawn from the back to the front.
 #include <algorithm>
 #include <cstdint>
+#include <utility>
+#include <vector>
 
 #include "lines_internal.hpp"
 
@@ -422,15 +424,27 @@ struct StoneAt {
     bool gap;              // a gap between stones, dark
     bool top, bottom;      // the stone's top row (lit) or its lowest row
     bool first, last;      // its first column, its last
+    bool odd = false;      // a stone of another tone (pattern 3)
+    bool on_edge = false;  // a stone of the coping set on edge (pattern 1): its number along the wall, and how far it rises
+    int k = 0, rise = 0;
 };
 
 // The patterns of the middle of a straight tile. Pattern 0 is the stones as
 // the runs lay them; a pattern p > 0 takes, in every course, the stretch
 // between the first joint at least the reach in from the west edge of the
 // tile (or the north) and the last one as far in from the east (the south),
-// and lays it anew with stones of the same sizes drawn from other random
-// values. The joints at both ends of that stretch are the runs' own, so what
-// lies beyond them, across the edges, is as the runs draw it: the seams hold.
+// and lays it anew. The joints at both ends of that stretch are the runs'
+// own, so what lies beyond them, across the edges, is as the runs draw it:
+// the seams hold. Each pattern lays its stretches in a way of its own, so
+// that they differ at a glance, at 16 pixels too:
+//   1  the coping of stones set on edge, narrow and of two tones, every
+//      other one a pixel lower than the next (so their heights vary, and
+//      nothing rises out of the reach of the node); the top course of the
+//      face under it in narrow stones too;
+//   2  a course of big stones: every stretch of the face one long stone, and
+//      the capstones long flat slabs;
+//   3  stones of the sizes of the runs, but one big stone of another tone in
+//      the middle course, and a capstone of that tone.
 constexpr int kWallPatterns = 4;
 
 // The stretch a pattern lays anew: from joint j0 (kept) to joint j1, the last
@@ -467,58 +481,103 @@ void relaid(const LineCtx& c, uint64_t key, int course, const Stretch& s, int u,
 // The courses of a face: from the ground up, of 2 to 4 rows (at 32: 3 to 5), the top one taking what is left. The
 // stones of a course: what the runs lay, from u (the frame of the tile) and the course; on a straight tile in a pattern,
 // laid anew between two of their joints.
-StoneAt face_stone(const LineCtx& c, int u, int v, int h, int pattern = 0) {
-    const int T = c.T;
+// The courses of a face of height h, from the ground up: where each begins and ends (v0, v1).
+std::vector<std::pair<int, int>> face_courses(const LineCtx& c, int h) {
     const int lo = c.S.pick(3, 3, 3), spread = c.S.pick(1, 2, 3);
-    int v0 = 0, course = 0, v1 = 0;
-    for (;; ++course) {
+    std::vector<std::pair<int, int>> out;
+    for (int course = 0, v0 = 0; v0 < h; ++course) {
         int ch = lo + static_cast<int>(spot(c, 40, course, 0) % static_cast<uint64_t>(spread));
         if (v0 + ch > h - lo) ch = h - v0;
-        v1 = v0 + ch;
-        if (v < v1) break;
-        v0 = v1;
+        out.push_back({v0, v0 + ch});
+        v0 += ch;
     }
+    return out;
+}
+
+// The stone of the runs' layout of a course at u: its number, where it begins and ends.
+void base_stone(const LineCtx& c, int course, int at_u, int& k, int& from, int& to) {
+    const int T = c.T, slo = c.S.pick(4, 4, 4), sspread = c.S.pick(4, 6, 8);
     const uint64_t layout = spot(c, 41, course, 0);
-    const int slo = c.S.pick(4, 4, 4), sspread = c.S.pick(4, 6, 8);
-    // the stone of the runs' layout at u: its number, where it begins and ends
-    const auto base = [&](int at_u, int& k, int& from, int& to) {
-        const int at = (((at_u % T) + T) % T + static_cast<int>(layout % static_cast<uint64_t>(T))) % T;
-        for (int pos = 0; pos < T; ++k) {
-            int len = slo + static_cast<int>((layout >> (8 + 3 * (k % 18))) % static_cast<uint64_t>(sspread));
-            if (pos + len > T - slo) len = T - pos;
-            if (at < pos + len) {
-                from = at_u - (at - pos);
-                to = from + len - 1;
-                return;
-            }
-            pos += len;
+    const int at = (((at_u % T) + T) % T + static_cast<int>(layout % static_cast<uint64_t>(T))) % T;
+    for (int pos = 0; pos < T; ++k) {
+        int len = slo + static_cast<int>((layout >> (8 + 3 * (k % 18))) % static_cast<uint64_t>(sspread));
+        if (pos + len > T - slo) len = T - pos;
+        if (at < pos + len) {
+            from = at_u - (at - pos);
+            to = from + len - 1;
+            return;
         }
-    };
+        pos += len;
+    }
+}
+
+// The stretch of a course that a pattern lays anew.
+Stretch course_stretch(const LineCtx& c, int course) {
+    return stretch_of(c.R, c.T - 1 - c.R, c.S.pick(4, 4, 4), [&](int at_u) {
+        int kk = 0, f = 0, t = 0;
+        base_stone(c, course, at_u, kk, f, t);
+        return at_u == t;
+    });
+}
+
+// The stones of a face: in courses from the ground up, of 2 to 4 rows (at 32: 3 to 5), the top one taking what is
+// left; the stones of a course as the runs lay them, from u (the frame of the tile) and the course; on a straight tile
+// in a pattern, laid anew between two of their joints (see kWallPatterns).
+StoneAt face_stone(const LineCtx& c, int u, int v, int h, int pattern = 0) {
+    const int T = c.T;
+    const std::vector<std::pair<int, int>> courses = face_courses(c, h);
+    int course = 0;
+    while (course + 1 < static_cast<int>(courses.size()) && v >= courses[static_cast<std::size_t>(course)].second) ++course;
+    int v0 = courses[static_cast<std::size_t>(course)].first, v1 = courses[static_cast<std::size_t>(course)].second;
+    const int slo = c.S.pick(4, 4, 4), sspread = c.S.pick(4, 6, 8);
     int k = 0, from = 0, to = 0;
     uint64_t id = 0;
-    bool laid = false;
+    bool laid = false, odd_stone = false;
     if (pattern > 0) {
-        const Stretch s = stretch_of(c.R, T - 1 - c.R, slo, [&](int at_u) {
-            int kk = 0, f = 0, t = 0;
-            base(at_u, kk, f, t);
-            return at_u == t;
-        });
+        const Stretch s = course_stretch(c, course);
         const int tu = ((u % T) + T) % T;
         if (s.j0 >= 0 && tu > s.j0 && tu <= s.j1) {
-            relaid(c, 141 + static_cast<uint64_t>(pattern), course, s, tu, slo, sspread, k, from, to);
+            const bool top_course = v1 >= h;
+            int lo = slo, spread = sspread;
+            if (pattern == 1 && top_course) lo = c.S.pick(2, 2, 3), spread = 1;  // under the coping on edge, narrow stones
+            if (pattern == 2) lo = s.j1 - s.j0, spread = 1;                      // a course of big stones: one long stone
+            relaid(c, 141 + static_cast<uint64_t>(pattern), course, s, tu, lo, spread, k, from, to);
             from += u - tu, to += u - tu;
             id = spot(c, 151 + static_cast<uint64_t>(pattern), course, k);
             laid = true;
+            if (pattern == 3) {
+                // one big stone of another tone, two courses high (the middle one and the one over it), where the
+                // stretches of both courses meet; a joint where it begins, a joint where it ends
+                int m = 0;
+                while (m + 1 < static_cast<int>(courses.size()) && h / 2 >= courses[static_cast<std::size_t>(m)].second) ++m;
+                const int n = m + 1 < static_cast<int>(courses.size()) ? m + 1 : m - 1;
+                if ((course == m || course == n) && n >= 0) {
+                    const Stretch sm = course_stretch(c, m), sn = course_stretch(c, n);
+                    const int a = std::max(sm.j0, sn.j0), b = std::min(sm.j1, sn.j1);
+                    if (sm.j0 >= 0 && sn.j0 >= 0 && b - a >= slo) {
+                        if (tu > a && tu <= b) {
+                            odd_stone = true;
+                            from = u - tu + a + 1, to = u - tu + b;
+                            id = spot(c, 155, m, a);
+                            v0 = courses[static_cast<std::size_t>(std::min(m, n))].first;
+                            v1 = courses[static_cast<std::size_t>(std::max(m, n))].second;
+                        } else if (tu == a) {
+                            to = u;  // the joint before it
+                        }
+                    }
+                }
+            }
         }
     }
     if (!laid) {
-        base(u, k, from, to);
+        base_stone(c, course, u, k, from, to);
         id = spot(c, 42, course, k);
     }
     StoneAt st{};
     st.id = id;
+    st.odd = odd_stone;
     // a few stones are a row lower than their course: a dark notch above them
-    const bool low = course > 0 && v1 < h && (st.id & 7) == 0 && v1 - v0 > 2;
+    const bool low = course > 0 && v1 < h && (st.id & 7) == 0 && v1 - v0 > 2 && !odd_stone;
     st.gap = u == to || (low && v == v1 - 1);
     st.top = v == v1 - (low ? 2 : 1);
     st.bottom = v == v0;
@@ -549,7 +608,7 @@ StoneAt top_stone(const LineCtx& c, int u, int across, int depth, int pattern = 
     };
     int k = 0, from = 0, to = 0;
     uint64_t id = 0, half = 0;
-    bool laid = false;
+    bool laid = false, on_edge = false, odd_top = false;
     if (pattern > 0) {
         const Stretch s = stretch_of(a, b, slo, [&](int at_u) {
             int kk = 0, f = 0, t = 0;
@@ -557,10 +616,15 @@ StoneAt top_stone(const LineCtx& c, int u, int across, int depth, int pattern = 
             return at_u == t;
         });
         if (s.j0 >= 0 && u > s.j0 && u <= s.j1) {
-            relaid(c, 161 + static_cast<uint64_t>(pattern), 0, s, u, slo, sspread, k, from, to);
+            int lo = slo, spread = sspread;
+            if (pattern == 1) lo = c.S.pick(2, 2, 3), spread = 1;          // stones on edge
+            if (pattern == 2) lo = std::max(slo, (s.j1 - s.j0) / 2), spread = 1;  // long flat slabs, two at most
+            relaid(c, 161 + static_cast<uint64_t>(pattern), 0, s, u, lo, spread, k, from, to);
             id = spot(c, 171 + static_cast<uint64_t>(pattern), 0, k);
             half = spot(c, 181 + static_cast<uint64_t>(pattern), 0, k);
             laid = true;
+            on_edge = pattern == 1;
+            odd_top = pattern == 3 && k == 1;
         }
     }
     if (!laid) {
@@ -570,11 +634,17 @@ StoneAt top_stone(const LineCtx& c, int u, int across, int depth, int pattern = 
     }
     StoneAt st{};
     st.id = id;
-    const bool split = (st.id & 7) == 0 && depth > 4;
+    const bool split = (st.id & 7) == 0 && depth > 4 && !on_edge;
     if (split && across >= depth / 2) st.id = half;
     st.gap = u == to || (split && across == depth / 2 - 1);
     st.first = u == from;
     st.top = across == 0 || (split && across == depth / 2);  // its back edge, in the light
+    st.on_edge = on_edge;
+    st.odd = odd_top;
+    st.k = k;
+    // every other stone on edge stands a pixel lower than its neighbours (a stone higher than the top would rise out of
+    // the reach of the node, where the anti-aliasing of the next tile could touch it)
+    if (on_edge && k % 2 == 1) st.rise = -1;
     return st;
 }
 
@@ -592,6 +662,11 @@ void face_px(Pen& p, int gx, int gy, int u, int v, const Wall& w, int pattern = 
         return;
     }
     uint8_t ramp = stone_ramp(s.id);
+    if (s.odd) {
+        // the big stone of another tone: pale and warm, lit along its top, in shade along its foot
+        p.put(gx, gy, v, kWStoneWarm, 7 - (s.bottom ? 1 : 0) + (s.top ? 1 : 0), shadow);
+        return;
+    }
     // at 32 the corners of a stone are worn round: they fall back toward the joints
     if ((s.first || s.last) && (s.top || s.bottom) && c.T > 24) {
         p.put(gx, gy, v, ramp, 3, shadow);
@@ -605,8 +680,8 @@ void face_px(Pen& p, int gx, int gy, int u, int v, const Wall& w, int pattern = 
 }
 
 // A pixel of the top: `u` along the wall, `across` from its back (0) to its front; in a pattern, laid anew between
-// joints from u = a to b.
-void top_px(Pen& p, int gx, int gy, int u, int across, const Wall& w, int pattern = 0, int a = 0, int b = -1) {
+// joints from u = a to b. (`along_x`: the wall runs from west to east, and a stone of its coping on edge may stand lower.)
+void top_px(Pen& p, int gx, int gy, int u, int across, const Wall& w, int pattern = 0, int a = 0, int b = -1, bool along_x = true) {
     const LineCtx& c = p.c;
     const StoneAt s = top_stone(c, u, across, w.d, pattern, a, b);
     const bool shadow = pattern == 0;
@@ -619,6 +694,15 @@ void top_px(Pen& p, int gx, int gy, int u, int across, const Wall& w, int patter
         p.put(gx, gy, w.h, ramp, 3, shadow);
         return;
     }
+    if (s.on_edge) {
+        // stones on edge: their thin tops of two tones, the higher lit, the lower in shade and a pixel down (what was
+        // drawn of the top above it taken away, so the coping's line goes up and down)
+        const int rise = along_x ? s.rise : 0, z = w.h + rise, tone = s.rise < 0 ? 5 : 7;
+        if (rise < 0 && across == 0) p.clear(gx, gy - w.h);
+        p.put(gx, gy, z, ramp, across == 0 ? tone + 1 : tone, shadow);
+        return;
+    }
+    if (s.odd) ramp = kWStoneWarm;
     int tone = s.top ? 7 : (across == w.d - 1 ? 5 : 6);
     if (s.first && !s.top) tone += 1;
     if ((s.id >> 4) % 3 == 1) tone -= 1;
@@ -681,7 +765,7 @@ void wall_node(Pen& p, uint8_t mask, int variant, int pattern) {
         // ground, the height of the wall below the rows of the screen
         const int a = R + w.h, b = T - 1 - R + w.h;
         for (int gy = a; gy <= b; ++gy)
-            for (int x = left; x <= right; ++x) top_px(p, x, gy, gy, x - left, w, pattern, a, b);
+            for (int x = left; x <= right; ++x) top_px(p, x, gy, gy, x - left, w, pattern, a, b, false);
     }
     if (variant == 1) {
         // a stile: three stones stick out of the wall as steps, on both sides

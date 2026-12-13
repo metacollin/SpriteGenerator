@@ -679,7 +679,19 @@ std::vector<Building> town_objects(uint64_t seed, const Staging& g) {
         out.push_back(sign);
         taken.take(i, j, i + 1, j + 1);
     }
-    // Lamps along a run of tiles, at most one in every `every`, in a rhythm of rule 90 that is symmetric along the run.
+    // A lamp does not stand before a door: in the columns of the door of a house just north of it (its front at most
+    // three rows away), nor in a column either side of them.
+    const auto before_door = [&](int i, int j) {
+        for (const Building& b : t.houses) {
+            if (b.y + b.h > j || b.y + b.h < j - 3 || i < b.x - 1 || i > b.x + b.w) continue;
+            const BuildingOpening door = building_openings(b, seed)[0];
+            if (i >= door.x0 / 32 - 1 && i <= (door.x1 - 1) / 32 + 1) return true;
+        }
+        return false;
+    };
+    // Lamps along a run of tiles, at most one in every `every`, in a rhythm of rule 90 that is symmetric along the run;
+    // a lamp that would stand before a door (or too near another) shifts a tile along the run, or takes a dead cell of
+    // the rhythm next to it, else it is left out.
     const auto lamps = [&](std::vector<std::pair<int, int>> run, int make, int every) {
         if (static_cast<int>(run.size()) < every) return;
         const int n = (static_cast<int>(run.size()) + every - 1) / every, first = (static_cast<int>(run.size()) - (every * (n - 1) + 1)) / 2;
@@ -688,14 +700,25 @@ std::vector<Building> town_objects(uint64_t seed, const Staging& g) {
         int lit = 0;
         for (const uint8_t v : row) lit += v;
         if (lit < 2 && n >= 2) row.front() = row.back() = 1;  // a street has a lamp at each end at least
+        std::vector<uint8_t> used(row.size(), 0);
         for (int k = 0; k < n; ++k) {
             if (!row[static_cast<std::size_t>(k)]) continue;
-            const auto [i, j] = run[static_cast<std::size_t>(first + every * k)];
-            if (!taken.clear(i, j, out)) continue;
-            Building lamp = an_object("lamp", i, j, 1, 1);
-            lamp.wall = make;
-            out.push_back(lamp);
-            taken.take(i, j, i + 1, j + 1);
+            // its own tile, a tile either way along the run, then the tiles of the dead cells either side of it
+            const int at = first + every * k;
+            std::vector<std::pair<int, int>> tries = {{at, k}, {at + 1, -1}, {at - 1, -1}};
+            for (const int c : {k + 1, k - 1})
+                if (c >= 0 && c < n && !row[static_cast<std::size_t>(c)]) tries.push_back({first + every * c, c});
+            for (const auto& [p, c] : tries) {
+                if (p < 0 || p >= static_cast<int>(run.size()) || (c >= 0 && used[static_cast<std::size_t>(c)])) continue;
+                const auto [i, j] = run[static_cast<std::size_t>(p)];
+                if (before_door(i, j) || !taken.clear(i, j, out)) continue;
+                Building lamp = an_object("lamp", i, j, 1, 1);
+                lamp.wall = make;
+                out.push_back(lamp);
+                taken.take(i, j, i + 1, j + 1);
+                if (c >= 0) used[static_cast<std::size_t>(c)] = 1;
+                break;
+            }
         }
     };
     // along the quay, by the railing, between the streets that cross the canal: lanterns, further apart than along a
@@ -782,9 +805,12 @@ void row_of(std::vector<Building>& out, FeatureRng& r, const char* kind, int foo
     }
 }
 
+// The size of the works: room in its yard for a boiler, a tank, an engine and machines.
+constexpr int kWorksW = 30, kWorksH = 26;
+
 Plan works_plan(uint64_t seed, const Staging& g) {
     enum : uint8_t { kWater, kDirt, kConcrete, kTread, kGrating, kIron };
-    Plan t{TileMap(30, 20, g, seed), {}};
+    Plan t{TileMap(kWorksW, kWorksH, g, seed), {}};
     TileMap& m = t.ground;
     FeatureRng r(seed, salt("works_plan"));
     const auto box = [&](int x0, int y0, int x1, int y1, uint8_t v) {
@@ -795,7 +821,7 @@ Plan works_plan(uint64_t seed, const Staging& g) {
     // tread plate; a canal along the bottom with a quay of riveted iron, and
     // a walk of tread plate down the yard and over the canal
     box(0, 0, m.W, m.H, kConcrete);
-    const int canal = 16 + r.below(2);
+    const int canal = 22 + r.below(2);
     box(0, canal - 1, m.W, canal - 1, kIron);
     box(0, canal, m.W, canal + 1, kWater);
     box(0, canal + 2, m.W, m.H, kDirt);
@@ -889,7 +915,7 @@ struct WorksSite {
 WorksSite works_site(uint64_t seed) {
     FeatureRng r(seed, salt("works_plan"));
     WorksSite w;
-    w.canal = 16 + r.below(2);
+    w.canal = 22 + r.below(2);
     w.bridge = 12 + r.below(4);
     w.pit = w.bridge > 15 ? 4 + r.below(4) : 20 + r.below(4);
     return w;
@@ -897,9 +923,19 @@ WorksSite works_site(uint64_t seed) {
 
 }  // namespace
 
-std::vector<MapLines> works_lines(uint64_t seed, const Staging& g) {
+namespace {
+
+// What lies and stands in the works' yard, laid out together: the railings, the copper pipes, the goods by the doors
+// of the halls, and the boiler, the tank, the engine and the machines that the pipes feed.
+struct WorksLayout {
+    MapLines railing, pipes;
+    std::vector<Building> objects;
+};
+
+WorksLayout works_layout(uint64_t seed, const Staging& g) {
     enum : uint8_t { kWater, kDirt, kConcrete, kTread, kGrating, kIron };
-    const TileMap m = works_map(seed, g);
+    const Plan t = works_plan(seed, g);
+    const TileMap& m = t.ground;
     const WorksSite w = works_site(seed);
     // A railing round the grating over the pit, with a gap where the walk comes to it; one along the far bank of the canal.
     LinePaint railing("railing", 0, m.W, m.H);
@@ -911,29 +947,139 @@ std::vector<MapLines> works_lines(uint64_t seed, const Staging& g) {
         return corners_on(m, i, j, (1u << kTread) | (1u << kGrating));
     });
     railing.tidy();
-    // Pipes across the yard: one along it, under the apron of the halls, with branches up into two halls (they
-    // go in under their fronts); they keep off the walk and the pit, and a branch rises where it meets the pipe.
+    // Pipes across the yard: a main along it, under the apron of the halls, with branches up into two halls (they
+    // go in under their fronts); they keep off the walk and the pit, and a branch rises where it meets the main.
+    const int main_row = 12;
     LinePaint pipes("pipe", 1, m.W, m.H);
-    pipes.run(0, 12, m.W - 1, 12);
+    pipes.run(0, main_row, m.W - 1, main_row);
     const auto walk = [&](int i) { return i >= w.bridge - 1 && i <= w.bridge + 1; };
     const auto pit = [&](int i) { return i >= w.pit - 2 && i <= w.pit + 4; };
-    FeatureRng r(seed, salt("works_pipes"));
-    const std::vector<Building> halls = works_buildings(seed, g);
-    for (std::size_t k = 0; k < halls.size() && k < 4; k += 2) {
-        const Building& h = halls[k];
-        std::vector<int> free;
-        for (int x = h.x + 1; x <= h.x + h.w - 2; ++x)
-            if (!walk(x) && !pit(x)) free.push_back(x);
-        if (free.empty()) continue;
-        const int x = free[static_cast<std::size_t>(r.below(static_cast<int>(free.size())))];
-        pipes.run(x, 12, x, h.y + h.h - 1);
+    {
+        FeatureRng r(seed, salt("works_pipes"));
+        for (std::size_t k = 0; k < t.buildings.size() && k < 4; k += 2) {
+            const Building& h = t.buildings[k];
+            std::vector<int> free;
+            for (int x = h.x + 1; x <= h.x + h.w - 2; ++x)
+                if (!walk(x) && !pit(x)) free.push_back(x);
+            if (free.empty()) continue;
+            const int x = free[static_cast<std::size_t>(r.below(static_cast<int>(free.size())))];
+            pipes.run(x, main_row, x, h.y + h.h - 1);
+        }
     }
     pipes.keep_if([&](int i, int j) {
         if ((walk(i) && j >= 9) || (pit(i) && j >= 10 && j <= 14)) return false;
         return corners_on(m, i, j, (1u << kConcrete) | (1u << kTread));
     });
     pipes.tidy();
-    return {railing.line, pipes.line};
+    // What is taken: the halls, the lines, the walk.
+    Taken taken(m.W, m.H);
+    for (const Building& b : t.buildings) taken.take(b.x, b.y, b.x + b.w, b.y + b.h);
+    for (int j = 0; j < m.H; ++j)
+        for (int i = 0; i < m.W; ++i)
+            if (railing.at(i, j) || pipes.at(i, j)) taken.take(i, j, i + 1, j + 1);
+    taken.take(w.bridge - 1, 9, w.bridge + 2, m.H);
+    WorksLayout out;
+    // Goods on the apron by the door of a hall, to one side of it: the way in, a tile either side of the door, stays clear.
+    {
+        FeatureRng r(seed, salt("works_goods"));
+        for (const Building& h : t.buildings) {
+            const bool here = r.chance(0.75);
+            const bool left = r.chance(0.5);
+            const int wide = 2 + r.below(2), deep = 1 + r.below(2);
+            if (!here) continue;
+            const BuildingOpening door = building_openings(h, seed)[0];
+            const int d0 = door.x0 / 32 - 1, d1 = (door.x1 - 1) / 32 + 1;  // the door's tiles, and one more each side
+            for (const bool side : {left, !left}) {
+                // as wide as there is room for, up to `wide`, beside the way in and in front of the hall
+                int x0 = side ? std::max(h.x, d0 - wide) : d1 + 1, x1 = side ? d0 : std::min(h.x + h.w, d1 + 1 + wide);
+                const int y0 = h.y + h.h, y1 = y0 + deep;
+                const auto free = [&](int a, int b) {
+                    for (int j = y0; j < y1; ++j)
+                        for (int i = a; i < b; ++i)
+                            if (taken.taken(i, j)) return false;
+                    return b > a;
+                };
+                while (x1 > x0 && !free(x0, x1)) side ? ++x0 : --x1;
+                if (x1 - x0 < 1) continue;
+                out.objects.push_back(an_object("goods", x0, y0, x1 - x0, deep));
+                taken.take(x0, y0, x1, y1);
+                break;
+            }
+        }
+    }
+    // The plant in the yard, south of the main: a boiler, a tank, an engine and three machines in a row, their fronts on
+    // one line, from the west and the east in turn, a tile apart, off the walk and the pit. A second main runs along
+    // the yard in front of them (a row clear before the quay), joined to the first at the edge of the yard; from it a
+    // copper branch of a tile comes up to the middle of each one's front and ends there: the pipe meets the machine
+    // and runs on into it (see line_grid).
+    {
+        FeatureRng r(seed, salt("works_plant"));
+        struct Want {
+            const char* kind;
+            int w, h;
+        };
+        const int boiler_w = 3 + r.below(2);
+        const int tank = r.chance(0.3) ? 3 : 2;
+        std::vector<Want> wants = {{"boiler", boiler_w, 2}, {"tank", tank, tank}, {"engine", 3, 1}};
+        static const std::pair<int, int> kMachines[] = {{2, 2}, {3, 2}, {2, 1}, {1, 1}, {2, 3}};
+        for (int k = 0; k < 3; ++k) {
+            const auto& [mw, mh] = kMachines[r.below(5)];
+            wants.push_back({"machine", mw, mh});
+        }
+        const int front_main = w.canal - 3, front = front_main - 2;
+        const auto ground_ok = [&](int i, int j) { return corners_on(m, i, j, (1u << kConcrete) | (1u << kTread)); };
+        // the second main, off the walk
+        LinePaint lower("pipe", 1, m.W, m.H);
+        lower.run(0, front_main, m.W - 1, front_main);
+        lower.keep_if([&](int i, int j) { return !walk(i) && !taken.taken(i, j) && ground_ok(i, j); });
+        std::vector<Box> placed;
+        for (std::size_t k = 0; k < wants.size(); ++k) {
+            const Want& want = wants[k];
+            const int y = front - want.h + 1;
+            if (y < main_row + 2) continue;
+            for (int step = 0; step <= m.W - want.w; ++step) {
+                const int x = k % 2 == 0 ? step : m.W - want.w - step;
+                bool free = true;
+                for (int j = y; j < y + want.h && free; ++j)
+                    for (int i = x; i < x + want.w && free; ++i) free = !taken.taken(i, j) && !walk(i) && !(pit(i) && j <= 14) && ground_ok(i, j);
+                for (const Box& b : placed) free = free && !(x < b.x1 + 1 && b.x0 - 1 < x + want.w && y < b.y1 + 1 && b.y0 - 1 < y + want.h);
+                // its branch: from the second main up to its front, in its middle column
+                const int col = x + (want.w - 1) / 2;
+                free = free && lower.at(col, front_main) && !taken.taken(col, front + 1) && ground_ok(col, front + 1);
+                if (!free) continue;
+                taken.take(x, y, x + want.w, y + want.h);
+                taken.take(col, front + 1, col + 1, front + 2);
+                placed.push_back({x, y, x + want.w, y + want.h});
+                out.objects.push_back(an_object(want.kind, x, y, want.w, want.h));
+                lower.set(col, front + 1);
+                break;
+            }
+        }
+        // joined to the first main at the edge of the yard: up the first column from the west where it can be
+        for (int c = 0; c < m.W; ++c) {
+            if (!pipes.at(c, main_row) || !lower.at(c, front_main) || walk(c)) continue;
+            bool clear = true;
+            for (int j = main_row + 1; j < front_main && clear; ++j)
+                clear = !taken.taken(c, j) && !(pit(c) && j <= 14) && ground_ok(c, j) && !pipes.at(c - 1, j) && !pipes.at(c + 1, j) && !lower.at(c - 1, j) &&
+                        !lower.at(c + 1, j) && !railing.at(c - 1, j) && !railing.at(c + 1, j);
+            if (!clear) continue;
+            lower.run(c, main_row + 1, c, front_main - 1);
+            break;
+        }
+        lower.tidy();
+        for (std::size_t k = 0; k < lower.line.on.size(); ++k)
+            if (lower.line.on[k]) pipes.line.on[k] = 1;
+    }
+    out.railing = railing.line;
+    out.pipes = pipes.line;
+    return out;
+}
+
+}  // namespace
+
+std::vector<MapLines> works_lines(uint64_t seed, const Staging& g) {
+    const WorksLayout l = works_layout(seed, g);
+    return {l.railing, l.pipes};
 }
 
 std::vector<PoleLine> works_poles(uint64_t seed, const Staging& g) {
@@ -941,7 +1087,7 @@ std::vector<PoleLine> works_poles(uint64_t seed, const Staging& g) {
     const WorksSite w = works_site(seed);
     // along the far bank of the canal, a pole every five tiles, none on the walk (one that would be stands just past it)
     PoleLine line;
-    const int row = 19;
+    const int row = kWorksH - 1;
     for (int x = 1; x <= 28; x += 5) {
         const int at = x >= w.bridge - 1 && x <= w.bridge + 2 ? w.bridge + 3 : x;
         if (line.points.empty() || at > line.points.back().first + 2) line.points.push_back({at, row});
@@ -950,45 +1096,7 @@ std::vector<PoleLine> works_poles(uint64_t seed, const Staging& g) {
 }
 std::vector<Building> works_buildings(uint64_t seed, const Staging& g) { return works_plan(seed, g).buildings; }
 
-std::vector<Building> works_objects(uint64_t seed, const Staging& g) {
-    const Plan t = works_plan(seed, g);
-    const WorksSite w = works_site(seed);
-    Taken taken(t.ground.W, t.ground.H);
-    for (const Building& b : t.buildings) taken.take(b.x, b.y, b.x + b.w, b.y + b.h);
-    for (const MapLines& l : works_lines(seed, g))
-        for (int j = 0; j < t.ground.H; ++j)
-            for (int i = 0; i < t.ground.W; ++i)
-                if (l.on[static_cast<std::size_t>(j) * t.ground.W + i]) taken.take(i, j, i + 1, j + 1);
-    taken.take(w.bridge - 1, 9, w.bridge + 2, t.ground.H);  // the walk
-    FeatureRng r(seed, salt("works_goods"));
-    std::vector<Building> out;
-    // Goods on the apron by the door of a hall, to one side of it: the way in, a tile either side of the door, stays clear.
-    for (const Building& h : t.buildings) {
-        const bool here = r.chance(0.75);
-        const bool left = r.chance(0.5);
-        const int wide = 2 + r.below(2), deep = 1 + r.below(2);
-        if (!here) continue;
-        const BuildingOpening door = building_openings(h, seed)[0];
-        const int d0 = door.x0 / 32 - 1, d1 = (door.x1 - 1) / 32 + 1;  // the door's tiles, and one more each side
-        for (const bool side : {left, !left}) {
-            // as wide as there is room for, up to `wide`, beside the way in and in front of the hall
-            int x0 = side ? std::max(h.x, d0 - wide) : d1 + 1, x1 = side ? d0 : std::min(h.x + h.w, d1 + 1 + wide);
-            const int y0 = h.y + h.h, y1 = y0 + deep;
-            const auto free = [&](int a, int b) {
-                for (int j = y0; j < y1; ++j)
-                    for (int i = a; i < b; ++i)
-                        if (taken.taken(i, j)) return false;
-                return b > a;
-            };
-            while (x1 > x0 && !free(x0, x1)) side ? ++x0 : --x1;
-            if (x1 - x0 < 1) continue;
-            out.push_back(an_object("goods", x0, y0, x1 - x0, deep));
-            taken.take(x0, y0, x1, y1);
-            break;
-        }
-    }
-    return out;
-}
+std::vector<Building> works_objects(uint64_t seed, const Staging& g) { return works_layout(seed, g).objects; }
 TileMap station_map(uint64_t seed, const Staging& g) { return station_plan(seed, g).ground; }
 
 std::vector<MapLines> station_lines(uint64_t seed, const Staging& g) {

@@ -120,10 +120,16 @@ struct LineGrid {
     std::vector<uint8_t> on;       // W x H, row by row: 1 where the line is
     std::vector<uint8_t> variant;  // W x H: the fitting of each tile (0 none)
     std::vector<uint8_t> pattern;  // W x H: the pattern of the middle of each tile (0 as the runs lay it)
+    // W x H: the side by which an end of the line runs on into what stands
+    // beside it, drawn as if the line went on there (a pipe into a machine:
+    // see line_grid in sheets.hpp); 0 elsewhere
+    std::vector<uint8_t> into;
     LineGrid() = default;
-    LineGrid(int W_, int H_) : W(W_), H(H_), on(static_cast<std::size_t>(W_) * H_, 0), variant(on.size(), 0), pattern(on.size(), 0) {}
+    LineGrid(int W_, int H_)
+        : W(W_), H(H_), on(static_cast<std::size_t>(W_) * H_, 0), variant(on.size(), 0), pattern(on.size(), 0), into(on.size(), 0) {}
     bool at(int i, int j) const { return i >= 0 && j >= 0 && i < W && j < H && on[static_cast<std::size_t>(j) * W + i] != 0; }
-    // The sides by which the line leaves the tile: its neighbours on the line; 0 off the line.
+    // The sides by which the line leaves the tile: its neighbours on the line,
+    // and the side it runs on into what stands beside it; 0 off the line.
     uint8_t mask(int i, int j) const;
     LineTile tile(int i, int j) const;
 };

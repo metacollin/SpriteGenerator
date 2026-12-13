@@ -390,7 +390,8 @@ stone, pipes, the conduits of a station, rails), and poles carry wires over
 them. Buildings stand on the ground at the scale of the tiles (houses, town
 walls, the halls of works, the modules of a station), each designed whole
 from the rectangle a map gives it, and objects stand among them (crates,
-barrels, street lamps, signs, goods). Tiles are 32 x 32 pixels in full colour, with anti-aliased
+barrels, street lamps, signs, goods, boilers, tanks, engines, and machines
+generated whole from a seed). Tiles are 32 x 32 pixels in full colour, with anti-aliased
 edges where that helps; or 24 or 16 pixels, everything drawn again for that
 size (see [Tile sizes](#tile-sizes)).
 
@@ -418,7 +419,7 @@ mkdir out
 ./build/tilegen bake --scene mine --out out
 # a static set of a line: its 16 shapes and fittings, with an edge set for Tiled
 ./build/tilegen set --lines fence --design pickets --out out
-# objects among the buildings: every kind with its choices, the sample maps with them, the lamps at dusk
+# objects among the buildings: every kind with its choices, generated machines, the sample maps with them, the loops
 ./build/tilegen objects --out out
 # the same town on tiles of 16 pixels
 ./build/tilegen bake --scene town --tile 16 --out out
@@ -585,7 +586,7 @@ half a tile: its seams lie where a straight border runs, so a floor that
 ends there is made of whole plates. The sample maps `works` and `station`
 stand halls and modules on them (see Buildings, below).
 
-![Works: halls of brick and iron with stacks, a yard of concrete, a canal with a quay](docs/tiles/works.png)
+![Works: halls of brick and iron with stacks; in the yard a boiler, a tank, an engine and machines fed by copper pipes; a canal with a quay](docs/tiles/works.png)
 
 ![A station in motion: modules whose lights run, decks whose lights run as Wireworld](docs/tiles/station.png)
 
@@ -803,13 +804,24 @@ fitting is laid in one of four patterns. Pattern 0 is the stones as the runs
 lay them; each of the others takes, in every course of the face and along
 the capstones, the stretch between the first joint that lies as far in from
 the tile's edge as the anti-aliasing reaches and the last such joint, and
-lays it anew with stones of the same sizes. The joints at the ends of the
-stretch are the runs' own, so what crosses the edges is as before and the
-seams hold, but the wall no longer repeats tile after tile. On a baked map
-the pattern of a tile is a hash of the seed, the line and the tile's place,
-not the automaton of the fittings: stones keep no rhythm. In a static set
-every pattern of mask 5 and of mask 10 is a cell of its own, after the
-fittings.
+lays it anew in a way of its own. The joints at the ends of the stretch are
+the runs' own, so what crosses the edges is as before and the seams hold, but
+the wall no longer repeats tile after tile, and the patterns differ at a
+glance, at 16 pixels too:
+
+* 1: the coping of stones set on edge, narrow and of two tones, every other
+  one a pixel lower than the next, so that the line of the top goes up and
+  down; the top course of the face under it of narrow stones too;
+* 2: a course of big stones: every stretch of the face one long stone, and
+  the capstones long flat slabs;
+* 3: stones of the sizes of the runs, but one big stone of another tone, pale
+  and warm, two courses high in the middle of the face, and a capstone of
+  that tone.
+
+On a baked map the pattern of a tile is a hash of the seed, the line and the
+tile's place, not the automaton of the fittings: stones keep no rhythm. In a
+static set every pattern of mask 5 and of mask 10 is a cell of its own, after
+the fittings.
 
 **Static sets of lines.** `tilegen set --lines KIND` (with `--design`,
 `--tile`, `--style`, `--biome`, `--weather`, `--seed`) writes the 16 shapes,
@@ -845,6 +857,16 @@ lines fence pickets
 ##.##.......
 ```
 
+**Into machines.** A pipe meets the machines it ends beside: a tile of a pipe
+with one neighbour on the line, next to the ground of a boiler, a tank, an
+engine or a machine, runs on into it, as if the line went on there: its mask
+has that side too (straight on if the object stands there, else the first of
+east, south, west and north where one does), so the pipe reaches the edge of
+the object's ground, and the object, drawn after the lines, takes it in. In
+C++ `LineGrid::into` holds those sides; `line_grid(spec, k)` works them out
+from the map's objects (`object_takes_pipes` says which kinds), and the JSON
+gives every tile its whole mask.
+
 The baker draws each line as a layer of its own tiles after the ground and
 before what stands, every different tile once, those of the conduit in eight
 frames. The JSON lists it as a layer of `kind` `"lines"` with its `line`, its
@@ -868,8 +890,9 @@ The sample maps have lines where they belong: in the village a field in a
 fence of rails, a garden in white pickets and a pen of dry stone; in the
 town railings along a quay by the canal and pickets across the gardens
 between the houses; at the works a railing round the pit and one along the
-far bank, copper pipes across the yard (two run in under the halls) and poles
-with wires; in the station conduits across the plating. The sample map `mine`
+far bank, copper pipes across the yard (two run in under the halls, and a
+second main along the front of the plant feeds a boiler, a tank, an engine and
+machines) and poles with wires; in the station conduits across the plating. The sample map `mine`
 has tracks from two adits under a mesa down to a yard, with a siding, a
 crossing, buffer stops and poles, one line of them from north to south over
 the siding. `tilegen lines` writes every kind and design at the three sizes
@@ -886,71 +909,147 @@ its tiles), `fit_fittings` (which chooses the patterns too) and the poles;
 ### Objects and machines
 
 Objects stand on a map among its buildings, at their scale: crates, barrels,
-street lamps, signs, goods piled up by a door. A map lists them after its
-keys:
+street lamps, signs, goods piled up by a door; boilers, tanks, engines, and
+machines that are no particular machine, generated whole from a seed. A map
+lists them after its keys:
 
 ```
 object crate 4 7 stack 2
 object goods 9 7 3 2 high 3
 object sign 14 8 shows arrow points east
+object boiler 2 12 4 2 make riveted stack brick
+object machine 8 12 3 2 body upright
 ```
 
 that is the kind, the top left tile, the width and the height in tiles if
 they are not the kind's own, then any of the kind's choices and `seed`. What
 a map leaves out, the seed chooses, in a fixed order and the same at every
 size of tile. The rectangle of an object is the ground it stands on: no
-building, no other object and no pole may stand on those tiles, and the
-things of the detail layer keep clear of the object and its shadow. What
-stands up is drawn above the rectangle.
+building, no other object and no pole may stand on those tiles. What stands
+up is drawn above the rectangle, as high as the kind reaches (`reach`: 96
+pixels at 32 for most kinds, 112 for a boiler with its stack and steam, 144
+for a tank of 4 m, 128 for a machine; in proportion on smaller tiles), and
+its shadow falls within the reach of buildings. The things of the detail
+layer keep off every pixel that an object draws in any frame of its loop,
+with its shadow and its steam: a thing is left out where its picture would
+lie on one, so that nothing covers an object, and a thin one (a lamp, a
+sign) keeps no more than its own pixels clear.
 
 | kind | tiles | what it is | choices |
 | --- | --- | --- | --- |
 | `crate` | 1 x 1 | a crate of 0.8 m, of boards with battens and a brace, or bound with iron; one to three stacked | `make` (`boards`, `iron`), `stack` (`1`, `2`, `3`) |
 | `barrel` | 1 x 1 | barrels 0.6 m across and 0.9 m high, of staves with hoops or an iron drum, one or two to a tile | `make` (`staves`, `drum`), `count` (`1`, `2`), `paint` (of a drum: `green`, `blue`, `red`, `ochre`) |
-| `lamp` | 1 x 1 | a street lamp 2.8 m high: a lantern on an iron post with a bar for a ladder, or an electric lamp, a globe at the end of an arm. Lit at dusk, its light flickering a little in the loop of eight frames | `make` (`lantern`, `electric`) |
+| `lamp` | 1 x 1 | a street lamp 2.8 m high: a lantern on an iron post with a bar for a ladder, or an electric lamp, a globe at the end of an arm. By day the glass of the lantern shows the sky, pale panes in a dark frame, in two tones; lit at dusk, its light flickering a little in the loop of eight frames | `make` (`lantern`, `electric`) |
 | `sign` | 1 x 1 on one post, 2 x 1 on two | a board that shows an arrow, bars or nothing; never letters | `shows` (`arrow`, `bars`, `blank`), `points` (`east`, `west`), `paint` (`green`, `blue`, `red`, `ochre`) |
-| `goods` | 1 x 1 to 3 x 2 (its own size 3 x 2) | crates, barrels and sacks, stacked up to three high | `high` (`1`, `2`, `3`: the highest stack) |
+| `goods` | 1 x 1 to 3 x 2 (its own size 3 x 2) | crates, barrels and sacks: crates three high only on the back row of a pile two rows deep, two elsewhere | `high` (`1`, `2`, `3`: the highest stack) |
+| `boiler` | 2 x 1 to 4 x 2 (its own size 3 x 1), lying east and west | a drum on a firebox of brick with a coping of stone, its seams and rows of rivets round it and along it; a stack at one end on its smokebox; a steam dome; a panel of rectangular meters (three, or one at 16 pixels); a valve on its front with a red hand wheel of four spokes facing the south; a safety valve with its lever and weight on top, which lets off steam in the loop of eight frames; the door of the fire near the other end, which glows at dusk | `make` (`riveted`: plates of iron; `lagged`: boards bound with brass), `stack` (`iron`: rings riveted; `brick`: banded with stone as a hall's), `fire` (`west`, `east`: the end of the door) |
+| `tank` | 1 x 1 to 3 x 3 (its own size 2 x 2) | an upright tank on four legs, cross-braced in the planes that face the south (those facing east and west would lie along the legs on the screen); courses of plates riveted along their laps, the front halves of circles; a ladder up its south face from the ground through its railing; a railing round its top, posts and a ring rail, a circle on the screen; a square hatch where the ladder comes up | `high` (`2`, `3`, `4`: metres to the top of the railing), `roof` (`flat`, `cone`, `dome`), `paint` (`green`, `blue`, `red`, `ochre`) |
+| `engine` | 2 x 1 to 3 x 2 (its own size 3 x 1) | a steam engine on a bed: a cylinder lying east and west, banded with brass, on a block, a steam chest on it; guides, the piston rod, the crosshead and the connecting rod to a crank pin on a spoke of the flywheel; the flywheel stands in a plane that faces the south, so it is a circle, its lower part in a slot of the bed | `bed` (`stone`, `iron`), `wheel` (`east`, `west`), `paint` (`green`, `blue`, `red`, `ochre`) |
+| `machine` | 1 x 1 to 4 x 3 (its own size 2 x 2) | a machine generated whole (see below) | `body` (`box`, `upright`, `lying`), `metal` (`iron`, `copper`, `brass`), `paint` (`green`, `blue`, `red`, `ochre`) |
 
 Goods are laid out by Eden growth: from a cell on the back row of the
 rectangle, each step takes a cell next to those taken, at random, until most
 of it is taken, its front row too. The cells taken first hold the highest
-stacks, and a stack in front of another is lower than what stands there (a
-barrel, which stands on the ground, counts as one crate; a single crate is
-lower than a tile is deep and may stand before anything), so the pile falls
-toward the front and hides nothing behind it.
+stacks, crates stand three high only on the back row of a pile two rows
+deep, with something before them, and two high elsewhere (three in the
+open, alone or in a pile of one row, look like a pillar), and a stack in
+front of another is lower than what stands there (a barrel, which stands on the ground, counts as one crate; a
+single crate is lower than a tile is deep and may stand before anything), so
+the pile falls toward the front and hides nothing behind it.
 
-![Objects: crates, barrels, lamps, signs and goods, by day and at dusk at 32 pixels, at 16, in frost and in another style](docs/tiles/objects.png)
+**The flywheel** turns once round in the loop of eight frames, so frame 8 is
+frame 0 and everything it drives comes round with it: the crank pin on its
+spoke, the connecting rod, the crosshead on its guides and the piston rod.
+It has three spokes: turned an eighth of a turn a frame, a wheel of four
+spokes would flicker between two pictures and one of six would seem to turn
+backward, as wheels do on film; three turn forward. Its spokes meet in its
+middle with no hub of their own, and between them it is open, to the light
+too: its shadow and its shade show the spokes.
+
+**A generated machine.** A small grammar, driven by the seed and the
+rectangle, chooses a body (a box, an upright drum, or a drum lying east and
+west on two saddles) and up to two more volumes: a pair of side boxes (or
+drums beside an upright drum), something on top (a dome, a cone, a hopper
+heaped with grain, a housing, a lean pipe stack with a cap), or a plinth
+under it all. Every volume stands on the line from north to south through the
+middle of the rectangle, or has its mirror image across it. The faces that
+show (the south faces of boxes, the fronts of drums along the arc, the south
+side of a lying drum down the arc) are cut into cells a quarter of a tile
+wide, in rows. Which cells hold something is a row of rule 90 or 150, run
+down the rows from a start that is its own mirror image, as the windows of a
+front are, the start tried afresh until a fifth to a half of the face holds
+something: so every row is its own mirror image, and calm faces outnumber
+busy ones. What a run of live cells holds depends on its length, its row and
+whether it stands on the middle, never on its side: three cells and more a
+grille of louvres, a strap of rivets or a bank of meters; on the middle a
+meter, a hatch (two cells: one wide hatch, never two meters), or, once in a
+machine and in the middle column only, a valve with a hand wheel (standing
+out of its cell toward you and raised as far, so that it shows on its own
+cell and hides nothing of the rows above and under it); a pair of short runs
+off the middle pipes or straps; on a side volume (whose mirror
+image is the other side) grilles, straps and pipes only. A pipe runs down a
+face for two rows at least, to the foot of its volume, and where a side
+stands beside the body it crosses over to it. Paint and metal come from the
+seed: iron, copper or brass, painted green, blue, red or ochre; paint flakes,
+iron rusts, copper browns and greens, and grime gathers at the foot with the
+years. So every machine is its own mirror image, but for the light, and no
+two seeds make the same one.
+
+![Objects: crates, barrels, lamps, signs and goods; a boiler, a tank, an engine and generated machines; by day and at dusk at 32 pixels, at 16, in frost and in another style](docs/tiles/objects.png)
+
+Nothing of an object looks back like a face. A meter is a rectangle (at 16
+pixels a light face with no mark in its middle, where it would be a pupil),
+a wheel or a valve has spokes and no hub, and no bank of lights shows two.
+Mirror symmetry makes pairs, and a mirrored pair of round things reads as a
+pair of eyes, so round things (wheels, valves, hatches, lamps, a top or an
+end with a mark in its middle) stand on the middle, alone, or in rows of
+three or more; two drums side by side have plain tops; a hopper is heaped
+with grain rather than a dark mouth.
 
 Objects are built of solids, as the stack of a hall is: boxes, cylinders that
-stand or lie, cones, pyramids, domes, discs and rings, in the one
-projection. A pixel shows the first point of a solid that its ray meets,
-coming from the viewer: a point z pixels up at depth gy is drawn z rows
-higher and keeps the depth gy + z, and only a nearer point may take its
-place, so a nearer part stays in front whatever the order the parts are
-drawn in. A level circle stays a circle: the head of a barrel, the top of a
-drum and the crown of a stack are whole circles, and the hoops, ribs and
-bands round them are the front halves of circles. The skin of a solid knows
-where each of its points lies on the surface, around and along, so boards,
-staves, hoops, rivets and courses of brick follow the surface as it turns.
-Tones lie in bands by the angle to the light, which comes from the
-north-west above: a top is lit, the west of a round side lighter than its
-front, its east in shade. Metal catches a hard highlight where it turns the
-light toward the viewer, an outline holds an object against the ground, and
-where one part stands between the light and another, the other is shaded.
-Shadows fall on the ground as the poles' do, 0.4 of the height to the east
-and 0.2 of it to the south, in two steps, worked out ray by ray. Every
-object is drawn anew at 16, 24 and 32 pixels, and at 16 what would not read
-is left out (the brace of a crate, the boards of a barrel's head, the weave
-of a sack). Wood greys and paint flakes with the weather, iron rusts, and in
-frost snow lies on what faces up.
+stand or lie, round bars in any direction (braces, rungs, rods), cones,
+pyramids, domes, discs and rings, in the one projection. A pixel shows the
+first point of a solid that its ray meets, coming from the viewer: a point z
+pixels up at depth gy is drawn z rows higher and keeps the depth gy + z, and
+only a nearer point may take its place, so a nearer part stays in front
+whatever the order the parts are drawn in. A level circle stays a circle: the
+head of a barrel, the top of a drum or a tank, a ring rail and the crown of a
+stack are whole circles, and the hoops, ribs, bands and courses round them
+are the front halves of circles; a wheel that stands in a plane facing the
+south is a circle too. The skin of a solid knows where each of its points
+lies on the surface, around and along, so boards, staves, hoops, plates,
+rivets and courses of brick follow the surface as it turns. Tones lie in
+bands by the angle to the light, which comes from the north-west above: a
+top is lit, the west of a round side lighter than its front, its east in
+shade; a drum lying east and west takes finer bands from its top to its foot
+and a line of highlight a little below its top, or it would read as a box.
+Metal catches a hard highlight where it turns the light toward the viewer,
+an outline holds an object against the ground, and where one part stands
+between the light and another, the other is shaded. Shadows fall on the
+ground as the poles' do, 0.4 of the height to the east and 0.2 of it to the
+south, in two steps, worked out ray by ray. Every object is drawn anew at 16,
+24 and 32 pixels, and at 16 what would not read is left out (the brace of a
+crate, the boards of a barrel's head, the weave of a sack, rivets, the back
+braces of a tank). Wood greys and paint flakes with the weather, iron rusts,
+mostly where it is turned from the light, grime and moss gather at the foot
+in an olive of little colour that reads as such in every biome, and in frost
+snow lies on what faces up.
 
 The sample maps have objects where they belong: at the works, goods on the
 apron beside the doors of the halls, the way in and a tile either side of it
-clear; in the town, lanterns along the quay and lamps along the two upper
-streets, one kind to a street, their rhythm along a run of tiles a row of
-rule 90 from a start that is its own mirror image, none within two tiles of
-another, and signs where the street from the north crosses them. At dusk the
-lamps are lit (see the town at dusk, above).
+clear, and in the yard a boiler, a tank, an engine and three machines in a
+row, their fronts on one line, off the walk to the bridge and the pit; a
+second copper main runs along in front of them (joined to the first at the
+edge of the yard), and a branch of a tile comes up from it to the middle of
+each one's front and runs on into it. In the town, lanterns along the quay
+and lamps along the two upper streets, one kind to a street, their rhythm
+along a run of tiles a row of rule 90 from a start that is its own mirror
+image, none within two tiles of another, none in the columns of the door of
+the house just north of it nor a column either side (such a lamp takes a dead
+cell of the rhythm next to it, or is left out), and signs where the street
+from the north crosses them. At dusk the lamps are lit (see the town at dusk,
+above) and the doors of the fires glow. (The picture of the works stands with
+the grounds of the machine age, above.)
 
 On a baked map the objects are drawn with the buildings, from north to south
 by the foot of their fronts, each over what stands behind it, and cut into
@@ -959,11 +1058,14 @@ house behind it. The JSON lists every object with its choices (`objects`),
 and the map for Tiled has them as an object group, each with its kind, the
 rectangle of its ground in pixels, and its choices and seed as properties.
 In C++, `tiles/objects.hpp` has the kinds (`object_kinds()`,
-`object_choices()`), `draw_object`, `draw_standing` (buildings and objects
-together), `object_keep_out` and `object_frames`. `tilegen objects` writes
+`object_choices()`, `object_reach()`), `draw_object`, `draw_standing`
+(buildings and objects together), `object_keep_out` (the pixels things keep
+off), `object_takes_pipes` and `object_frames`. `tilegen objects` writes
 every kind with all its choices at 32, 24 and 16 pixels in four worlds and
-two styles, the sample maps with objects, and the lamps at dusk in their
-loop.
+two styles, contact sheets of forty generated machines of ten sizes at 32
+and at 16 pixels, the sample maps with objects at the three sizes, and the
+loops of the lamps at dusk, of boilers letting off steam and of engines
+turning.
 
 ### Static sets
 
@@ -1224,17 +1326,38 @@ that share it.
   that its foot follows the slope of the roof, that its crown is whole and
   its shade falls on the roof away from the light.
 * `objects_kinds` draws every kind of object with every choice and size at
-  16, 24 and 32 pixels: it stays inside its rectangle and reach, stands on
-  its ground tiles, comes out the same twice, and is as high and as wide in
-  tiles at every size (its choices do not depend on the size). Over 2700
-  piles of goods, no stack of two or more stands before anything as high.
-  `objects_loop` checks that a lamp lit at dusk flickers in a loop of eight
-  frames and that what does not move has one frame; `objects_maps` that a
-  map with objects reads back from text, that the map baked is the map drawn
-  whole in every frame, that a lamp in the street stands in front of the
-  house behind it, that no thing stands on an object, and that an object off
-  the map, of a size its kind has not, or on the tiles of a building or of
-  another object is refused, the message naming the reason.
+  16, 24 and 32 pixels (for the kinds of many choices and sizes, every value
+  and every size at least once): it stays inside its rectangle and its
+  kind's reach, stands no higher than it says, its shadow within the reach of
+  buildings, stands on its ground tiles, comes out the same twice, and is as
+  high and as wide in tiles at every size (its choices do not depend on the
+  size). Over 2700 piles of goods, no stack of two or more stands before
+  anything as high, and three crates stand only on the back row of a pile
+  two rows deep, with something before them. By day the
+  panes of a lantern are pale and in two tones, at dusk warm; the grime of
+  objects reads as moss or dirt in every biome. `objects_loop` checks that a
+  lamp lit at dusk flickers in a loop of eight frames, that a boiler and an
+  engine move in every world with eight different frames, frame 8 frame 0,
+  the flywheel itself turning, and that what does not move (a tank, a
+  machine) has one frame; `objects_maps` that maps with objects (boilers,
+  tanks, engines and machines among them) read back from text, that the map
+  baked is the map drawn whole in every frame, that a lamp in the street
+  stands in front of the house behind it, that no thing stands on an object
+  or covers it and a lamp keeps less than a third of its box clear, that an
+  object off the map, of a size its kind has not, of a choice it has not, or
+  on the tiles of a building or of another object is refused, the message
+  naming the reason; that a pipe ending beside a machine runs on into it;
+  that in the town no lamp stands before a door, and in the works every
+  machine of the yard is met by a pipe and none stands on the walk.
+  `objects_symmetry` checks over 288 machines of every size that each is its
+  own mirror image: its volumes, the cells of its faces, its pipes, its
+  valve in the middle column (its wheel shown on the middle of its cell, at
+  every size), and at 16 pixels every solid pixel, and that no two seeds
+  make the same machine. `objects_motifs` checks every kind over
+  many seeds that no two round things that would stare stand side by side at
+  one height but in a row of three, that drums side by side have plain tops,
+  and that drawn, the middle of every wheel and valve has the colour of its
+  spokes or its rim, not a dot of its own.
 * `lines_reach` checks the rule of lines (see Lines) piece by piece, for
   every kind, design and size, two styles, three worlds, two weathers, every
   frame, and every fitting and pattern: a node draws inside its tile as far
@@ -1249,7 +1372,8 @@ that share it.
   name their line), that a baked map with lines, buildings and poles is the
   map drawn whole, the files, and the sample maps with lines;
   `lines_patterns` that a long straight wall shows several patterns each way,
-  and that every pattern differs from the plain tile.
+  that every pattern differs from the plain tile, and that at 16 pixels
+  every two patterns differ in enough pixels of markedly other lightness.
 * `golden_tiles` holds hashes of the inks of every biome, of the sample maps,
   the things, the lines, the poles, the objects and the written files. gcc and clang give
   the same hashes. The look is still worked on, so a round of look work
@@ -1257,7 +1381,9 @@ that share it.
 * `cpp/tests/verify/check_tiles.py DIR` reads the PNG, JSON, `.tsx` and
   `.tmx` files that `tilegen` wrote and rebuilds every map from them in
   Python. It must come out equal to the picture that `tilegen` wrote. For a
-  layer of a line it also works out every tile's mask from the table, and for
+  layer of a line it also works out every tile's mask from the table (and,
+  for a pipe, the sides by which its ends run on into the machines of the
+  JSON), and for
   a static set of a line it rebuilds the small maps from the sheet and checks
   the edge set of the `.tsx`. The objects of a map must lie on it, apart from
   each other and from the ground of the buildings, and the map for Tiled must

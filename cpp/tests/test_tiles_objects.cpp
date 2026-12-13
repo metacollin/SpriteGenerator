@@ -1,22 +1,37 @@
 // Tile generator checks for objects (see objects.hpp) and the patterns of a dry-stone wall (see lines.hpp):
-//  * objects_kinds: every kind with every value of every choice, and every size it may have, at 16, 24 and 32
-//    pixels in two worlds: it draws inside its rectangle and reach (what stands up above its ground, its shadow
-//    within building_reach), stands on its ground tiles (its lowest row on the last row of them, nothing below
-//    or beside them), comes out the same twice, and has choices that do not depend on the size of the tiles (it is
-//    as high and as wide in tiles at every size); in a pile of goods a stack of two or more stands only before what
-//    is higher (a barrel counts as a crate), so nothing of the pile is hidden
-//  * objects_loop: a lamp lit at dusk flickers in a loop of kSmokeFrames frames (frame 8 is frame 0); an object that
-//    does not move has one frame, every frame alike; a map's frames are the longest loop of what stands on it
-//  * objects_maps: a map with objects reads from text and writes back as the same map (the kind's own size left
-//    out, another written); the map baked is the map drawn whole in every frame, at 32 and at 16; what stands is one
-//    layer, "standing", buildings and objects drawn north to south; no thing of the detail layer stands on an
-//    object; an object may not share a ground tile with a building or another object, nor stand off the map, nor
-//    have a size its kind has not; refusals name their reason and their line; the JSON and the map for Tiled list
-//    the objects with their choices
+//  * objects_kinds: every kind with every value of every choice and every size it may have (for the kinds of many
+//    choices and sizes, every value and every size at least once), at 16, 24 and 32 pixels in two worlds: it draws
+//    inside its rectangle and its kind's own reach (what stands up above its ground no higher than its kind says, its
+//    shadow within building_reach, which every kind's reach keeps its shadow in), stands on its ground tiles (its
+//    lowest row on the last row of them, nothing below or beside them), comes out the same twice, and has choices
+//    that do not depend on the size of the tiles (it is as high and as wide in tiles at every size); in a pile of
+//    goods a stack of two or more stands only before what is higher (a barrel counts as a crate), and crates stand
+//    at most two high but on its back row; by day the glass of a lantern shows the sky (pale panes in a dark frame,
+//    in two tones), at dusk its light; the grime of objects reads as moss or dirt in every biome (an olive of little
+//    colour, never the teal of the moss of the ground at dusk)
+//  * objects_loop: a lamp lit at dusk flickers in a loop of kSmokeFrames frames (frame 8 is frame 0); a boiler lets
+//    off steam and an engine turns in that loop in every world, every frame of it another, frame 8 frame 0, the
+//    flywheel itself moving; an object that does not move (a tank, a machine) has one frame, every frame alike; a
+//    map's frames are the longest loop of what stands on it
+//  * objects_maps: a map with objects (the everyday kinds and boilers, tanks, engines and machines) reads from text
+//    and writes back as the same map (the kind's own size left out, another written); the map baked is the map drawn
+//    whole in every frame, at 32 and at 16; what stands is one layer, "standing", buildings and objects drawn north
+//    to south; no thing of the detail layer stands on an object or covers a pixel of it, and a thin object keeps no
+//    more than its own pixels clear (a lamp keeps less than a third of its box, the town most of its things); an
+//    object may not share a ground tile with a building or another object, nor stand off the map, nor have a size
+//    its kind has not; refusals name their reason and their line; the JSON and the map for Tiled list the objects
+//    with their choices; a pipe that ends beside a machine runs on into it; the sample maps: lamps and signs in the
+//    town, no lamp in the columns of a door of the house just north of it nor a column either side; in the works the
+//    goods by the doors and a boiler, a tank, an engine and machines in the yard, each met by a copper pipe that ends
+//    beside it, none on a line, before a door or on the walk
 //  * lines_patterns: a long straight wall of dry stone in a baked map shows at least two patterns along it, each
-//    way; every pattern differs from the plain tile at every size; the patterns come from the seed and the place
+//    way; every pattern differs from the plain tile at every size, and at 16 pixels every two patterns differ
+//    clearly (in enough pixels whose lightness differs markedly: a stone relaid among stones of the same tones is
+//    not enough); the patterns come from the seed and the place
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -24,6 +39,7 @@
 
 #include "../src/tiles/objects_internal.hpp"
 #include "check.hpp"
+#include "spritegen/palette.hpp"
 #include "spritegen/tiles.hpp"
 
 using namespace spritegen;
@@ -42,11 +58,27 @@ bool has(const std::string& text, const std::string& part) { return text.find(pa
 
 int alpha(uint32_t colour) { return static_cast<int>(colour >> 24); }
 
-// Every object of every kind that its choices and sizes make, at 0, 0.
+// Every object of every kind that its choices and sizes make, at 0, 0; for a kind of many choices and sizes (more
+// than 64 together), every value of every choice and every size at least once, the others turning with them.
 std::vector<Building> every_object() {
     std::vector<Building> out;
     for (const ObjectKind& k : object_kinds()) {
         const std::vector<BuildingChoice>& choices = object_choices(k.name);
+        std::size_t combos = 1, most = 1;
+        for (const BuildingChoice& c : choices) combos *= c.values.size(), most = std::max(most, c.values.size());
+        const int sizes = (k.max_w - k.min_w + 1) * (k.max_h - k.min_h + 1), across = k.max_w - k.min_w + 1;
+        if (combos * static_cast<std::size_t>(sizes) > 64) {
+            const int n = std::max(static_cast<int>(most), sizes);
+            for (int t = 0; t < n; ++t) {
+                Building b;
+                b.kind = k.name;
+                b.w = k.min_w + (t % sizes) % across, b.h = k.min_h + (t % sizes) / across;
+                b.seed = 11 + out.size();
+                for (std::size_t c = 0; c < choices.size(); ++c) *object_choice(b, choices[c].key) = static_cast<int>((static_cast<std::size_t>(t) + c) % choices[c].values.size());
+                out.push_back(b);
+            }
+            continue;
+        }
         std::vector<int> count(choices.size(), 0);
         for (bool more = true; more;) {
             for (int w = k.min_w; w <= k.max_w; ++w)
@@ -103,13 +135,70 @@ const char* const kYard =
     "3333333333333333333\n"
     "2222222222222222222\n";
 
+// A yard of plant: a boiler, a tank, an engine and machines, and a pipe that ends beside the engine.
+const char* const kPlant =
+    "view top\n"
+    "biome temperate\n"
+    "seed 4\n"
+    "style classic\n"
+    "details 0\n"
+    "object boiler 1 6 4 2 make lagged stack brick fire east\n"
+    "object tank 7 5 3 3 high 4 roof cone paint red\n"
+    "object engine 11 7 bed iron wheel west paint blue\n"
+    "object machine 15 6 3 2 body upright metal copper paint ochre\n"
+    "object machine 19 7\n"
+    "layer works\n"
+    "2222222222222222222222\n"
+    "2222222222222222222222\n"
+    "2222222222222222222222\n"
+    "2222222222222222222222\n"
+    "2222222222222222222222\n"
+    "2222222222222222222222\n"
+    "2222222222222222222222\n"
+    "2222222222222222222222\n"
+    "2222222222222222222222\n"
+    "2222222222222222222222\n"
+    "2222222222222222222222\n"
+    "lines pipe copper\n"
+    ".....................\n"
+    ".....................\n"
+    ".....................\n"
+    ".....................\n"
+    ".....................\n"
+    ".....................\n"
+    ".....................\n"
+    ".....................\n"
+    "...........###.......\n"
+    ".....................\n";
+
 }  // namespace
 
 TEST_SUITE(objects_kinds) {
     const std::vector<Building> all = every_object();
-    CHECK(object_kinds().size() == 5 && all.size() > 60, "%zu kinds of object, %zu objects with their choices", object_kinds().size(), all.size());
-    for (const char* name : {"crate", "barrel", "lamp", "sign", "goods"}) CHECK(find_object_kind(name) != nullptr, "no kind of object called %s", name);
+    CHECK(object_kinds().size() == 9 && all.size() > 150, "%zu kinds of object, %zu objects with their choices", object_kinds().size(), all.size());
+    for (const char* name : {"crate", "barrel", "lamp", "sign", "goods", "boiler", "tank", "engine", "machine"})
+        CHECK(find_object_kind(name) != nullptr, "no kind of object called %s", name);
     CHECK(find_object_kind("house") == nullptr && object_choices("hall").empty(), "a building is taken for an object");
+    // every value of every choice and every size of every kind is among them
+    for (const ObjectKind& k : object_kinds()) {
+        for (const BuildingChoice& c : object_choices(k.name))
+            for (std::size_t v = 0; v < c.values.size(); ++v) {
+                bool seen = false;
+                for (const Building& b : all) seen = seen || (b.kind == k.name && object_choice(b, c.key) == static_cast<int>(v));
+                CHECK(seen, "no %s with %s %s is checked", k.name, c.key, c.values[v]);
+            }
+        for (int w = k.min_w; w <= k.max_w; ++w)
+            for (int h = k.min_h; h <= k.max_h; ++h) {
+                bool seen = false;
+                for (const Building& b : all) seen = seen || (b.kind == k.name && b.w == w && b.h == h);
+                CHECK(seen, "no %s of %d x %d is checked", k.name, w, h);
+            }
+        // a kind's reach: more than any of it stands, and its shadow from that high still within building_reach
+        CHECK(k.reach >= 96 && building_detail::kShadowEast * k.reach <= kBuildingReach && building_detail::kShadowSouth * k.reach <= kBuildingReach,
+              "the reach of a %s is %d pixels, whose shadow would fall beyond the %d of building_reach", k.name, k.reach, kBuildingReach);
+    }
+    CHECK(object_reach("tank", 32) >= 128 && object_reach("crate", 16) == 48 && object_reach("no such kind", 32) >= object_reach("tank", 32),
+          "the reach of a kind: a tank %d at 32, a crate %d at 16", object_reach("tank", 32), object_reach("crate", 16));
     int broken = 0;
     for (const Building& b : all) {
         const std::string what = name_of_object(b);
@@ -117,13 +206,14 @@ TEST_SUITE(objects_kinds) {
         double high[3] = {0, 0, 0}, wide[3] = {0, 0, 0};
         int n = 0;
         for (const int T : tile_sizes()) {
-            const int M = object_reach(T), reach = building_reach(T);
+            const int M = object_reach(b.kind, T), reach = building_reach(T);
             for (const char* biome : {"temperate", "frost"}) {
                 const Tint tint{find_biome(biome), 5, 0};
                 const Image img = draw_object(b, tint, 5, 1, 0, T);
                 const Image again = draw_object(b, tint, 5, 1, 0, T);
                 const bool same = img.rgba == again.rgba;
                 const bool sized = img.width == b.w * T + 2 * M && img.height == b.h * T + 2 * M;
+                const int stands_high = building_detail::object_def(b.kind)->height(building_detail::scale_of(T), settled_object(b, 5));
                 // what is solid (the object) and what is not (its shadow, its smoothed edge)
                 int x0 = 1 << 20, x1 = -1, y0 = 1 << 20, y1 = -1, shade_out = 0, border = 0;
                 for (int y = 0; y < img.height; ++y)
@@ -135,12 +225,14 @@ TEST_SUITE(objects_kinds) {
                         if (a == 255) x0 = std::min(x0, gx), x1 = std::max(x1, gx), y0 = std::min(y0, gy), y1 = std::max(y1, gy);
                         else shade_out += gx < -reach || gy < -M || gx >= b.w * T + reach || gy >= b.h * T + reach;
                     }
-                // it stands on its ground: its lowest row on the last row of its tiles, nothing below them or beside them
+                // it stands on its ground: its lowest row on the last row of its tiles, nothing below them or beside them;
+                // what stands up no higher than its kind says it stands, and that within its reach
                 const bool stands = y1 >= (b.h - 1) * T && y1 < b.h * T && x0 >= -1 && x1 <= b.w * T;
-                const bool ok = same && sized && border == 0 && shade_out == 0 && stands && x1 >= 0;
+                const bool high_enough = -y0 <= stands_high && stands_high <= M;
+                const bool ok = same && sized && border == 0 && shade_out == 0 && stands && high_enough && x1 >= 0;
                 if (!ok && ++broken <= 12)
-                    CHECK(false, "%s at %d in %s: %s%s%d pixels at the edge of the picture, %d of shadow beyond the reach; its solid part spans %d..%d x %d..%d", what.c_str(), T,
-                          biome, same ? "" : "not the same twice; ", sized ? "" : "a picture of another size; ", border, shade_out, x0, x1, y0, y1);
+                    CHECK(false, "%s at %d in %s: %s%s%d pixels at the edge of the picture, %d of shadow beyond the reach; its solid part spans %d..%d x %d..%d (it says it stands %d high, its reach %d)",
+                          what.c_str(), T, biome, same ? "" : "not the same twice; ", sized ? "" : "a picture of another size; ", border, shade_out, x0, x1, y0, y1, stands_high, M);
                 if (std::string(biome) == "temperate" && x1 >= 0) {
                     high[n] = static_cast<double>(y1 - y0 + 1) / T;
                     wide[n] = static_cast<double>(x1 - x0 + 1) / T;
@@ -191,6 +283,86 @@ TEST_SUITE(objects_kinds) {
             }
     CHECK(before > 0 && hidden == 0, "goods: of %d stacks of two or more before another, in %d piles, %d are as high as what stands behind them",
           before, piles, hidden);
+    // goods: crates stand three high only on the back row of a pile two rows deep, with something before them; two high
+    // elsewhere (three in the open, alone or in a pile of one row, look like a pillar)
+    int threes = 0, pillars = 0;
+    for (uint64_t seed = 1; seed <= 300; ++seed)
+        for (const auto& [w, h] : {std::pair<int, int>{3, 2}, std::pair<int, int>{2, 2}, std::pair<int, int>{1, 2}, std::pair<int, int>{3, 1}, std::pair<int, int>{2, 1}}) {
+            Building g;
+            g.kind = "goods", g.w = w, g.h = h, g.storeys = 2, g.seed = seed;
+            const std::vector<building_detail::Good> pile = building_detail::plan_goods(g);
+            std::vector<int> taken(static_cast<std::size_t>(w * h), 0);
+            for (const building_detail::Good& q : pile) taken[static_cast<std::size_t>(static_cast<int>(q.y) * w + static_cast<int>(q.x))] = 1;
+            for (const building_detail::Good& q : pile) {
+                if (q.what != 0 || q.level < 2) continue;
+                const int row = static_cast<int>(q.y), col = static_cast<int>(q.x);
+                const bool backed = row == 0 && h >= 2 && taken[static_cast<std::size_t>(w + col)];
+                (backed ? threes : pillars)++;
+            }
+        }
+    CHECK(threes > 0 && pillars == 0, "goods: %d stacks of three crates on the back row with something before them, %d elsewhere", threes, pillars);
+
+    // the lantern by day: its glass shows the sky, pale panes in a dark frame, in two tones; at dusk its light, warm
+    for (const int T : tile_sizes()) {
+        const Scale S = building_detail::scale_of(T);
+        Building lantern;
+        lantern.kind = "lamp", lantern.w = 1, lantern.h = 1, lantern.wall = 0, lantern.seed = 3;
+        const int M = object_reach("lamp", T);
+        // the south face of its glass, as its round thing gives it (its middle, and half its width), 13/32 of a tile high
+        const std::vector<building_detail::Round> lights = building_detail::round_things(S, settled_object(lantern, 3), 0);
+        if (lights.size() != 1) {
+            CHECK(false, "a lantern at %d has %zu lights", T, lights.size());
+            continue;
+        }
+        const double half = lights[0].r, glass = S.d(13.0);
+        const int xa = static_cast<int>(std::ceil(lights[0].x - half - 0.5)) + M, xb = static_cast<int>(std::floor(lights[0].x + half - 0.5)) + M;
+        const int ya = static_cast<int>(std::ceil(lights[0].y - glass / 2 - 0.5)) + M, yb = static_cast<int>(std::floor(lights[0].y + glass / 2 - 0.5)) + M;
+        for (const bool dusk : {false, true}) {
+            const Image img = draw_object(lantern, dusk ? Tint{find_biome("twilight"), 3, 0} : Tint{0, 3, 0}, 3, 0, 0, T);
+            double pane = 0, frame = 0;
+            int panes = 0, frames = 0, warm = 0;
+            std::map<uint32_t, int> tones;
+            for (int y = ya; y <= yb; ++y)
+                for (int x = xa; x <= xb; ++x) {
+                    const uint32_t c = img.get(x, y);
+                    const OkLab lab = rgba_to_oklab(c | 0xFF000000u);
+                    if (x == xa || x == xb || y == ya || y == yb) {
+                        frame += lab.L, ++frames;
+                    } else {
+                        pane += lab.L, ++panes;
+                        ++tones[c];
+                        const int r = static_cast<int>(c & 0xFF), b = static_cast<int>((c >> 16) & 0xFF);
+                        warm += r > b + 30;
+                    }
+                }
+            pane /= std::max(1, panes), frame /= std::max(1, frames);
+            std::vector<int> counts;
+            for (const auto& [c, k] : tones) counts.push_back(k);
+            std::sort(counts.rbegin(), counts.rend());
+            const int two = counts.empty() ? 0 : counts[0] + (counts.size() > 1 ? counts[1] : 0);
+            if (!dusk)
+                CHECK(panes >= 8 && pane > frame + 0.25 && pane > 0.65 && counts.size() >= 2 && two * 100 >= panes * 85,
+                      "the lantern by day at %d: %d pixels of panes of lightness %.2f in a frame of %.2f, %zu tones, the commonest two %d of them (they should show "
+                      "the sky: pale, in two tones)",
+                      T, panes, pane, frame, counts.size(), two);
+            else
+                CHECK(warm * 4 >= panes * 3 && pane > 0.6, "the lantern at dusk at %d: %d of %d pixels of its panes warm, lightness %.2f", T, warm, panes, pane);
+        }
+    }
+
+    // the grime of objects reads as moss or dirt in every biome: an olive of little colour, never the teal or the blue
+    // that the moss of the ground turns at dusk
+    for (const Biome& biome : biomes())
+        for (const int64_t style : {0, 5}) {
+            const Inks inks = building_detail::building_inks(Tint{find_biome(biome.name), 4, style});
+            for (const int tone : {3, 4, 5}) {
+                const OkLch c = to_lch(rgba_to_oklab(inks.ramps[building_detail::kGrime][static_cast<std::size_t>(tone)]));
+                const double hue = std::fmod(c.h * 360.0 + 720.0, 360.0);
+                const bool reads = c.C < 0.03 || (hue >= 45 && hue <= 150);
+                CHECK(reads, "the grime of objects in %s (style %d), tone %d: chroma %.3f at hue %.0f degrees: it reads as neither moss nor dirt", biome.name,
+                      static_cast<int>(style), tone, c.C, hue);
+            }
+        }
 }
 
 TEST_SUITE(objects_loop) {
@@ -219,8 +391,48 @@ TEST_SUITE(objects_loop) {
             for (int f = 1; f < kSmokeFrames; ++f)
                 CHECK(draw_object(lamp, day, 2, 0, f, T).rgba == draw_object(lamp, day, 2, 0, 0, T).rgba, "%s: by day its frame %d is not frame 0", what.c_str(), f);
         }
+    // a boiler lets off steam and an engine turns, in every world: every frame of the loop another, frame f + 8 is frame
+    // f; the flywheel itself moves (its middle stays, its spokes turn)
+    for (const Building& kind : {Building{"boiler", 1, 1, 3, 1}, Building{"engine", 1, 1, 3, 1}, Building{"engine", 1, 1, 2, 2}})
+        for (const Tint& world : {day, dusk})
+            for (const int T : tile_sizes()) {
+                const std::string what = (kind.kind == "engine" ? "an " : "a ") + kind.kind + " " + std::to_string(kind.w) + " x " + std::to_string(kind.h) + " at " + std::to_string(T);
+                CHECK(object_moves(kind, world, 2) && object_frames({kind}, world, 2) == kSmokeFrames, "%s: it does not move, or has %d frames", what.c_str(),
+                      object_frames({kind}, world, 2));
+                std::set<uint64_t> looks;
+                int off_loop = 0;
+                for (int f = 0; f < kSmokeFrames; ++f) {
+                    const Image one = draw_object(kind, world, 2, 1, f, T);
+                    looks.insert(image_hash(one));
+                    off_loop += draw_object(kind, world, 2, 1, f + kSmokeFrames, T).rgba != one.rgba || draw_object(kind, world, 2, 1, f - kSmokeFrames, T).rgba != one.rgba;
+                }
+                CHECK(looks.size() == static_cast<std::size_t>(kSmokeFrames) && off_loop == 0, "%s: %zu different frames of %d, %d frames not those %d later", what.c_str(),
+                      looks.size(), kSmokeFrames, off_loop, kSmokeFrames);
+                if (kind.kind != "engine") continue;
+                // the wheel: the pixels inside its rim differ from frame to frame, and frame 8 is frame 0 there too
+                const Building s = settled_object(kind, 2);
+                const std::vector<building_detail::Round> rounds = building_detail::round_things(building_detail::scale_of(T), s, 0);
+                if (rounds.empty() || rounds[0].what != building_detail::Round::wheel) {
+                    CHECK(false, "%s: no wheel among its round things", what.c_str());
+                    continue;
+                }
+                const building_detail::Round& w = rounds[0];
+                const int M = object_reach("engine", T), r = static_cast<int>(w.r - w.rim) - 1;
+                const auto wheel = [&](int f) {
+                    const Image img = draw_object(kind, world, 2, 1, f, T);
+                    std::vector<uint32_t> px;
+                    for (int y = -r; y <= r; ++y)
+                        for (int x = -r; x <= r; ++x)
+                            if (x * x + y * y <= r * r) px.push_back(img.get(static_cast<int>(std::floor(w.x)) + M + x, static_cast<int>(std::floor(w.y)) + M + y));
+                    return px;
+                };
+                int moved = 0;
+                for (int f = 0; f + 1 < kSmokeFrames; ++f) moved += wheel(f) != wheel(f + 1);
+                CHECK(moved == kSmokeFrames - 1 && wheel(0) == wheel(kSmokeFrames), "%s: its wheel moves in %d of %d steps of the loop", what.c_str(), moved, kSmokeFrames - 1);
+            }
     // what does not move has one frame, in every world
-    for (const Building& kind : {Building{"crate", 1, 1, 1, 1}, Building{"barrel", 1, 1, 1, 1}, Building{"sign", 1, 1, 2, 1}, Building{"goods", 1, 1, 3, 2}}) {
+    for (const Building& kind : {Building{"crate", 1, 1, 1, 1}, Building{"barrel", 1, 1, 1, 1}, Building{"sign", 1, 1, 2, 1}, Building{"goods", 1, 1, 3, 2},
+                                 Building{"tank", 1, 1, 2, 2}, Building{"machine", 1, 1, 3, 2}}) {
         CHECK(object_frames({kind}, dusk, 2) == 1 && object_frames({kind}, day, 2) == 1, "a %s moves", kind.kind.c_str());
         CHECK(draw_object(kind, dusk, 2, 1, 5).rgba == draw_object(kind, dusk, 2, 1, 0).rgba, "a %s is not the same in every frame", kind.kind.c_str());
     }
@@ -331,6 +543,12 @@ TEST_SUITE(objects_maps) {
         {"object crate 1 1 1", "size is two whole numbers"},
         {"object crate 7 2", "stands on a tile of the house at 6, 1"},
         {"object goods 1 1 3 2\nobject barrel 3 2", "the barrel at 3, 2 stands on a tile of the goods at 1, 1"},
+        {"object boiler 1 1 5 1", "is 5 x 1 tiles; a boiler is 2 x 1 to 4 x 2 tiles"},
+        {"object engine 1 1 1 1", "is 1 x 1 tiles; an engine is 2 x 1 to 3 x 2 tiles"},
+        {"object tank 1 1 high 5", "'5' is not a high of a tank"},
+        {"object machine 1 1 body round", "'round' is not a body of a machine"},
+        {"object engine 1 1 colour red", "'colour' is not a choice of an engine"},
+        {"object machine 1 1 5 3", "is 5 x 3 tiles; a machine is 1 x 1 to 4 x 3 tiles"},
     };
     for (const Wrong& w : wrong) {
         const std::string bad = "view top\nbuilding house 6 1 4 4\n" + std::string(w.line) + "\nlayer town\n" + std::string(20, '2') + "\n" + std::string(20, '2') + "\n" +
@@ -365,10 +583,133 @@ TEST_SUITE(objects_maps) {
             }
             kinds = static_cast<int>(seen.size());
             const bool town = std::string(scene) == "town";
-            CHECK(on_line == 0 && blocking == 0 && (town ? seen.count("lamp") && seen.count("sign") : seen.count("goods") && kinds == 1),
+            CHECK(on_line == 0 && blocking == 0 &&
+                      (town ? seen.count("lamp") && seen.count("sign")
+                            : seen.count("goods") && seen.count("boiler") && seen.count("tank") && seen.count("engine") && seen.count("machine") && kinds == 5),
                   "%s, seed %d: %zu objects of %d kinds, %d tiles of them on a line, %d before a door", scene, static_cast<int>(seed), s.objects.size(), kinds, on_line,
                   blocking);
+            if (town) {
+                // no lamp before a door: in the columns of the door of the house just north of it, or a column either side
+                int before_door = 0, lamps = 0;
+                for (const Building& o : s.objects) {
+                    if (o.kind != "lamp") continue;
+                    ++lamps;
+                    for (const Building& h : s.buildings) {
+                        if (h.kind != "house" || h.y + h.h > o.y || h.y + h.h < o.y - 3 || o.x < h.x - 1 || o.x > h.x + h.w) continue;
+                        const BuildingOpening door = building_openings(h, s.seed)[0];
+                        if (o.x >= door.x0 / 32 - 1 && o.x <= (door.x1 - 1) / 32 + 1) {
+                            ++before_door;
+                            CHECK(false, "town, seed %d: the lamp at %d, %d stands before the door of the house at %d, %d", static_cast<int>(seed), o.x, o.y, h.x, h.y);
+                        }
+                    }
+                }
+                CHECK(lamps >= 8 && before_door == 0, "town, seed %d: %d lamps, %d before a door", static_cast<int>(seed), lamps, before_door);
+                continue;
+            }
+            // the works: every machine of the yard is met by a copper pipe that ends beside it and runs on into it, and none
+            // stands on the walk (tread plate from the apron down to the canal)
+            std::vector<int> met(s.objects.size(), 0);
+            for (std::size_t k = 0; k < s.lines.size(); ++k) {
+                if (s.lines[k].kind != "pipe") continue;
+                const LineGrid g = line_grid(s, k);
+                for (int j = 0; j < g.H; ++j)
+                    for (int i = 0; i < g.W; ++i) {
+                        const uint8_t into = g.into[static_cast<std::size_t>(j) * g.W + i];
+                        if (!into) continue;
+                        const int bi = i + ((into & kLineE) ? 1 : (into & kLineW) ? -1 : 0), bj = j + ((into & kLineS) ? 1 : (into & kLineN) ? -1 : 0);
+                        for (std::size_t o = 0; o < s.objects.size(); ++o) {
+                            const Building& b = s.objects[o];
+                            if (bi >= b.x && bi < b.x + b.w && bj >= b.y && bj < b.y + b.h) ++met[o];
+                        }
+                    }
+            }
+            int unmet = 0, plant = 0, on_walk = 0;
+            for (const Building& o : s.objects)
+                for (int j = std::max(o.y, 11); j < o.y + o.h; ++j)
+                    for (int i = o.x; i < o.x + o.w; ++i) {
+                        const auto corner = [&](int x, int y) { return s.layers[0].ground[static_cast<std::size_t>(y) * (s.W + 1) + x]; };
+                        on_walk += corner(i, j) == 3 && corner(i + 1, j) == 3 && corner(i, j + 1) == 3 && corner(i + 1, j + 1) == 3;
+                    }
+            CHECK(on_walk == 0, "works, seed %d: %d tiles of objects on the walk or round the pit", static_cast<int>(seed), on_walk);
+            for (std::size_t o = 0; o < s.objects.size(); ++o) {
+                if (!object_takes_pipes(s.objects[o].kind)) continue;
+                ++plant;
+                if (met[o] != 1) {
+                    ++unmet;
+                    CHECK(false, "works, seed %d: the %s at %d, %d is met by %d pipes", static_cast<int>(seed), s.objects[o].kind.c_str(), s.objects[o].x, s.objects[o].y, met[o]);
+                }
+            }
+            CHECK(plant >= 5 && unmet == 0, "works, seed %d: %d machines in the yard, %d not met by a pipe", static_cast<int>(seed), plant, unmet);
         }
+    // a yard of plant: read, written back the same; baked, the map drawn whole; the pipe that ends beside the engine runs
+    // on into it, at both its ends
+    {
+        MapSpec plant;
+        CHECK(read_map(kPlant, plant, error), "the yard of plant does not read: %s", error.c_str());
+        if (plant.objects.size() == 5) {
+            const std::vector<Building>& po = plant.objects;
+            CHECK(po[2].w == 3 && po[2].h == 1 && po[4].w == 2 && po[4].h == 2 && object_choice(po[1], "high") == 2 && object_choice(po[3], "body") == 1 &&
+                      object_choice(po[0], "fire") == 1,
+                  "the sizes or choices of the plant are read wrongly");
+            const std::string text = write_map(plant);
+            MapSpec back;
+            CHECK(read_map(text, back, error) && back.objects == plant.objects && back.lines.size() == 1 && back.lines[0].on == plant.lines[0].on,
+                  "the yard of plant does not read back as the same map: %s", error.c_str());
+            CHECK(has(text, "object boiler 1 6 4 2 make lagged stack brick fire east\n") && has(text, "object engine 11 7 bed iron wheel west paint blue\n") &&
+                      has(text, "object machine 19 7\n") && has(text, "object tank 7 5 3 3 high 4 roof cone paint red\n"),
+                  "the plant as text:\n%s", text.c_str());
+            const LineGrid g = line_grid(plant, 0);
+            CHECK(g.mask(11, 8) == (kLineN | kLineE) && g.mask(13, 8) == (kLineN | kLineW) && g.mask(12, 8) == (kLineE | kLineW),
+                  "the pipe beside the engine: masks %d, %d, %d (it should run on into the engine at both its ends)", g.mask(11, 8), g.mask(12, 8), g.mask(13, 8));
+            for (const int T : {32, 16}) {
+                plant.tile = T;
+                const Baked b = bake(plant);
+                CHECK(b.frames == kSmokeFrames, "the plant at %d has %d frames (a boiler and an engine move)", T, b.frames);
+                for (const int f : {0, 3, 7}) {
+                    const long diff = differing_pixels(b.picture(f), render_map(plant, f));
+                    CHECK(diff == 0, "the plant at %d, frame %d: baked and drawn whole differ in %ld pixels", T, f, diff);
+                }
+                CHECK(has(baked_json(b, "plant"), "\"kind\": \"boiler\", \"x\": 1, \"y\": 6, \"w\": 4, \"h\": 2, \"make\": \"lagged\", \"stack\": \"brick\", \"fire\": \"east\""),
+                      "at %d: the JSON does not list the boiler with its choices", T);
+            }
+        } else {
+            CHECK(false, "the yard of plant reads with %zu objects", plant.objects.size());
+        }
+    }
+
+    // a thin object keeps no more than its own pixels clear: a lamp keeps clear less than a third of the box round it
+    // and its shadow (the keep-out it had before); the town keeps most of its things; still no thing covers an object
+    {
+        Building lamp;
+        lamp.kind = "lamp", lamp.x = 2, lamp.y = 4, lamp.w = 1, lamp.h = 1, lamp.wall = 0;
+        const std::vector<uint8_t> off = object_keep_out({lamp}, 6, 6, Tint{0, 2, 0}, 2, 0, 32);
+        long kept = 0;
+        for (const uint8_t v : off) kept += v;
+        const double high = 92.0 + 2, box = (32 + 8 + std::ceil(0.4 * high)) * (32 + high + 8 + std::ceil(0.2 * high));
+        CHECK(kept > 100 && kept * 3 < box, "a lamp keeps %ld pixels clear, of a box of %.0f round it and its shadow", kept, box);
+        for (const uint64_t seed : {1ULL, 2ULL}) {
+            MapSpec town;
+            sample_map("town", seed, town);
+            const Baked with = bake(town);
+            MapSpec bare = town;
+            bare.objects.clear();
+            const Baked without = bake(bare);
+            CHECK(with.placed.size() * 100 >= without.placed.size() * 80, "town, seed %d: %zu things with its objects, %zu without them",
+                  static_cast<int>(seed), with.placed.size(), without.placed.size());
+            const Image objects = draw_standing({}, town.objects, town.W, town.H, tint_of(town), town.seed, town.weather, 0, town.tile);
+            int on = 0;
+            for (const BakedPlaced& p : with.placed) {
+                const BakedThing& t = with.thing[static_cast<std::size_t>(p.thing)];
+                const int x0 = p.x - t.foot_x, y0 = p.y - t.foot_y;
+                bool hit = false;
+                for (int y = std::max(0, y0); y < std::min(objects.height, y0 + t.h) && !hit; ++y)
+                    for (int x = std::max(0, x0); x < std::min(objects.width, x0 + t.w) && !hit; ++x) hit = alpha(objects.get(x, y)) != 0;
+                on += hit;
+            }
+            CHECK(on == 0, "town, seed %d: %d things on an object or its shadow", static_cast<int>(seed), on);
+        }
+    }
+
     // a building may not stand on an object's tile either, nor a pole
     {
         MapSpec s = spec;
@@ -404,6 +745,37 @@ TEST_SUITE(lines_patterns) {
                   "at %d: a pattern changes a tile with a fitting, or a corner", T);
         }
     }
+    // at 16 pixels every two patterns differ clearly, each way and in a few worlds: in enough pixels whose lightness
+    // differs markedly (more than 24 of 255), not by stones relaid among stones of the same tones (which the patterns
+    // of round 14a did, too subtly: 14 and 0 such pixels between the closest two of them)
+    const auto luma = [](uint32_t c) {
+        if ((c >> 24) == 0) return -100.0;
+        return 0.2126 * static_cast<double>(c & 0xFF) + 0.7152 * static_cast<double>((c >> 8) & 0xFF) + 0.0722 * static_cast<double>((c >> 16) & 0xFF);
+    };
+    for (const uint64_t seed : {1ULL, 4ULL, 9ULL})
+        for (const char* biome : {"temperate", "autumn", "twilight"}) {
+            LineLook look;
+            look.kind = "wall";
+            look.tile = 16;
+            look.tint = Tint{find_biome(biome), seed, 0};
+            look.seed = seed;
+            LineDrawer d(look);
+            for (const uint8_t m : {static_cast<uint8_t>(kLineE | kLineW), static_cast<uint8_t>(kLineN | kLineS)}) {
+                std::vector<Image> tiles;
+                for (int p = 0; p < d.patterns(); ++p) tiles.push_back(d.tile(LineTile{m, 0, static_cast<uint8_t>(p)}));
+                int least = 1 << 30, pa = 0, pb = 0;
+                for (int a = 0; a < d.patterns(); ++a)
+                    for (int b = a + 1; b < d.patterns(); ++b) {
+                        int n = 0;
+                        for (int y = 0; y < 16; ++y)
+                            for (int x = 0; x < 16; ++x) n += std::fabs(luma(tiles[static_cast<std::size_t>(a)].get(x, y)) - luma(tiles[static_cast<std::size_t>(b)].get(x, y))) > 24;
+                        if (n < least) least = n, pa = a, pb = b;
+                    }
+                const int need = m == (kLineE | kLineW) ? 24 : 10;
+                CHECK(least >= need, "the wall at 16, seed %d, %s, mask %d: patterns %d and %d differ markedly in %d pixels (at least %d wanted)", static_cast<int>(seed), biome,
+                      m, pa, pb, least, need);
+            }
+        }
     // a long straight wall in a baked map: at least two patterns along it, each way; the map baked is the map drawn whole
     MapSpec spec;
     spec.W = 16;

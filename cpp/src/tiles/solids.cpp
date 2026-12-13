@@ -112,7 +112,11 @@ void in_circle(Span& s, double o1, double d1, double c1, double o2, double d2, d
 }
 
 // The faces of the conditions.
-enum : int { kTopFace = 0, kSouthFace = 1, kSideFace = 2, kFloorFace = -2, kOtherFace = -3 };
+enum : int { kTopFace = 0, kSouthFace = 1, kSideFace = 2, kEndA = 3, kEndB = 4, kFloorFace = -2, kOtherFace = -3 };
+
+V3 minus(const V3& a, const V3& b) { return V3{a.x - b.x, a.y - b.y, a.z - b.z}; }
+V3 scaled(const V3& a, double k) { return V3{a.x * k, a.y * k, a.z * k}; }
+V3 cross(const V3& a, const V3& b) { return V3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 
 }  // namespace
 
@@ -151,6 +155,16 @@ bool Solids::span(const Shape& s, const V3& o, const V3& d, Span& sp) const {
             half(sp, V3{0, 0, -1}, -z0, o, d, kOtherFace);
             break;
         }
+        case Shape::rod: {
+            // within r of its axis (the parts of the ray and of the way to it across the axis), between its ends
+            const V3& ax = s.axis;
+            const V3 w = minus(o, s.a);
+            const V3 wp = minus(w, scaled(ax, dot(w, ax))), dp = minus(d, scaled(ax, dot(d, ax)));
+            quadratic(sp, dot(dp, dp), 2 * dot(wp, dp), dot(wp, wp) - s.r * s.r, kSideFace);
+            half(sp, ax, dot(s.a, ax) + s.h, o, d, kEndB);
+            half(sp, scaled(ax, -1), -dot(s.a, ax), o, d, kEndA);
+            break;
+        }
         default:
             return false;
     }
@@ -161,6 +175,10 @@ bool Solids::span(const Shape& s, const V3& o, const V3& d, Span& sp) const {
 // ============================================================ shapes ==
 
 Solids::Solids(Pic& p) : p_(p), depth_(p.c.px.size(), lowest()), owner_(p.c.px.size(), -1), facing_(p.c.px.size(), 0) {}
+
+void Solids::open(int shape, std::function<bool(const V3&)> where) {
+    if (shape >= 0 && shape < count()) shapes_[static_cast<std::size_t>(shape)].open = std::move(where);
+}
 
 void Solids::floor(double y0, double z0, double slope) {
     floor_y0_ = y0;
@@ -210,6 +228,23 @@ int Solids::lying(V3 a, V3 b, double r, const Skin& skin) {
     s.r = r;
     s.lo = s.type == Shape::lying_x ? V3{a.x, a.y - r, a.z - r} : V3{a.x - r, a.y, a.z - r};
     s.hi = s.type == Shape::lying_x ? V3{b.x, a.y + r, a.z + r} : V3{a.x + r, b.y, a.z + r};
+    return add(std::move(s), skin);
+}
+
+int Solids::rod(V3 a, V3 b, double r, const Skin& skin) {
+    Shape s;
+    s.type = Shape::rod;
+    s.a = a;
+    s.b = b;
+    s.r = r;
+    const V3 ab = minus(b, a);
+    s.h = std::sqrt(dot(ab, ab));
+    s.axis = s.h > 1e-9 ? scaled(ab, 1 / s.h) : V3{0, 0, 1};
+    // u is measured round the rod from the side that faces up most (or, for an upright rod, the south)
+    const V3 up = std::fabs(s.axis.z) > 0.999 ? V3{0, 1, 0} : V3{0, 0, 1};
+    s.across = unit(minus(up, scaled(s.axis, dot(up, s.axis))));
+    s.lo = V3{std::min(a.x, b.x) - r, std::min(a.y, b.y) - r, std::min(a.z, b.z) - r};
+    s.hi = V3{std::max(a.x, b.x) + r, std::max(a.y, b.y) + r, std::max(a.z, b.z) + r};
     return add(std::move(s), skin);
 }
 
@@ -423,6 +458,24 @@ void Solids::draw(int id, const Skin& skin) {
                         f.v = f.p.z - s.a.z;
                         break;
                     }
+                    case Shape::rod: {
+                        const V3 w = minus(f.p, s.a);
+                        const double along_axis = dot(w, s.axis);
+                        const V3 out = minus(w, scaled(s.axis, along_axis));
+                        if (sp.face == kEndA || sp.face == kEndB) {
+                            f.face = Face::south;
+                            f.n = sp.face == kEndB ? s.axis : scaled(s.axis, -1);
+                            f.u = out.x;
+                            f.v = out.z;
+                        } else {
+                            const V3 other = cross(s.axis, s.across);
+                            f.face = Face::side;
+                            f.n = unit(out);
+                            f.u = arc(detmath::atan2_turns(dot(out, other), dot(out, s.across)), s.r);
+                            f.v = along_axis;
+                        }
+                        break;
+                    }
                     default:
                         break;
                 }
@@ -494,7 +547,10 @@ bool Solids::lit(const V3& q, int except) const {
             continue;
         }
         Span sp;
-        if (span(s, q, kToLight, sp) && sp.t1 > 1e-6) return false;
+        if (span(s, q, kToLight, sp) && sp.t1 > 1e-6) {
+            if (s.open && s.open(along(q, kToLight, 0.5 * (std::max(sp.t0, 1e-6) + sp.t1)))) continue;
+            return false;
+        }
     }
     return true;
 }
@@ -575,7 +631,7 @@ void Solids::shadow(int first, int last, uint8_t core_ink, uint8_t fringe_ink) {
                     hit = t > 1e-6 && d2 <= s.r * s.r && d2 >= s.hole * s.hole;
                 } else {
                     Span sp;
-                    hit = span(s, g, kToLight, sp) && sp.t1 > 1e-6;
+                    hit = span(s, g, kToLight, sp) && sp.t1 > 1e-6 && !(s.open && s.open(along(g, kToLight, 0.5 * (std::max(sp.t0, 1e-6) + sp.t1))));
                 }
                 if (hit) {
                     core[static_cast<std::size_t>(y - gy0) * w + (x - gx0)] = 1;

@@ -125,6 +125,8 @@ add_library(spritetiles STATIC
   cpp/src/tiles/materials_scifi.cpp
   cpp/src/tiles/objects.cpp
   cpp/src/tiles/objects_everyday.cpp
+  cpp/src/tiles/objects_machine.cpp
+  cpp/src/tiles/objects_steam.cpp
   cpp/src/tiles/paint.cpp
   cpp/src/tiles/palettes.cpp
   cpp/src/tiles/preview.cpp
@@ -182,6 +184,7 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_tiles_lines_maps.cpp
     cpp/tests/test_tiles_solids.cpp
     cpp/tests/test_tiles_objects.cpp
+    cpp/tests/test_tiles_machines.cpp
     cpp/tests/test_tiles_golden.cpp
   )
   target_link_libraries(spritegen_tests PRIVATE spritegen spritetiles Threads::Threads)
@@ -211,7 +214,7 @@ if(SPRITEGEN_BUILD_TESTS)
                 sizes_staging sizes_seams sizes_phases sizes_things sizes_maps sizes_side sizes_buildings buildings_perspective
                 style_choice style_maps
                 lines_shapes lines_reach lines_seams lines_fittings lines_text lines_bake lines_poles lines_scenes lines_patterns
-                solids solids_stack objects_kinds objects_loop objects_maps
+                solids solids_stack objects_kinds objects_loop objects_maps objects_symmetry objects_motifs
                 golden_tiles)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()

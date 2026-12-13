@@ -226,7 +226,13 @@ TileMap tile_map(const MapSpec& spec, std::size_t layer);
 // A line of the map as the baker draws it: its tiles, with the fittings that
 // fit_fittings() chooses for them (the map's seed, the line's number for
 // its salt); with LineDrawer(look) for the look {kind, design, tint_of(spec),
-// spec.weather, spec.tile, spec.seed}.
+// spec.weather, spec.tile, spec.seed}. A pipe meets the machines it ends
+// beside: a tile of a pipe with one neighbour on it, next to the ground of an
+// object that takes pipes (object_takes_pipes: a boiler, a tank, an engine, a
+// machine), runs on into it (LineGrid::into) straight on if it stands there,
+// else on the first of east, south, west and north where one does; so the
+// pipe reaches the object, and the object, drawn after the lines, covers
+// what lies under it.
 LineGrid line_grid(const MapSpec& spec, std::size_t line);
 int main_layer(const MapSpec& spec);  // -1 if there is none
 

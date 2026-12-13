@@ -21,8 +21,9 @@
 //                                     styles, sample maps in the styles of their seeds, a baked map
 //   lines/<map>/..., poles/<map>/...  the lines of a map drawn whole (see lines.hpp), and its poles
 //   lineset/<kind>/...                static sets of lines: sheet, JSON, Tiled tileset with its edge set
-//   objects/<kind>/..., standing/...  every object kind in its choices, and what stands on the sample maps that have
-//                                     objects (their buildings and objects drawn together)
+//   objects/<kind>/..., standing/...  every object kind in its choices (boilers, tanks, engines and generated
+//                                     machines too), and what stands on the sample maps that have objects (their
+//                                     buildings and objects drawn together)
 // Every row but the styled ones is made in the classic style (style 0), so that
 // a round of styles shows that it left the classic look alone.
 #include <cinttypes>
@@ -255,7 +256,7 @@ Rows compute_rows() {
         }
     }
     // ---- objects: every value of every choice of every kind once, at 32 and 16, by day and at dusk (frame 2: the
-    // lamps are lit), with where they keep things off
+    // lamps are lit, the boilers let off steam, the engines have turned), with where they keep things off
     {
         struct Show {
             const char* kind;
@@ -271,6 +272,16 @@ Rows compute_rows() {
             {"sign", 2, 1, {{"shows", "arrow"}, {"points", "west"}, {"paint", "blue"}}}, {"sign", 1, 1, {{"shows", "bars"}, {"points", "east"}, {"paint", "red"}}},
             {"sign", 2, 1, {{"shows", "blank"}, {"points", "east"}, {"paint", "ochre"}}}, {"goods", 3, 2, {{"high", "3"}}},
             {"goods", 2, 1, {{"high", "2"}}},                           {"goods", 1, 1, {{"high", "1"}}},
+            {"boiler", 3, 1, {{"make", "riveted"}, {"stack", "iron"}, {"fire", "west"}}},
+            {"boiler", 4, 2, {{"make", "lagged"}, {"stack", "brick"}, {"fire", "east"}}},
+            {"tank", 2, 2, {{"high", "3"}, {"roof", "flat"}, {"paint", "green"}}},      {"tank", 3, 3, {{"high", "4"}, {"roof", "cone"}, {"paint", "red"}}},
+            {"tank", 1, 1, {{"high", "2"}, {"roof", "dome"}, {"paint", "blue"}}},       {"tank", 2, 1, {{"high", "2"}, {"roof", "flat"}, {"paint", "ochre"}}},
+            {"engine", 3, 1, {{"bed", "stone"}, {"wheel", "east"}, {"paint", "green"}}}, {"engine", 2, 2, {{"bed", "iron"}, {"wheel", "west"}, {"paint", "blue"}}},
+            {"engine", 2, 1, {{"bed", "stone"}, {"wheel", "west"}, {"paint", "red"}}},   {"engine", 3, 2, {{"bed", "iron"}, {"wheel", "east"}, {"paint", "ochre"}}},
+            {"machine", 2, 2, {{"body", "box"}, {"metal", "iron"}, {"paint", "green"}}},
+            {"machine", 3, 2, {{"body", "upright"}, {"metal", "copper"}, {"paint", "blue"}}},
+            {"machine", 4, 3, {{"body", "lying"}, {"metal", "brass"}, {"paint", "red"}}},
+            {"machine", 1, 1, {{"body", "box"}, {"metal", "copper"}, {"paint", "ochre"}}},
         };
         for (const Show& sh : shows) {
             Building b;
@@ -290,7 +301,13 @@ Rows compute_rows() {
             }
             out.push_back({name + "/frost/t24", add(kStart, draw_object(b, Tint{find_biome("frost"), 6, 0}, 6, 1, 0, 24))});
             uint64_t h = kStart;
-            for (const Box& r : object_keep_out({b}, 6, 32)) h = add(add(add(add(h, r.x0), r.y0), r.x1), r.y1);
+            {
+                // where things keep off it, on a map of its own rectangle and a tile round it
+                Building at = b;
+                at.x = 1, at.y = 1;
+                const std::vector<uint8_t> off = object_keep_out({at}, sh.w + 2, sh.h + 2, Tint{0, 6, 0}, 6, 1, 32);
+                h = sgtest::fnv64(off.data(), off.size(), h);
+            }
             const Building settled = settled_object(b, 6);
             for (const BuildingChoice& c : object_choices(sh.kind)) h = add(h, static_cast<long long>(object_choice(settled, c.key)));
             out.push_back({name + "/plan", add(h, static_cast<long long>(settled.seed))});

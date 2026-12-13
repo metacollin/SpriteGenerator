@@ -1,7 +1,8 @@
 // Tile generator: objects that stand among the buildings (see objects.hpp).
-// The kinds live in files of their own (objects_everyday.cpp); this one lists
-// them and does what they share: their choices and checks, an object drawn
-// alone, and all that stands on a map drawn together.
+// The kinds live in files of their own (objects_everyday.cpp, objects_steam.cpp,
+// objects_machine.cpp); this one lists them and does what they share: their
+// choices and checks, an object drawn alone, where things keep off them, and
+// all that stands on a map drawn together.
 #include "spritegen/tiles/objects.hpp"
 
 #include <algorithm>
@@ -22,7 +23,8 @@ namespace building_detail {
 namespace {
 
 const std::vector<const ObjectDef*>& defs() {
-    static const std::vector<const ObjectDef*> all = {&crate_def(), &barrel_def(), &lamp_def(), &sign_def(), &goods_def()};
+    static const std::vector<const ObjectDef*> all = {&crate_def(),  &barrel_def(), &lamp_def(),   &sign_def(),   &goods_def(),
+                                                      &boiler_def(), &tank_def(),   &engine_def(), &machine_def()};
     return all;
 }
 
@@ -58,16 +60,31 @@ void finish(Solids& so, int first) {
 }
 
 Image drawn_object(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame) {
-    Pic p(S.T * s.w, S.T * s.h, S.px(kObjectReach));
-    object_def(s.kind)->draw(S, p, s, look_of(tint, weather, frame, s.seed));
+    const ObjectDef* d = object_def(s.kind);
+    Pic p(S.T * s.w, S.T * s.h, S.px(d->info.reach));
+    Look look = look_of(tint, weather, frame, s.seed);
+    look.tile = S.T;
+    d->draw(S, p, s, look);
     return render(p.c, inks, sprite_smoothing(S.T));
+}
+
+std::vector<Round> round_things(const Scale& S, const Building& s, int frame) {
+    const ObjectDef* d = object_def(s.kind);
+    if (!d || !d->rounds) return {};
+    return d->rounds(S, s, ((frame % kSmokeFrames) + kSmokeFrames) % kSmokeFrames);
 }
 
 }  // namespace building_detail
 
 using namespace building_detail;
 
-int object_reach(int tile) { return scale_of(tile).px(kObjectReach); }
+int object_reach(std::string_view kind, int tile) {
+    const ObjectDef* d = object_def(kind);
+    if (d) return scale_of(tile).px(d->info.reach);
+    int most = 0;
+    for (const ObjectDef* k : defs()) most = std::max(most, k->info.reach);
+    return scale_of(tile).px(most);
+}
 
 const std::vector<ObjectKind>& object_kinds() {
     static const std::vector<ObjectKind> all = [] {
@@ -123,8 +140,9 @@ bool check_object(const Building& b, int W, int H, std::string& error) {
                                                                              : std::to_string(k.min_w) + " x " + std::to_string(k.min_h) + " to " + std::to_string(k.max_w) +
                                                                                    " x " + std::to_string(k.max_h) + " tiles";
         const bool many = b.kind == "goods";  // (a kind that is named in the plural)
-        error = name + (many ? " are " : " is ") + std::to_string(b.w) + " x " + std::to_string(b.h) + " tiles; " + (many ? b.kind + " are " : "a " + b.kind + " is ") +
-                sizes;
+        const bool vowel = std::string("aeiou").find(b.kind[0]) != std::string::npos;
+        error = name + (many ? " are " : " is ") + std::to_string(b.w) + " x " + std::to_string(b.h) + " tiles; " +
+                (many ? b.kind + " are " : (vowel ? "an " : "a ") + b.kind + " is ") + sizes;
         return false;
     }
     if (b.x < 0 || b.y < 0 || b.x + b.w > W || b.y + b.h > H) {
@@ -160,6 +178,8 @@ Image draw_object(const Building& b, const Tint& tint, uint64_t map_seed, int we
 
 std::vector<Box> object_ground(const Building& b) { return {{b.x, b.y, b.x + b.w, b.y + b.h}}; }
 
+bool object_takes_pipes(std::string_view kind) { return kind == "boiler" || kind == "tank" || kind == "engine" || kind == "machine"; }
+
 bool object_moves(const Building& b, const Tint& tint, uint64_t map_seed) {
     const Building s = settled_object(b, map_seed);
     const ObjectDef* d = object_def(s.kind);
@@ -172,18 +192,17 @@ int object_frames(const std::vector<Building>& objects, const Tint& tint, uint64
     return 1;
 }
 
-std::vector<Box> object_keep_out(const std::vector<Building>& objects, uint64_t map_seed, int tile) {
-    const Scale S = scale_of(tile);
-    const int T = S.T, pad = S.px(4);
-    std::vector<Box> out;
-    for (const Building& b : objects) {
-        const Building s = settled_object(b, map_seed);
-        const ObjectDef* d = object_def(s.kind);
-        if (!d) continue;
-        // what it draws: its ground and what stands above it, and its shadow to the east and the south
-        const int high = d->height(S, s);
-        out.push_back({s.x * T - pad, s.y * T - high - pad, (s.x + s.w) * T + pad + static_cast<int>(std::ceil(kShadowEast * high)),
-                       (s.y + s.h) * T + pad + static_cast<int>(std::ceil(kShadowSouth * high))});
+std::vector<uint8_t> object_keep_out(const std::vector<Building>& objects, int W, int H, const Tint& tint, uint64_t map_seed, int weather, int tile) {
+    const int T = scale_of(tile).T, wide = W * T, high = H * T;
+    std::vector<uint8_t> out(static_cast<std::size_t>(std::max(0, wide)) * static_cast<std::size_t>(std::max(0, high)), 0);
+    if (objects.empty() || out.empty()) return out;
+    // every pixel the objects draw in some frame of their loop, with their shadows and their steam
+    const int frames = object_frames(objects, tint, map_seed);
+    for (int f = 0; f < frames; ++f) {
+        const Image drawn = draw_standing({}, objects, W, H, tint, map_seed, weather, f, tile);
+        for (int y = 0; y < high; ++y)
+            for (int x = 0; x < wide; ++x)
+                if ((drawn.get(x, y) >> 24) != 0) out[static_cast<std::size_t>(y) * static_cast<std::size_t>(wide) + static_cast<std::size_t>(x)] = 1;
     }
     return out;
 }
@@ -191,7 +210,7 @@ std::vector<Box> object_keep_out(const std::vector<Building>& objects, uint64_t 
 Image draw_standing(const std::vector<Building>& buildings, const std::vector<Building>& objects, int W, int H, const Tint& tint, uint64_t map_seed, int weather,
                     int frame, int tile) {
     const Scale S = scale_of(tile);
-    const int T = S.T, building_margin = S.px(kBuildingReach), object_margin = S.px(kObjectReach);
+    const int T = S.T, building_margin = S.px(kBuildingReach);
     Image img;
     img.resize(W * T, H * T);
     const Inks inks = building_inks(tint);
@@ -218,7 +237,10 @@ Image draw_standing(const std::vector<Building>& buildings, const std::vector<Bu
     }
     for (const std::size_t i : order) {
         const Stand& s = all[i];
-        if (s.object) over_at(img, drawn_object(S, s.b, tint, inks, weather, frame), s.b.x * T - object_margin, s.b.y * T - object_margin);
+        if (s.object) {
+            const int object_margin = S.px(object_def(s.b.kind)->info.reach);
+            over_at(img, drawn_object(S, s.b, tint, inks, weather, frame), s.b.x * T - object_margin, s.b.y * T - object_margin);
+        }
         else over_at(img, drawn(S, s.b, tint, inks, weather, frame, kind_of(s.b.kind)->has_back ? 2 : 0), s.b.x * T - building_margin, s.b.y * T - building_margin);
     }
     return img;

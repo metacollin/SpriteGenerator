@@ -487,7 +487,8 @@ void run_gallery(const Options& o) {
     }
     report("winter.png", bake(sample("winter", seed, "pine coast")).picture(0), "winter on the pine coast: a frozen pond, snow, pines under snow");
     // The machine age: works, and a station in motion.
-    report("works.png", render_map(sample("works", seed, "temperate")), "works: halls of brick and iron with stacks, a yard of concrete, a canal with a quay");
+    report("works.png", render_map(sample("works", seed, "temperate")),
+           "works: halls of brick and iron with stacks; in the yard a boiler, a tank, an engine and machines fed by copper pipes; a canal with a quay");
     {
         const MapSpec station = sample("station", seed, "temperate");
         std::vector<Image> frames;
@@ -532,12 +533,14 @@ void run_gallery(const Options& o) {
         report("lines.png", make_sheet("Lines across tiles", items, page), "every kind of line on its ground, and poles with wires");
     }
     // Objects: every kind in a row on the concrete of a yard, at 32 pixels by day and at dusk with the lamps lit, at 16
-    // by day, and at 24 in frost and in autumn in another style; each drawn at its own size.
+    // by day, and at 24 in frost and in autumn in another style; then the plant of a works (a boiler, a tank, an engine
+    // and generated machines) in the same worlds; each drawn at its own size.
     {
-        const auto object = [](const char* kind, int x, int y, int w, int h, std::initializer_list<std::pair<const char*, const char*>> choices) {
+        const auto object = [](const char* kind, int x, int y, int w, int h, std::initializer_list<std::pair<const char*, const char*>> choices, uint64_t seed = 0) {
             Building b;
             b.kind = kind;
             b.x = x, b.y = y, b.w = w, b.h = h;
+            b.seed = seed;
             for (const auto& [key, value] : choices)
                 for (const BuildingChoice& c : object_choices(kind))
                     if (std::string(c.key) == key)
@@ -545,38 +548,63 @@ void run_gallery(const Options& o) {
                             if (std::string(c.values[v]) == value) *object_choice(b, key) = static_cast<int>(v);
             return b;
         };
-        MapSpec spec;
-        spec.W = 25;
-        spec.H = 5;
-        spec.seed = seed;
-        spec.style = 0;
-        spec.weather = 1;
-        spec.details = 0;
-        spec.layers = {{"works", std::vector<uint8_t>(static_cast<std::size_t>(26 * 6), 2)}};
-        spec.objects = {object("crate", 1, 3, 1, 1, {{"make", "boards"}, {"stack", "1"}}),
-                        object("crate", 3, 3, 1, 1, {{"make", "iron"}, {"stack", "2"}}),
-                        object("crate", 5, 3, 1, 1, {{"make", "boards"}, {"stack", "3"}}),
-                        object("barrel", 7, 3, 1, 1, {{"make", "staves"}, {"count", "2"}}),
-                        object("barrel", 9, 3, 1, 1, {{"make", "drum"}, {"count", "1"}, {"paint", "red"}}),
-                        object("lamp", 11, 3, 1, 1, {{"make", "lantern"}}),
-                        object("lamp", 13, 3, 1, 1, {{"make", "electric"}}),
-                        object("sign", 15, 3, 1, 1, {{"shows", "arrow"}, {"points", "east"}, {"paint", "green"}}),
-                        object("sign", 17, 3, 2, 1, {{"shows", "bars"}, {"paint", "blue"}}),
-                        object("goods", 20, 2, 3, 2, {{"high", "3"}})};
+        MapSpec everyday;
+        everyday.W = 25;
+        everyday.H = 5;
+        everyday.seed = seed;
+        everyday.style = 0;
+        everyday.weather = 1;
+        everyday.details = 0;
+        everyday.layers = {{"works", std::vector<uint8_t>(static_cast<std::size_t>(26 * 6), 2)}};
+        everyday.objects = {object("crate", 1, 3, 1, 1, {{"make", "boards"}, {"stack", "1"}}),
+                            object("crate", 3, 3, 1, 1, {{"make", "iron"}, {"stack", "2"}}),
+                            object("crate", 5, 3, 1, 1, {{"make", "boards"}, {"stack", "3"}}),
+                            object("barrel", 7, 3, 1, 1, {{"make", "staves"}, {"count", "2"}}),
+                            object("barrel", 9, 3, 1, 1, {{"make", "drum"}, {"count", "1"}, {"paint", "red"}}),
+                            object("lamp", 11, 3, 1, 1, {{"make", "lantern"}}),
+                            object("lamp", 13, 3, 1, 1, {{"make", "electric"}}),
+                            object("sign", 15, 3, 1, 1, {{"shows", "arrow"}, {"points", "east"}, {"paint", "green"}}),
+                            object("sign", 17, 3, 2, 1, {{"shows", "bars"}, {"paint", "blue"}}),
+                            object("goods", 20, 2, 3, 2, {{"high", "3"}})};
+        // the plant: a boiler, a tank, an engine, and machines of five seeds and sizes, a pipe coming up into the boiler
+        MapSpec plant = everyday;
+        plant.W = 30;
+        plant.H = 7;
+        plant.layers = {{"works", std::vector<uint8_t>(static_cast<std::size_t>(31 * 8), 2)}};
+        plant.objects = {object("boiler", 1, 4, 4, 2, {{"make", "riveted"}, {"stack", "iron"}, {"fire", "west"}}, seed * 101 + 1),
+                         object("tank", 6, 3, 3, 3, {{"high", "4"}, {"roof", "cone"}, {"paint", "green"}}, seed * 101 + 2),
+                         object("engine", 10, 5, 3, 1, {{"bed", "stone"}, {"wheel", "east"}, {"paint", "red"}}, seed * 101 + 3),
+                         object("machine", 14, 4, 2, 2, {{"body", "box"}}, seed * 101 + 4),
+                         object("machine", 17, 4, 3, 2, {{"body", "upright"}}, seed * 101 + 5),
+                         object("machine", 21, 3, 3, 3, {{"body", "lying"}}, seed * 101 + 6),
+                         object("machine", 25, 5, 1, 1, {}, seed * 101 + 7),
+                         object("machine", 27, 4, 2, 2, {}, seed * 101 + 8)};
+        MapLines pipe;
+        pipe.kind = "pipe";
+        pipe.design = 1;
+        pipe.on.assign(static_cast<std::size_t>(plant.W * plant.H), 0);
+        for (int i = 1; i <= 11; ++i) pipe.on[static_cast<std::size_t>(6 * plant.W + i)] = 1;  // along the front, up into the engine's middle
+        pipe.on[static_cast<std::size_t>(6 * plant.W + 11)] = 0;
+        plant.lines = {pipe};
         std::vector<SheetItem> items;
-        const auto panel = [&](int T, const char* biome, int style, const std::string& caption) {
+        const auto panel = [&](MapSpec& spec, int T, const char* biome, int style, const std::string& caption) {
             spec.tile = T;
             spec.biome = biome;
             spec.style = style;
+            std::string error;
+            if (!check_map(spec, error)) fail("objects.png: " + error);
             items.push_back({render_map(spec), {caption}, 0});
         };
-        panel(32, "temperate", 0, "by day, 32 pixels to a tile");
-        panel(32, "twilight", 0, "at dusk, 32 pixels: the lamps lit");
-        panel(16, "temperate", 0, "by day, 16 pixels");
-        panel(24, "frost", 0, "in frost, 24 pixels");
-        panel(24, "autumn", 5, "in autumn, 24 pixels, the style of seed 5");
+        panel(everyday, 32, "temperate", 0, "by day, 32 pixels to a tile");
+        panel(everyday, 32, "twilight", 0, "at dusk, 32 pixels: the lamps lit");
+        panel(plant, 32, "temperate", 0, "a boiler, a tank, an engine and generated machines, by day, 32 pixels");
+        panel(plant, 32, "twilight", 0, "at dusk: the door of the fire glows; the boiler lets off steam and the engine turns in a loop of eight frames");
+        panel(everyday, 16, "temperate", 0, "by day, 16 pixels");
+        panel(plant, 16, "temperate", 0, "the plant at 16 pixels");
+        panel(plant, 24, "frost", 0, "the plant in frost, 24 pixels");
+        panel(everyday, 24, "autumn", 5, "in autumn, 24 pixels, the style of seed 5");
         page.columns = 1;
-        report("objects.png", make_sheet("Objects: crates, barrels, street lamps, signs and goods", items, page),
+        report("objects.png", make_sheet("Objects: crates, barrels, street lamps, signs and goods; boilers, tanks, engines and machines", items, page),
                "every kind of object, at 32 pixels by day and at dusk, at 16, in frost and in another style");
     }
     // Every biome: the same piece of the coast.
