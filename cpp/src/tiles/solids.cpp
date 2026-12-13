@@ -28,9 +28,10 @@ V3 unit(const V3& v) {
     return l > 0 ? V3{v.x / l, v.y / l, v.z / l} : V3{0, 0, 1};
 }
 
-// The light of the objects' view, of length 1.
+// The light of the tones (see tone_light in solids.hpp): the way to the light of the first view, where depth on the
+// ground counted in full, of length 1.
 const V3& light() {
-    static const V3 l = unit(Projection{}.to_light());
+    static const V3 l = unit(hall_view().to_light());
     return l;
 }
 
@@ -46,10 +47,13 @@ int light_band(const V3& n, const V3& l) {
 
 int light_band(const V3& n) { return light_band(n, light()); }
 
+V3 tone_light() { return light(); }
+
 double sheen(const V3& n) {
-    // half way between the way to the light and the way to the viewer, across the ground
+    // half way between the way to the light of the tones and the way to the viewer it was designed for, across the
+    // ground (the highlight stays where it was designed, in every view)
     static const V3 half = [] {
-        const V3 l = light(), v = unit(Projection{}.ray());
+        const V3 l = light(), v = unit(hall_view().ray());
         return V3{l.x + v.x, l.y + v.y, 0};
     }();
     const double across = std::sqrt(n.x * n.x + n.y * n.y);
@@ -556,13 +560,13 @@ void Solids::draw(int id, const Skin& skin) {
             const double d = view_.depth(f.p);
             const std::size_t i = p_.at(x, y);
             if (!(d > depth_[i])) continue;
-            f.band = light_band(f.n, light_);
+            f.band = light_band(f.n);  // (by the light of the tones, in every view)
             const Paint paint = skin(f);
             if (paint.ramp == kAir) continue;
             p_.put(x, y, paint.ramp, paint.tone);
             depth_[i] = d;
             owner_[i] = id;
-            facing_[i] = dot(f.n, light_) > 0.05 ? 1 : 0;
+            facing_[i] = dot(f.n, light_) > 0.05 ? 1 : 0;  // (toward the light that casts the shade, in its view)
         }
 }
 
@@ -613,7 +617,7 @@ bool Solids::lit(const V3& q, int except) const {
             if (t <= 1e-6) continue;
             const V3 at = along(q, L, t);
             const double ex = at.x - s.a.x, ey = at.y - s.a.y, d2 = ex * ex + ey * ey;
-            if (d2 <= s.r * s.r && d2 >= s.hole * s.hole) return false;
+            if (d2 <= s.r * s.r && d2 >= s.hole * s.hole && !(s.open && s.open(at))) return false;
             continue;
         }
         Span sp;
@@ -699,7 +703,7 @@ void Solids::shadow(int first, int last, uint8_t core_ink, uint8_t fringe_ink) {
                     const double t = (s.a.z - g.z) / L.z;
                     const V3 at = along(g, L, t);
                     const double ex = at.x - s.a.x, ey = at.y - s.a.y, d2 = ex * ex + ey * ey;
-                    hit = t > 1e-6 && d2 <= s.r * s.r && d2 >= s.hole * s.hole;
+                    hit = t > 1e-6 && d2 <= s.r * s.r && d2 >= s.hole * s.hole && !(s.open && s.open(at));
                 } else {
                     Span sp;
                     hit = span(s, g, L, sp) && sp.t1 > 1e-6 && !(s.open && s.open(along(g, L, 0.5 * (std::max(sp.t0, 1e-6) + sp.t1))));

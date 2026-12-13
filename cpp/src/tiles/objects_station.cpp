@@ -1,7 +1,8 @@
 // Tile generator: the objects of a station (see objects.hpp): consoles, racks
 // of cabinets, antennas and coils.
 //
-// Sizes are those of the town, a tile a metre (32 pixels on tiles of 32): a
+// Sizes are those of the town, a metre a tile's width (32 pixels on tiles of 32;
+// a tile is two metres back, as what stands is seen with its tops at a half): a
 // console's desk 0.7 m high at its front, its back 1.75 m (2.2 m on a deep
 // one); a rack 2 m; a lattice mast 4.7 m (the most whose shadow, 0.4 of its
 // height to the east, falls within building_reach), a whip 3.3 to 4.4 m; a coil
@@ -21,7 +22,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <string>
 #include <vector>
 
 #include "objects_internal.hpp"
@@ -49,9 +49,9 @@ Paint hull_at(const Scale& S, uint8_t ink, const Surf& f, uint64_t id, const Loo
     return Paint{ink, tone};
 }
 
-// The pixel of the screen a point of a surface is seen at.
-int screen_x(const Surf& f) { return cell(f.p.x); }
-int screen_y(const Surf& f) { return cell(f.p.y - f.p.z); }
+// The pixel of the screen a point of a surface is seen at (as the solids tell its skin).
+int screen_x(const Surf& f) { return f.sx; }
+int screen_y(const Surf& f) { return f.sy; }
 
 // A row of n cells of rule 30 run `steps` steps from the bits of h, on a ring: the source of the marks of screens and
 // the lit keys of a console.
@@ -74,19 +74,21 @@ struct ConsolePlan {
     std::vector<std::pair<int, int>> screens;       // the columns of each, [x0, x1)
     int kx0 = 0, kx1 = 0, ky0 = 0, ky1 = 0;         // the keys: columns and rows of the screen they lie in
     int kw = 2, kpx = 3, kpy = 2;                   // a key's width, its pitch across and down
+    int lip = 0;                                    // the first row of the screen of the lit lip along the desk's front edge
 };
 
-ConsolePlan console_plan(const Scale& S, const Building& b) {
+ConsolePlan console_plan(const Scale& S, const Building& b, const Projection& V) {
     ConsolePlan q;
     const double W = S.T * b.w, Y = S.T * b.h;
-    const bool deep = b.h >= 2;
+    const bool deep = b.storeys == 1;  // the large console: its back higher, its desk deeper
+    // (from the front edge of its ground: the large one 1.7 m deep in all, the small one 0.9 m)
     q.x0 = S.d(2.0), q.x1 = W - S.d(2.0);
-    q.by0 = S.d(deep ? 10.0 : 3.0), q.by1 = S.d(deep ? 34.0 : 12.0);
+    q.by0 = Y - S.d(deep ? 54.0 : 29.0), q.by1 = Y - S.d(deep ? 30.0 : 20.0);
     q.top = S.d(deep ? 70.0 : 56.0);
     q.dy0 = q.by1, q.dy1 = Y - S.d(2.0);
     q.front = S.d(22.0), q.back = S.d(deep ? 34.0 : 30.0);
     // the screens on the south face of the back, above the desk: one wide one, or a row of three and more
-    const int face0 = cell(q.by1 - q.top), face1 = cell(q.by1 - q.back);  // the rows of that face that show
+    const int face0 = cell(V.row(V3{0, q.by1, q.top})), face1 = cell(V.row(V3{0, q.by1, q.back}));  // the rows of that face that show
     q.sz0 = face0 + S.pick(2, 3, 4);
     q.sz1 = face1 - S.pick(2, 3, 4);
     const int left = cell(q.x0) + S.pick(1, 2, 3), right = cell(q.x1) - S.pick(1, 2, 3);
@@ -99,7 +101,8 @@ ConsolePlan console_plan(const Scale& S, const Building& b) {
         for (int k = 0; k < n; ++k, x += each + gap) q.screens.push_back({x, x + each});
     }
     // the keys, in rows across the slope: its rows on the screen run from the back edge down to the front edge
-    const int slope0 = cell(q.dy0 - q.back), slope1 = cell(q.dy1 - q.front);
+    const int slope0 = cell(V.row(V3{0, q.dy0, q.back})), slope1 = cell(V.row(V3{0, q.dy1, q.front}));
+    q.lip = cell(V.row(V3{0, q.dy1, q.front}) - S.d(1.5));  // the lip along its front edge, from this row of the screen
     q.kw = S.pick(1, 2, 3), q.kpx = S.pick(2, 3, 4), q.kpy = S.pick(2, 3, 3);
     q.ky0 = slope0 + S.pick(2, 3, 4), q.ky1 = slope1 - S.pick(2, 2, 3);
     q.kx0 = cell(q.x0) + S.pick(2, 3, 4), q.kx1 = cell(q.x1) - S.pick(2, 3, 4);
@@ -115,6 +118,8 @@ void settle_console(Building& b, FeatureRng& rng) {
     if (b.paint < 0) b.paint = light;
     const int make = rng.chance(0.5) ? 1 : 0;
     if (b.wall < 0) b.wall = make;
+    const int size = rng.chance(0.5) ? 1 : 0;
+    if (b.storeys < 0) b.storeys = size;
 }
 
 // What a screen shows at (x, y) of its glass, w x h pixels: a mark (1), the dim lines of a grid (2) or the glass (0).
@@ -175,8 +180,10 @@ std::vector<uint8_t> lit_keys(int n, uint64_t id, int row) {
 }
 
 void draw_console(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p);
-    const ConsolePlan q = console_plan(S, b);
+    Solids so(p, view_of(S, b, look));
+    const Projection& V = so.view();
+    const double row = V.run_of_rows(1.0);  // a row of the screen across a top, on the ground
+    const ConsolePlan q = console_plan(S, b, so.view());
     const uint64_t id = b.seed;
     const uint8_t plate = b.wall == 1 ? static_cast<uint8_t>(kHullDark) : static_cast<uint8_t>(kHull);
     const uint8_t trim = b.wall == 1 ? static_cast<uint8_t>(kHull) : static_cast<uint8_t>(kHullDark);
@@ -185,11 +192,11 @@ void draw_console(const Scale& S, Pic& p, const Building& b, const Look& look) {
     // ---- the back: plating, its top with a grille, its south face with the screens
     so.box(V3{q.x0, q.by0, 0}, V3{q.x1, q.by1, q.top}, [=](const Surf& f) -> Paint {
         if (f.face == Face::top) {
-            if (look.snowy) return Paint{kSnow, f.v < 1 ? 8 : 7};
+            if (look.snowy) return Paint{kSnow, f.v < row ? 8 : 7};
             const double du = std::fabs(f.u - (q.x1 - q.x0) / 2), dv = f.v - (q.by1 - q.by0) / 2;
             if (du < (q.x1 - q.x0) * 0.3 && std::fabs(dv) < (q.by1 - q.by0) * 0.25 && !S.small())
-                return Paint{trim, floor_mod(cell(f.v), 2) == 0 ? f.band - 3 : f.band - 1};  // a grille
-            return hull_at(S, plate, f, id, look, f.u < 1 || f.v < 1 ? 1 : -1);
+                return Paint{trim, floor_mod(cell(V.rows_back(f.v)), 2) == 0 ? f.band - 3 : f.band - 1};  // a grille, its slats rows of the screen
+            return hull_at(S, plate, f, id, look, f.u < 1 || f.v < row ? 1 : -1);
         }
         const int x = screen_x(f), y = screen_y(f);
         for (std::size_t k = 0; k < q.screens.size(); ++k) {
@@ -225,7 +232,7 @@ void draw_console(const Scale& S, Pic& p, const Building& b, const Look& look) {
                 return Paint{trim, 2};  // the well the keys stand in
             }
             // the lip along its front edge, lit
-            if (f.v > q.dy1 - q.dy0 - S.d(1.5)) return Paint{plate, 8};
+            if (y >= q.lip) return Paint{plate, 8};
             return hull_at(S, plate, f, id, look);
         }
         if (f.p.z < kick) return Paint{trim, f.p.z < 1 ? 1 : 2};
@@ -238,7 +245,7 @@ void draw_console(const Scale& S, Pic& p, const Building& b, const Look& look) {
     finish(so, 0, ext);
 }
 
-int console_height(const Scale& S, const Building& b) { return static_cast<int>(std::ceil(S.d(b.h >= 2 ? 70.0 : 56.0))) + S.px(2); }
+int console_height(const Scale& S, const Building& b) { return static_cast<int>(std::ceil(S.d(b.storeys == 1 ? 70.0 : 56.0))) + S.px(2); }
 
 // ================================================================= rack ==
 
@@ -317,10 +324,14 @@ RackBank rack_bank(const Building& b) {
     return k;
 }
 
-RackPixels rack_pixels(const Scale& S, const Building& b) {
+RackPixels rack_pixels(const Scale& S, const Building& b) { return rack_pixels(S, b, object_view(S, b)); }
+
+RackPixels rack_pixels(const Scale& S, const Building& b, const Projection& V) {
     RackPixels q;
+    // (its foot on a whole row of the screen, S.px(2) above the front edge, so that its face's rows are whole rows)
+    const int foot = S.T * b.h - S.px(2);
     q.x0 = S.d(2.0), q.x1 = S.T * b.w - S.d(2.0);
-    q.y0 = S.d(5.0), q.y1 = S.T * b.h - S.d(3.0);
+    q.y0 = S.d(5.0), q.y1 = V.ground(0, foot).y;
     q.H = S.d(64.0);
     q.n = rack_cabinets(b.w);
     q.cw = (q.x1 - q.x0) / q.n;
@@ -328,7 +339,8 @@ RackPixels rack_pixels(const Scale& S, const Building& b) {
     q.px = q.lw + 1, q.py = q.lh + 1;
     const RackBank k = rack_bank(b);
     const int bw = k.width * q.px - 1;
-    const int foot = static_cast<int>(std::floor(q.y1)), top_row = foot - static_cast<int>(std::floor(q.H));
+    const int top_row = foot - static_cast<int>(std::floor(V.rows_up(q.H)));
+    q.top = top_row;
     q.by0 = top_row + S.pick(3, 4, 6);
     for (int c = 0; c < q.n; ++c) {
         const int ix0 = static_cast<int>(std::floor(std::round(q.x0 + c * q.cw))), ix1 = static_cast<int>(std::floor(std::round(q.x0 + (c + 1) * q.cw)));
@@ -338,15 +350,15 @@ RackPixels rack_pixels(const Scale& S, const Building& b) {
     return q;
 }
 
-std::vector<std::pair<int, int>> console_screens(const Scale& S, const Building& b) { return console_plan(S, b).screens; }
+std::vector<std::pair<int, int>> console_screens(const Scale& S, const Building& b) { return console_plan(S, b, object_view(S, b)).screens; }
 
 std::pair<int, int> console_key_rows(const Scale& S, const Building& b) {
-    const ConsolePlan q = console_plan(S, b);
+    const ConsolePlan q = console_plan(S, b, object_view(S, b));
     return {q.ky0, q.ky1};
 }
 
 std::vector<std::vector<uint8_t>> console_keys(const Scale& S, const Building& b) {
-    const ConsolePlan q = console_plan(S, b);
+    const ConsolePlan q = console_plan(S, b, object_view(S, b));
     std::vector<std::vector<uint8_t>> keys;
     const int nk = std::max(1, (q.kx1 - q.kx0 + 1) / q.kpx), rows = std::max(0, (q.ky1 - q.ky0 + 1) / q.kpy);
     for (int r = 0; r < rows; ++r) keys.push_back(lit_keys(nk, b.seed, r));
@@ -367,8 +379,9 @@ void settle_rack(Building& b, FeatureRng& rng) {
 }
 
 void draw_rack(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p);
-    const RackPixels q = rack_pixels(S, b);
+    Solids so(p, view_of(S, b, look));
+    const Projection& V = so.view();
+    const RackPixels q = rack_pixels(S, b, so.view());
     const RackBank k = rack_bank(b);
     const uint64_t id = b.seed;
     const uint8_t plate = b.wall == 1 ? static_cast<uint8_t>(kHullDark) : static_cast<uint8_t>(kHull);
@@ -383,11 +396,11 @@ void draw_rack(const Scale& S, Pic& p, const Building& b, const Look& look) {
         const int ix0 = q.cabinet_x[static_cast<std::size_t>(c)].first, ix1 = q.cabinet_x[static_cast<std::size_t>(c)].second;  // its columns, [ix0, ix1)
         // the bank: centred across the door, near its top
         const int bx0 = q.bx0[static_cast<std::size_t>(c)];
-        const int foot = cell(q.y1), top_row = foot - cell(q.H);
+        const int top_row = q.top;
         const int by0 = q.by0;
         so.box(V3{cx0, q.y0, 0}, V3{cx1, q.y1, q.H}, [=](const Surf& f) -> Paint {
             if (f.face == Face::top) {
-                if (look.snowy) return Paint{kSnow, f.v < 1 ? 8 : 7};
+                if (look.snowy) return Paint{kSnow, f.v < V.run_of_rows(1.0) ? 8 : 7};
                 return hull_at(S, plate, f, id, look, f.u < 1 ? 1 : (f.u >= cx1 - cx0 - 1 ? -2 : -1));
             }
             const int x = screen_x(f), y = screen_y(f);
@@ -423,12 +436,13 @@ void draw_rack(const Scale& S, Pic& p, const Building& b, const Look& look) {
             return hull_at(S, plate, f, id, look);
         });
     }
-    // ---- a cable tray along the top, at the back: an open channel, cables in it
-    const double ty0 = q.y0 + S.d(1.0), ty1 = q.y0 + S.d(9.0), tz = q.H + S.d(3.0);
+    // ---- a cable tray along the top, at the back: an open channel, cables in it; as many rows of the screen deep as it
+    // was (its rims and four lanes of cables), on the ground of the view twice as far
+    const double ty0 = q.y0 + S.d(1.0), ty1 = ty0 + V.run_of_rows(S.d(8.0)), tz = q.H + S.d(3.0);
     so.box(V3{q.x0 + S.d(1.0), ty0, q.H}, V3{q.x1 - S.d(1.0), ty1, tz}, [=](const Surf& f) -> Paint {
         if (f.face == Face::top) {
             if (look.snowy) return Paint{kSnow, 7};
-            const int v = cell(f.v), d = cell(ty1 - ty0);
+            const int v = cell(V.rows_back(f.v)), d = cell(V.rows_back(ty1 - ty0));  // rows of the screen
             if (v <= 0 || v >= d - 1) return Paint{dark, v <= 0 ? 6 : 3};  // its rims
             static const uint8_t kCables[4] = {kHullDark, kRed, kHullDark, kBlue};
             const int lane = (v - 1) * 4 / std::max(1, d - 2);
@@ -480,7 +494,7 @@ void settle_antenna(Building& b, FeatureRng& rng) {
 }
 
 void draw_antenna(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p);
+    Solids so(p, view_of(S, b, look));
     const AntennaPlan q = antenna_plan(S, b);
     const uint64_t id = b.seed;
     const bool big = b.w >= 2, banded = b.roof == 1;
@@ -565,7 +579,7 @@ void draw_antenna(const Scale& S, Pic& p, const Building& b, const Look& look) {
     // ---- the light at its top: one, which blinks; it glows, and casts no shadow
     const bool on = kBeacon[look.frame] != 0;
     const uint8_t ink = b.paint == 1 ? static_cast<uint8_t>(kAmber) : static_cast<uint8_t>(kCrimson);
-    const int lx = cell(q.lx), ly = cell(cy - q.lz);
+    const int lx = cell(q.lx), ly = cell(so.view().row(V3{q.lx, cy, q.lz}));
     const int size = S.pick(1, 2, 2);
     for (int dy = 0; dy < size; ++dy)
         for (int dx = 0; dx < size; ++dx) p.put(lx - size / 2 + dx, ly - size / 2 + dy, ink, on ? glow(look, 8) - (dy > 0 ? 1 : 0) : 3);
@@ -581,7 +595,7 @@ std::vector<Round> antenna_rounds(const Scale& S, const Building& b, int) {
     Round r;
     r.what = Round::lamp;
     r.plain = false;
-    r.x = q.lx, r.y = q.cy - q.lz, r.r = S.pick(0.5, 1.0, 1.0);
+    r.x = q.lx, r.y = object_view(S, b).row(V3{q.lx, q.cy, q.lz}), r.r = r.ry = S.pick(0.5, 1.0, 1.0);
     return {r};
 }
 
@@ -663,12 +677,14 @@ std::vector<Twig> streamers(const std::vector<Twig>& twigs, const std::vector<in
     return out;
 }
 
-std::vector<Twig> coil_arcs(const Building& b, int frame) {
+std::vector<Twig> coil_arcs(const Building& b, int frame, const Look& look) {
     const Scale S32{32};
     const CoilPlan q = coil_plan(S32, b);
+    const Projection V = view_of(S32, b, look);
     constexpr double kCell = 1.0 / 16.0;                   // in tiles
-    const double mx = q.cx / 32, my = (q.cy - (q.rz + q.rr)) / 32;  // the middle of the ring on the screen, in tiles
-    const double Rs = (q.R + q.rr) / 32, reach = coil_reach(S32, q) / 32;
+    // the middle of the ring on the screen, in tiles, and the ellipse it shows as from above (as wide as it is, half as deep)
+    const double mx = q.cx / 32, my = V.row(V3{q.cx, q.cy, q.rz + q.rr}) / 32;
+    const double Rs = (q.R + q.rr) / 32, Ry = V.rows_back(q.R + q.rr) / 32, reach = coil_reach(S32, q) / 32;
     const int x0 = cell((mx - Rs - reach) / kCell) - 1, x1 = cell((mx + Rs + reach) / kCell) + 1;
     const int y0 = cell((my - Rs - reach) / kCell) - 1, y1 = cell((my + q.rr / 32) / kCell) + 1;
     const int w = x1 - x0 + 1, h = y1 - y0 + 1;
@@ -680,7 +696,7 @@ std::vector<Twig> coil_arcs(const Building& b, int frame) {
         for (int x = x0; x <= x1; ++x) {
             double tx = 0, ty = 0;
             mid(x, y, tx, ty);
-            if ((tx - mx) * (tx - mx) + (ty - my) * (ty - my) <= Rs * Rs) at(x, y) = -1;
+            if (((tx - mx) / Rs) * ((tx - mx) / Rs) + ((ty - my) / Ry) * ((ty - my) / Ry) <= 1.0) at(x, y) = -1;
         }
     FeatureRng rng(mix64(b.seed ^ static_cast<uint64_t>(floor_mod(frame, kSmokeFrames) + 1) * 0x9E3779B97F4A7C15ull), salt("coil_arcs"));
     std::vector<Twig> out;
@@ -691,8 +707,8 @@ std::vector<Twig> coil_arcs(const Building& b, int frame) {
     for (int k = 0; k < starts; ++k) {
         double s = 0, c = 1;
         detmath::sincos_sym(rng.range(-0.28, 0.28), s, c);  // turns from the top of the ring on the screen
-        const double ex = mx + Rs * s, ey = my - Rs * c;
-        const int x = cell((mx + (Rs + kCell) * s) / kCell), y = cell((my - (Rs + kCell) * c) / kCell);
+        const double ex = mx + Rs * s, ey = my - Ry * c;
+        const int x = cell((mx + (Rs + kCell) * s) / kCell), y = cell((my - (Ry + kCell) * c) / kCell);
         if (!inside(x, y) || at(x, y) != 0) continue;
         cells.push_back({x, y});
         parent.push_back(-1);
@@ -750,7 +766,8 @@ std::vector<Twig> coil_arcs(const Building& b, int frame) {
 }
 
 void draw_coil(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p);
+    Solids so(p, view_of(S, b, look));
+    const Projection& V = so.view();
     const CoilPlan q = coil_plan(S, b);
     const uint64_t id = b.seed;
     const bool drum = b.wall == 1;
@@ -766,7 +783,7 @@ void draw_coil(const Scale& S, Pic& p, const Building& b, const Look& look) {
         if (f.face == Face::top) return look.snowy ? Paint{kSnow, 7} : Paint{kSoot, 4};
         return Paint{kSoot, f.band - (floor_mod(cell(f.v), 2) == 0 ? 0 : 1)};  // ribbed
     });
-    // ---- the coil: fine turns of wire round it, level rings, so the front halves of circles on the screen
+    // ---- the coil: fine turns of wire round it, level rings, so the front halves of ellipses on the screen
     const uint8_t wire = b.roof == 1 ? static_cast<uint8_t>(kBrass) : static_cast<uint8_t>(kCopper);
     const int turn = S.pick(2, 2, 2);
     so.cylinder(V3{q.cx, q.cy, q.z0}, q.r, q.z1 - q.z0, [=](const Surf& f) -> Paint {
@@ -778,8 +795,9 @@ void draw_coil(const Scale& S, Pic& p, const Building& b, const Look& look) {
         return Paint{wire, tone};
     });
     // ---- the ring on top: a torus of polished metal, its hole capped flush with the top of its tube, so that it shows
-    // no dark middle: from above, the crest of the tube lit, its inner slope down to the cap lit as it faces, the cap
-    // a plain plate as light as the slope round it (on tiles of 16, where the cap is a few pixels, one tone with it)
+    // no dark middle: from above (an ellipse, half as deep as it is wide), the crest of the tube lit, its inner slope down
+    // to the cap lit as it faces, the cap a plain plate lighter than the slope round it (on tiles of 16, where the top
+    // shows a row or two inside its crest, the whole top is one plain lit plate)
     const double R = q.R, rr = q.rr;
     so.revolve(V3{q.cx, q.cy, q.rz}, 2 * rr, [=](double s) {
         const double d = s - rr;
@@ -788,7 +806,8 @@ void draw_coil(const Scale& S, Pic& p, const Building& b, const Look& look) {
         if (f.face == Face::top) {
             if (look.snowy) return Paint{kSnow, 8};
             const double d = std::sqrt(f.u * f.u + f.v * f.v), hole = R - rr * 0.8;
-            if (d >= R - S.pick(1.0, 1.0, 1.5)) return Paint{kSteel, 8};  // the crest
+            // the crest (on tiles of 16, where the top shows a row or two inside it, the whole top: one plain lit plate)
+            if (S.small() || on_rim(V, f.u, f.v, R, S.pick(1.0, 1.0, 1.5))) return Paint{kSteel, 8};
             if (d > hole) {
                 // the inner slope of the tube, down toward the cap: a tone below the cap, a tone more where it faces the light
                 const double k = std::clamp((R - d) / rr, 0.0, 1.0);
@@ -804,12 +823,14 @@ void draw_coil(const Scale& S, Pic& p, const Building& b, const Look& look) {
     const int ext = inlets(S, so, b, look);
     finish(so, 0, ext);
     // ---- the arcs: thin (a pixel), bright, branching, each twig a line to the twig it grew on; they glow and cast no
-    // shadow. They lie in the upright plane through the axis; what stands nearer (the front of the ring) hides them
+    // shadow. They lie in the upright plane through the axis (facing the south: seen as they are); what stands nearer (the
+    // front of the ring) hides them: the depth of a pixel of them is that of the point of that plane it shows
     const uint8_t ink = b.paint == 1 ? static_cast<uint8_t>(kBulb) : static_cast<uint8_t>(kCyan);
     std::vector<std::pair<int, int>> halo;
-    for (const Twig& t : coil_arcs(b, look.frame))
+    const double axis_row = V.row(V3{q.cx, q.cy, 0});
+    for (const Twig& t : coil_arcs(b, look.frame, look))
         line(cell(t.x * S.T), cell(t.y * S.T), cell(t.px * S.T), cell(t.py * S.T), [&](int x, int y) {
-            const double depth = 2 * q.cy - (y + 0.5);
+            const double depth = V.depth(V3{x + 0.5, q.cy, V.height_of_rows(axis_row - (y + 0.5))});
             if (so.depth(x, y) > depth + 0.5) return;
             p.put(x, y, ink, glow(look, 8));
             if (look.dusk && !S.small())
@@ -829,17 +850,11 @@ int coil_height(const Scale& S, const Building& b) {
 
 std::vector<Round> coil_rounds(const Scale& S, const Building& b, int) {
     const CoilPlan q = coil_plan(S, b);
-    Round t;
+    const Projection V = object_view(S, b);
+    Round t;  // the top of its ring: a level ring, an ellipse
     t.what = Round::top;
-    t.x = q.cx, t.y = q.cy - (q.rz + 2 * q.rr), t.r = q.R + q.rr, t.plain = true;  // its hole capped
+    t.x = q.cx, t.y = V.row(V3{q.cx, q.cy, q.rz + 2 * q.rr}), t.r = q.R + q.rr, t.ry = V.rows_back(t.r), t.plain = true;  // its hole capped
     return {t};
-}
-
-// An antenna and a coil stand on a square of tiles: 1 x 1 or 2 x 2.
-std::string square(const Building& b) {
-    if (b.w == b.h) return "";
-    const bool vowel = std::string("aeiou").find(b.kind.empty() ? 'x' : b.kind[0]) != std::string::npos;
-    return std::string(vowel ? "an " : "a ") + b.kind + " is 1 x 1 or 2 x 2 tiles";
 }
 
 }  // namespace
@@ -848,11 +863,12 @@ std::string square(const Building& b) {
 
 const ObjectDef& console_def() {
     static const ObjectDef def = {
-        {"console", 2, 1, 1, 1, 3, 2, 96, "a console: a desk whose top slopes up to a back of screens, keys in rows on it, a few lit"},
+        {"console", 2, 1, 1, 1, 3, 1, 96, "a console: a desk whose top slopes up to a back of screens, keys in rows on it, a few lit"},
         {{{"screens", {"wide", "row"}}, &Building::shape},
          {{"shows", {"text", "trace", "grid"}}, &Building::roof},
          {{"light", {"cyan", "amber", "lime"}}, &Building::paint},
-         {{"make", {"light", "dark"}}, &Building::wall}},
+         {{"make", {"light", "dark"}}, &Building::wall},
+         {{"size", {"small", "large"}}, &Building::storeys}},
         settle_console,
         draw_console,
         console_height,
@@ -882,28 +898,28 @@ const ObjectDef& rack_def() {
 
 const ObjectDef& antenna_def() {
     static const ObjectDef def = {
-        {"antenna", 1, 1, 1, 1, 2, 2, 160, "an antenna: a lattice mast, a whip, or an array of rods on a frame, with one light at its top that blinks"},
+        {"antenna", 1, 1, 1, 1, 2, 1, 160, "an antenna: a lattice mast, a whip, or an array of rods on a frame, with one light at its top that blinks"},
         {{{"make", {"mast", "whip", "array"}}, &Building::shape}, {{"light", {"red", "amber"}}, &Building::paint}, {{"paint", {"plain", "bands"}}, &Building::roof}},
         settle_antenna,
         draw_antenna,
         antenna_height,
         always_moves,
         antenna_rounds,
-        square,
+        nullptr,
     };
     return def;
 }
 
 const ObjectDef& coil_def() {
     static const ObjectDef def = {
-        {"coil", 1, 1, 1, 1, 2, 2, 160, "a coil wound with fine turns of wire on a base, a ring on top, arcs grown from it by diffusion-limited aggregation"},
+        {"coil", 1, 1, 1, 1, 2, 1, 160, "a coil wound with fine turns of wire on a base, a ring on top, arcs grown from it by diffusion-limited aggregation"},
         {{{"base", {"box", "drum"}}, &Building::wall}, {{"wire", {"copper", "brass"}}, &Building::roof}, {{"arcs", {"cyan", "white"}}, &Building::paint}},
         settle_coil,
         draw_coil,
         coil_height,
         always_moves,
         coil_rounds,
-        square,
+        nullptr,
     };
     return def;
 }

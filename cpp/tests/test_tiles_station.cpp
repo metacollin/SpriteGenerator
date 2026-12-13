@@ -1,8 +1,9 @@
 // Tile generator checks for the objects of a station (see objects.hpp), the machine in the look of the station, the
 // station's yard, and the follow-ups of round 14b. They run in the suites of the objects (test_tiles_objects.cpp and
 // test_tiles_machines.cpp check every kind in general; these the station's in particular):
-//  * objects_kinds: the console (1 x 1 to 3 x 2), the rack (1 x 1 to 4 x 1), the antenna and the coil (1 x 1 or 2 x 2,
-//    other sizes refused with the reason) with all their choices, each of which changes the picture; a machine is of
+//  * objects_kinds: the console (1 x 1 to 3 x 1, small or large), the rack (1 x 1 to 4 x 1), the antenna and the coil
+//    (1 x 1 or 2 x 1: a tile is two metres back; other sizes refused with the reason) with all their choices, each of
+//    which changes the picture; a machine is of
 //    the works unless its map says station, and one of the station has a core; the banks of a rack are as wide as their
 //    doors have room for where the rule has orbits there (rule 30 on a rack of 4 tiles: 7), their generations an orbit
 //    of the rule on a ring, a period of 2, 4 or 8; the mast stands 4.5 to 5 m, its shadow from its reach within
@@ -23,8 +24,9 @@
 //    machine met by one conduit that runs on into it, none on the decks, the pit or its walk, none before the door of a
 //    module; baked, the station is the station drawn whole; a pipe or a conduit that runs on into an object meets it
 //    (in the works, the station and a yard of every kind that takes lines, from every side, at 32, 24 and 16: the
-//    line's pixels at the edge of its tile, the object's just across it, no ground between); a puff of steam behind a
-//    solid nearer than it is hidden there, one in front of it is not
+//    line's pixels at the edge of its tile, the object's just across it, no ground between; along the edge the inlet
+//    begins where the line begins, to a pixel, and goes no further than it); a puff of steam behind a solid nearer
+//    than it is hidden there, one in front of it is not
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -96,11 +98,11 @@ const char* const kYard =
     "details 0\n"
     "object console 1 2 2 1 screens row shows grid light lime make dark\n"
     "object rack 5 2 3 1 rule 110 doors mesh\n"
-    "object antenna 10 1 2 2 make mast paint bands\n"
-    "object coil 14 1 2 2 arcs white\n"
-    "object machine 18 1 2 2 make station body upright\n"
-    "object console 1 7 1 2 screens wide shows trace\n"
-    "object machine 6 7 3 2 make station body lying paint ochre\n"
+    "object antenna 10 1 2 1 make mast paint bands\n"
+    "object coil 14 1 2 1 arcs white\n"
+    "object machine 18 1 2 1 make station body upright\n"
+    "object console 1 8 1 1 screens wide shows trace\n"
+    "object machine 6 8 3 1 make station body lying paint ochre\n"
     "object rack 12 7 2 1 seed 4\n"
     "object coil 17 7\n"
     "layer station\n"
@@ -134,18 +136,19 @@ TEST_SUITE(objects_kinds) {
     const struct {
         const char* name;
         int w, h, min_w, min_h, max_w, max_h;
-    } sizes[] = {{"console", 2, 1, 1, 1, 3, 2}, {"rack", 2, 1, 1, 1, 4, 1}, {"antenna", 1, 1, 1, 1, 2, 2}, {"coil", 1, 1, 1, 1, 2, 2}};
+    } sizes[] = {{"console", 2, 1, 1, 1, 3, 1}, {"rack", 2, 1, 1, 1, 4, 1}, {"antenna", 1, 1, 1, 1, 2, 1}, {"coil", 1, 1, 1, 1, 2, 1}};
     for (const auto& k : sizes) {
         const ObjectKind* kind = find_object_kind(k.name);
         CHECK(kind && kind->w == k.w && kind->h == k.h && kind->min_w == k.min_w && kind->min_h == k.min_h && kind->max_w == k.max_w && kind->max_h == k.max_h,
               "the %s has other sizes", k.name);
     }
+    // an antenna and a coil stand on 1 x 1 or 2 x 1 tiles (two tiles of a metre across and two back are a square of ground)
     for (const char* square : {"antenna", "coil"}) {
         std::string why;
-        CHECK(!check_object(make(square, 2, 1, 1), 8, 8, why) && has(why, "is 2 x 1 tiles; ") && has(why, " is 1 x 1 or 2 x 2 tiles"), "the %s of 2 x 1 is not refused so: %s", square,
+        CHECK(!check_object(make(square, 2, 2, 1), 8, 8, why) && has(why, "is 2 x 2 tiles; ") && has(why, " is 1 x 1 to 2 x 1 tiles"), "the %s of 2 x 2 is not refused so: %s", square,
               why.c_str());
         CHECK(!check_object(make(square, 1, 2, 1), 8, 8, why) && has(why, "is 1 x 2 tiles"), "the %s of 1 x 2 is not refused so: %s", square, why.c_str());
-        CHECK(check_object(make(square, 2, 2, 1), 8, 8, why) && check_object(make(square, 1, 1, 1), 8, 8, why), "the square %s is refused: %s", square, why.c_str());
+        CHECK(check_object(make(square, 2, 1, 1), 8, 8, why) && check_object(make(square, 1, 1, 1), 8, 8, why), "the square %s is refused: %s", square, why.c_str());
     }
     // every value of every choice of the new kinds changes the picture (at 32, by day and at dusk; the rack's rule at
     // 16 too, where its lights are single pixels)
@@ -153,7 +156,7 @@ TEST_SUITE(objects_kinds) {
         for (const BuildingChoice& c : object_choices(kind)) {
             std::set<uint64_t> looks;
             for (std::size_t v = 0; v < c.values.size(); ++v) {
-                Building b = make(kind, std::string(kind) == "antenna" || std::string(kind) == "coil" ? 2 : 3, std::string(kind) == "rack" ? 1 : 2, 21);
+                Building b = make(kind, std::string(kind) == "antenna" || std::string(kind) == "coil" ? 2 : 3, 1, 21);
                 if (std::string(kind) == "machine") *object_choice(b, "make") = 1;  // (the station's look; its make turns below)
                 *object_choice(b, c.key) = static_cast<int>(v);
                 looks.insert(image_hash(draw_object(b, kDusk, 3, 1, 0, 32)) ^ image_hash(draw_object(b, kDay, 3, 1, 0, 16)));
@@ -165,7 +168,7 @@ TEST_SUITE(objects_kinds) {
     // the station has a core on its body's face
     int cores = 0, stations = 0;
     for (uint64_t seed = 1; seed <= 40; ++seed) {
-        Building b = make("machine", 1 + static_cast<int>(seed % 4), 1 + static_cast<int>(seed % 3), seed * 31);
+        Building b = make("machine", 1 + static_cast<int>(seed % 4), 1 + static_cast<int>(seed % 2), seed * 31);
         const Building works = settled_object(b, 1);
         CHECK(object_choice(works, "make") == 0 && !building_detail::plan_machine(works).station, "a machine left to its seed (%d) is not of the works", static_cast<int>(seed));
         *object_choice(b, "make") = 1;
@@ -197,7 +200,7 @@ TEST_SUITE(objects_kinds) {
           w1_110);
     // the mast: 4.5 to 5 m, so that its shadow from the top of its reach falls within building_reach
     {
-        const Building mast = settled_object(make("antenna", 2, 2, 3, {{"make", "mast"}}), 1);
+        const Building mast = settled_object(make("antenna", 2, 1, 3, {{"make", "mast"}}), 1);
         const int high = building_detail::object_def("antenna")->height(building_detail::scale_of(32), mast);
         CHECK(high >= 144 && high <= object_reach("antenna", 32) && 0.4 * object_reach("antenna", 32) <= building_reach(32),
               "the mast stands %d pixels high at 32, its reach %d", high, object_reach("antenna", 32));
@@ -210,10 +213,10 @@ TEST_SUITE(objects_loop) {
         Building b;
         std::size_t least;  // different frames at least
     } movers[] = {{make("rack", 3, 1, 5, {{"rule", "30"}}), 4},       {make("rack", 4, 1, 6, {{"rule", "110"}}), 2},
-                  {make("rack", 1, 1, 7, {{"rule", "110"}}), 2},      {make("antenna", 2, 2, 8, {{"make", "mast"}}), 2},
+                  {make("rack", 1, 1, 7, {{"rule", "110"}}), 2},      {make("antenna", 2, 1, 8, {{"make", "mast"}}), 2},
                   {make("antenna", 1, 1, 9, {{"make", "whip"}}), 2},  {make("coil", 1, 1, 10), 6},
-                  {make("coil", 2, 2, 11), 6},                        {make("machine", 2, 2, 12, {{"make", "station"}, {"body", "box"}}), 8},
-                  {make("machine", 3, 2, 13, {{"make", "station"}, {"body", "lying"}}), 8}};
+                  {make("coil", 2, 1, 11), 6},                        {make("machine", 2, 1, 12, {{"make", "station"}, {"body", "box"}}), 8},
+                  {make("machine", 3, 1, 13, {{"make", "station"}, {"body", "lying"}}), 8}};
     for (const auto& m : movers)
         for (const Tint& world : {kDay, kDusk})
             for (const int T : tile_sizes()) {
@@ -264,7 +267,7 @@ TEST_SUITE(objects_loop) {
         CHECK(settled && stuck == 0, "the core of seed %d: settled %d, %d cells that do not move on", static_cast<int>(seed), settled, stuck);
     }
     // what does not move has one frame
-    for (const Building& still : {make("console", 2, 1, 3), make("console", 3, 2, 4, {{"screens", "row"}}), make("machine", 2, 2, 5)}) {
+    for (const Building& still : {make("console", 2, 1, 3), make("console", 3, 1, 4, {{"screens", "row"}, {"size", "large"}}), make("machine", 2, 1, 5)}) {
         CHECK(object_frames({still}, kDusk, 2) == 1 && object_frames({still}, kDay, 2) == 1, "a %s moves", still.kind.c_str());
         CHECK(draw_object(still, kDusk, 2, 1, 5).rgba == draw_object(still, kDusk, 2, 1, 0).rgba, "a %s is not the same in every frame", still.kind.c_str());
     }
@@ -303,9 +306,9 @@ TEST_SUITE(objects_motifs) {
     // consoles: one screen or three and more; no row of keys with exactly two lit (in the plan, and in the pixels at 16)
     int consoles = 0, screens_off = 0, keys_off = 0, key_pixels = 0;
     for (int w = 1; w <= 3; ++w)
-        for (int h = 1; h <= 2; ++h)
+        for (int size = 0; size <= 1; ++size)
             for (uint64_t seed = 1; seed <= 12; ++seed) {
-                const Building b = settled_object(make("console", w, h, seed * 101 + static_cast<uint64_t>(w * 10 + h)), 1);
+                const Building b = settled_object(make("console", w, 1, seed * 101 + static_cast<uint64_t>(w * 10 + size), {{"size", size ? "large" : "small"}}), 1);
                 ++consoles;
                 for (const int T : tile_sizes()) {
                     const Scale S = building_detail::scale_of(T);
@@ -330,7 +333,7 @@ TEST_SUITE(objects_motifs) {
     for (const char* kind : {"mast", "whip", "array"})
         for (const int w : {1, 2})
             for (uint64_t seed = 1; seed <= 4; ++seed) {
-                const Building b = settled_object(make("antenna", w, w, seed * 17 + static_cast<uint64_t>(w), {{"make", kind}}), 1);
+                const Building b = settled_object(make("antenna", w, 1, seed * 17 + static_cast<uint64_t>(w), {{"make", kind}}), 1);
                 ++antennas;
                 for (const int T : tile_sizes()) {
                     const std::vector<Round> r = building_detail::round_things(building_detail::scale_of(T), b, 0);
@@ -352,7 +355,7 @@ TEST_SUITE(objects_motifs) {
     for (const int w : {1, 2})
         for (const char* base : {"box", "drum"})
             for (const int T : tile_sizes()) {
-                const Building b = settled_object(make("coil", w, w, 3 + static_cast<uint64_t>(w), {{"base", base}}), 1);
+                const Building b = settled_object(make("coil", w, 1, 3 + static_cast<uint64_t>(w), {{"base", base}}), 1);
                 const std::vector<Round> r = building_detail::round_things(building_detail::scale_of(T), b, 0);
                 if (r.size() != 1 || r[0].what != Round::top || !r[0].plain) {
                     CHECK(false, "a coil at %d does not say its ring is plain", T);
@@ -360,21 +363,22 @@ TEST_SUITE(objects_motifs) {
                 }
                 const Image img = draw_object(b, kDay, 1, 0, 3, T);
                 const int M = object_reach("coil", T);
-                // the top of the ring on the screen: a disc round the middle of its top, some two thirds of its edge
-                const double cx = r[0].x, cy = r[0].y, R = r[0].r * 0.6;
+                // the top of the ring on the screen: an ellipse round the middle of its top (a level ring shows half as
+                // deep as it is wide), some two thirds of its edge
+                const double cx = r[0].x, cy = r[0].y, R = r[0].r * 0.6, Ry = r[0].ry * 0.6, squash = r[0].r / r[0].ry;
                 double ring = 0, middle = 0;
                 int nr = 0, nm = 0;
-                for (int y = static_cast<int>(cy - R) - 1; y <= static_cast<int>(cy + R) + 1; ++y)
+                for (int y = static_cast<int>(cy - Ry) - 1; y <= static_cast<int>(cy + Ry) + 1; ++y)
                     for (int x = static_cast<int>(cx - R) - 1; x <= static_cast<int>(cx + R) + 1; ++x) {
                         const uint32_t c = img.get(x + M, y + M);
                         if (alpha(c) != 255) continue;
-                        const double d = std::hypot(x + 0.5 - cx, y + 0.5 - cy), L = rgba_to_oklab(c).L;
+                        const double d = std::hypot(x + 0.5 - cx, (y + 0.5 - cy) * squash), L = rgba_to_oklab(c).L;
                         if (d < R * 0.3) middle += L, ++nm;
                         else if (d > R * 0.5 && d < R) ring += L, ++nr;
                     }
                 if (nm && nr && middle / nm < ring / nr - 0.04) {
                     ++dark;
-                    CHECK(false, "a coil %d x %d (%s) at %d: the middle of its ring (%.2f) is darker than the ring (%.2f)", w, w, base, T, middle / nm, ring / nr);
+                    CHECK(false, "a coil %d x 1 (%s) at %d: the middle of its ring (%.2f) is darker than the ring (%.2f)", w, base, T, middle / nm, ring / nr);
                 }
             }
     CHECK(dark == 0, "%d rings with a dark middle", dark);
@@ -383,7 +387,7 @@ TEST_SUITE(objects_motifs) {
     const auto eye = [](const Round& r) { return r.what == Round::wheel || r.what == Round::lamp || r.what == Round::hatch || !r.plain; };
     int machines = 0, round_cores = 0, twos = 0, round_pairs = 0;
     for (int w = 1; w <= 4; ++w)
-        for (int h = 1; h <= 3; ++h)
+        for (int h = 1; h <= 2; ++h)
             for (uint64_t seed = 1; seed <= 10; ++seed) {
                 const Building b = settled_object(make("machine", w, h, seed * 7907 + static_cast<uint64_t>(w * 10 + h), {{"make", "station"}}), 1);
                 const MachinePlan p = building_detail::plan_machine(b);
@@ -411,7 +415,7 @@ TEST_SUITE(objects_motifs) {
                         int in_row = 0;
                         bool beside = false;
                         for (std::size_t c = 0; c < rounds.size(); ++c) {
-                            if (!eye(rounds[c]) || std::fabs(rounds[c].y - rounds[a].y) > std::max(1.0, 0.5 * std::max(rounds[a].r, rounds[c].r))) continue;
+                            if (!eye(rounds[c]) || std::fabs(rounds[c].y - rounds[a].y) > std::max(1.0, 0.5 * std::max(rounds[a].ry, rounds[c].ry))) continue;
                             ++in_row;
                             beside = beside || (c != a && std::fabs(rounds[c].x - rounds[a].x) < 8 * std::max(rounds[a].r, rounds[c].r));
                         }
@@ -427,7 +431,7 @@ TEST_SUITE(objects_symmetry) {
     int machines = 0, broken = 0;
     std::set<uint64_t> looks;
     for (int w = 1; w <= 4; ++w)
-        for (int h = 1; h <= 3; ++h)
+        for (int h = 1; h <= 2; ++h)
             for (uint64_t seed = 1; seed <= 8; ++seed) {
                 const Building s = settled_object(make("machine", w, h, seed * 6007 + static_cast<uint64_t>(w * 10 + h), {{"make", "station"}}), 1);
                 const MachinePlan p = building_detail::plan_machine(s);
@@ -476,8 +480,9 @@ TEST_SUITE(objects_maps) {
         MapSpec back;
         CHECK(read_map(text, back, error) && back.objects == yard.objects && back.lines.size() == 1 && back.lines[0].on == yard.lines[0].on,
               "the yard does not read back as the same map: %s", error.c_str());
-        CHECK(has(text, "object console 1 2 screens row shows grid light lime make dark\n") && has(text, "object antenna 10 1 2 2 make mast paint bands\n") &&
-                  has(text, "object coil 17 7\n") && has(text, "object machine 6 7 3 2 body lying paint ochre make station\n"),
+        CHECK(has(text, "object console 1 2 screens row shows grid light lime make dark\n") && has(text, "object antenna 10 1 2 1 make mast paint bands\n") &&
+                  has(text, "object coil 17 7\n") && has(text, "object machine 6 8 3 1 body lying paint ochre make station\n") &&
+                  has(text, "object console 1 8 1 1 screens wide shows trace\n"),
               "the yard as text:\n%s", text.c_str());
         for (const int T : {32, 16}) {
             yard.tile = T;
@@ -500,9 +505,11 @@ TEST_SUITE(objects_maps) {
         const char* says;
     };
     const Wrong wrong[] = {
-        {"object antenna 1 1 2 1", "is 2 x 1 tiles; an antenna is 1 x 1 or 2 x 2 tiles"},
-        {"object coil 1 1 1 2", "is 1 x 2 tiles; a coil is 1 x 1 or 2 x 2 tiles"},
-        {"object console 1 1 4 1", "is 4 x 1 tiles; a console is 1 x 1 to 3 x 2 tiles"},
+        {"object antenna 1 1 2 2", "is 2 x 2 tiles; an antenna is 1 x 1 to 2 x 1 tiles"},
+        {"object coil 1 1 1 2", "is 1 x 2 tiles; a coil is 1 x 1 to 2 x 1 tiles"},
+        {"object console 1 1 4 1", "is 4 x 1 tiles; a console is 1 x 1 to 3 x 1 tiles"},
+        {"object console 1 1 2 2", "is 2 x 2 tiles; a console is 1 x 1 to 3 x 1 tiles"},
+        {"object console 1 1 size huge", "'huge' is not a size of a console"},
         {"object rack 1 1 1 2", "is 1 x 2 tiles; a rack is 1 x 1 to 4 x 1 tiles"},
         {"object rack 1 1 rule 90", "'90' is not a rule of a rack"},
         {"object console 1 1 screens two", "'two' is not a screens of a console"},
@@ -579,9 +586,11 @@ TEST_SUITE(objects_maps) {
             }
     }
     // a pipe or a conduit that runs on into an object meets it: at the edge of the line's tile, the line's pixels; just
-    // across it, the object's; no ground between (in the works, the station and the yard above, at every size)
+    // across it, the object's; no ground between. And the inlet lies across from the line: along the edge, the pixels
+    // the inlet adds just across it begin where the line's own begin at the edge, to a pixel, and none lies more than a
+    // pixel beyond them (in the works, the station and the yard above, at every size)
     {
-        int ends = 0, apart = 0;
+        int ends = 0, apart = 0, shown = 0, astray = 0;
         std::vector<std::pair<std::string, MapSpec>> maps;
         for (const char* scene : {"works", "station"})
             for (const uint64_t seed : {1ULL, 2ULL, 3ULL}) {
@@ -594,6 +603,7 @@ TEST_SUITE(objects_maps) {
             for (const int T : tile_sizes()) {
                 s.tile = T;
                 const Image standing = draw_standing(s.buildings, s.objects, s.W, s.H, tint_of(s), s.seed, s.weather, 0, T, map_inlets(s));
+                const Image bare = draw_standing(s.buildings, s.objects, s.W, s.H, tint_of(s), s.seed, s.weather, 0, T, {});  // with no inlets
                 for (std::size_t k = 0; k < s.lines.size(); ++k) {
                     const LineSection sec = line_section(s.lines[k].kind, T);
                     if (sec.half <= 0) continue;
@@ -629,10 +639,31 @@ TEST_SUITE(objects_maps) {
                                     CHECK(false, "%s at %d: the %s that ends at %d, %d running %s meets no object (line %d, object %d at %d, %d)", name.c_str(), T, s.lines[k].kind.c_str(), i, j,
                                           (into & kLineN) ? "north" : (into & kLineS) ? "south" : (into & kLineE) ? "east" : "west", line_there, object_there, ox, oy);
                             }
+                            // along the edge (its columns for a run from north to south, its rows for one from west to
+                            // east): the span of the line's own pixels at it, and of those the inlet adds just across it
+                            // (none where the object hides the inlet there: a line that comes in from behind)
+                            int lo = T, hi = -1, in_lo = T, in_hi = -1;
+                            for (int t = 0; t < T; ++t) {
+                                if (into & kLineN) lx = ox = i * T + t, ly = j * T, oy = j * T - 1;
+                                if (into & kLineS) lx = ox = i * T + t, ly = (j + 1) * T - 1, oy = (j + 1) * T;
+                                if (into & kLineE) ly = oy = j * T + t, lx = (i + 1) * T - 1, ox = (i + 1) * T;
+                                if (into & kLineW) ly = oy = j * T + t, lx = i * T, ox = i * T - 1;
+                                if (alpha(line.get(lx, ly)) > 0) lo = std::min(lo, t), hi = std::max(hi, t);
+                                if (standing.get(ox, oy) != bare.get(ox, oy)) in_lo = std::min(in_lo, t), in_hi = std::max(in_hi, t);
+                            }
+                            if (in_hi < 0) continue;
+                            ++shown;
+                            if (hi < 0 || in_lo < lo - 1 || in_lo > lo + 1 || in_hi > hi + 1) {
+                                ++astray;
+                                if (astray <= 8)
+                                    CHECK(false, "%s at %d: the inlet of the %s that ends at %d, %d running %s shows along the edge from %d to %d, the line from %d to %d", name.c_str(), T,
+                                          s.lines[k].kind.c_str(), i, j, (into & kLineN) ? "north" : (into & kLineS) ? "south" : (into & kLineE) ? "east" : "west", in_lo, in_hi, lo, hi);
+                            }
                         }
                 }
             }
-        CHECK(ends >= 60 && apart == 0, "%d ends of lines that run on into objects, %d of them with ground between", ends, apart);
+        CHECK(ends >= 60 && apart == 0 && astray == 0 && shown * 4 >= ends * 3, "%d ends of lines that run on into objects, %d of them with ground between; the inlet shows at the edge at %d, "
+              "not across from the line at %d", ends, apart, shown, astray);
     }
     // a puff of steam behind a solid that stands nearer than it is hidden there; one in front of it is not
     {
@@ -640,12 +671,12 @@ TEST_SUITE(objects_maps) {
         int hidden = 0, shown = 0, wrong_ = 0;
         for (const double gy : {20.0, 60.0}) {
             building_detail::Pic p(64, 64, 64);
-            building_detail::Solids so(p);
+            building_detail::Solids so(p, building_detail::standing_view(64));  // (in the view of what stands)
             // a stack standing at depth 40 on the ground, 60 high; the steam rises from a mouth at its height
             so.cylinder(building_detail::V3{32, 40, 0}, 6, 60, [](const building_detail::Surf& f) { return building_detail::Paint{building_detail::kIron, f.band}; });
             for (int f = 0; f < kSmokeFrames; ++f) {
                 building_detail::Pic q = p;
-                building_detail::steam(S, q, 30, gy - 20, f, so, gy);  // a mouth 20 pixels up, behind the stack or before it
+                building_detail::steam(S, q, building_detail::V3{30, gy, 20}, f, so);  // a mouth 20 pixels up, behind the stack or before it
                 for (int y = -40; y < 40; ++y)
                     for (int x = 20; x < 44; ++x) {
                         if (so.owner(x, y) < 0) continue;  // over the stack only

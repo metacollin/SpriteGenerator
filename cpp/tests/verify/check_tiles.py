@@ -30,7 +30,9 @@ For every baked map in DIR (a <base>.json of kind "map"):
     layer of what stands (kind "standing": the buildings and the objects) and
     that of poles (cut from what is drawn whole) have no two tiles alike;
   * the objects lie on the map, no two on one tile and none on a tile that a
-    building stands on (its "ground"), and the map for Tiled lists them in an
+    building stands on (its "ground"), each of a size its kind may have (a
+    tile of an object's ground is a metre across and two back: most kinds
+    stand on one row of tiles), and the map for Tiled lists them in an
     object group, each with its kind, its rectangle in pixels and its choices;
   * every building has one door, the first of its openings, and its openings
     lie inside its rectangle; a house has a plan and parts that a house may
@@ -129,6 +131,14 @@ def mask_of(on, i, j):
 
 # The kinds of object that a line runs on into, where it ends beside them: a pipe, a conduit.
 TAKES = {"pipe": ("boiler", "tank", "engine", "machine"), "conduit": ("console", "rack", "coil", "machine")}
+
+# The sizes an object of each kind may have, in tiles (widths, then heights): what stands is seen with its tops at a
+# half, so a tile of an object's ground is a metre across and two back, and the kinds stand on one row of tiles, or two
+# for a tank three metres across or a deep machine.
+SIZES = {"crate": ((1, 1), (1, 1)), "barrel": ((1, 1), (1, 1)), "lamp": ((1, 1), (1, 1)), "sign": ((1, 2), (1, 1)),
+         "goods": ((1, 3), (1, 1)), "boiler": ((2, 4), (1, 1)), "tank": ((1, 3), (1, 2)), "engine": ((2, 3), (1, 1)),
+         "machine": ((1, 4), (1, 2)), "console": ((1, 3), (1, 1)), "rack": ((1, 4), (1, 1)), "antenna": ((1, 2), (1, 1)),
+         "coil": ((1, 2), (1, 1))}
 
 
 def into(on, objects, i, j, line="pipe"):
@@ -403,6 +413,8 @@ def check_map(ck, folder, name, meta):
     for o in objects:
         name = f"the {o['kind']} at {o['x']}, {o['y']}"
         ck.expect(o["w"] >= 1 and o["h"] >= 1 and 0 <= o["x"] and o["x"] + o["w"] <= W and 0 <= o["y"] and o["y"] + o["h"] <= H, f"{where}: {name} does not lie on the map")
+        (w0, w1), (h0, h1) = SIZES.get(o["kind"], ((0, -1), (0, -1)))
+        ck.expect(w0 <= o["w"] <= w1 and h0 <= o["h"] <= h1, f"{where}: {name} is {o['w']} x {o['h']} tiles, not a size its kind may have")
         for j in range(o["y"], o["y"] + o["h"]):
             for i in range(o["x"], o["x"] + o["w"]):
                 ck.expect((i, j) not in taken, f"{where}: {name} stands on a tile of {taken.get((i, j))}")

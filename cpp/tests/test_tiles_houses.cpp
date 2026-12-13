@@ -19,10 +19,10 @@
 //  * houses_maps: maps with the new choices read back from text, and the JSON lists the parts of a house; what a
 //    house asks for that does not fit is refused, and the reason names the size it needs, which is enough; the town
 //    baked is the town drawn whole
-//  * houses_view: the view houses are seen in (tops at a half): a level circle is an ellipse twice as wide as it is
-//    deep, at a height the same ellipse moved up as many rows; the top of a box shows half as deep as it is, its
-//    south face as tall; the shadow of a post falls 0.4 of its height east and 0.2 south on the screen, as in the
-//    view of the objects; that view is still y - z, exactly, and a point found from its row and depth is the point
+//  * houses_view: the view houses (and objects) are seen in (tops at a half): a level circle is an ellipse twice as wide
+//    as it is deep, at a height the same ellipse moved up as many rows; the top of a box shows half as deep as it is,
+//    its south face as tall; the shadow of a post falls 0.4 of its height east and 0.2 south on the screen, as in the
+//    view of the halls; that view is still y - z, exactly, and a point found from its row and depth is the point
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -66,7 +66,7 @@ const char* const kRoles[] = {"main", "wing", "wing behind", "annex", "porch", "
 // rectangle): the highest of the corners of its eaves and the ends of its ridge (the point of a tower's), in the view
 // of houses.
 double screen_top(const HousePlan::Volume& v, int h) {
-    const building_detail::Projection view = building_detail::house_view(h);
+    const building_detail::Projection view = building_detail::standing_view(h);
     const double ov = building_detail::kHouseOver, t = building_detail::kHouseThick, p = v.pitch;
     const double ze = v.zw + t - p * ov, back = v.y0 - ov, middle = (v.y0 + v.y1) / 2;
     std::vector<building_detail::V3> points = {{v.x0 - ov, back, ze}, {v.x1 + ov, back, ze}};
@@ -119,8 +119,8 @@ TEST_SUITE(houses_plans) {
                         CHECK(!P.volumes.empty() && P.volumes[0].role == HousePlan::main, "%s: the first volume is not the main block", name.c_str());
                         CHECK(static_cast<int>(P.parts.size()) == adds, "%s: %zu more parts", name.c_str(), P.parts.size());
                         // (the ground under the rectangle, in the view of houses: from its top row's to its front edge)
-                        const double ov = building_detail::kHouseOver, back = building_detail::house_view(r[1]).ground(0, 0).y;
-                        const double front = building_detail::house_view(r[1]).ground(0, r[1]).y;
+                        const double ov = building_detail::kHouseOver, back = building_detail::standing_view(r[1]).ground(0, 0).y;
+                        const double front = building_detail::standing_view(r[1]).ground(0, r[1]).y;
                         for (const HousePlan::Volume& v : P.volumes) {
                             CHECK(v.top <= HousePlan::pyramid, "%s: a %s without a roof", name.c_str(), kRoles[v.role]);
                             CHECK(v.x0 - ov >= -1e-9 && v.x1 + ov <= r[0] + 1e-9 && v.y0 >= back - 1e-9 && v.y1 <= front + 1e-9 && screen_top(v, r[1]) >= -1e-9,
@@ -152,7 +152,7 @@ TEST_SUITE(houses_plans) {
                         const HousePlan::Volume& dv = P.volumes[static_cast<std::size_t>(P.fronts[0].volume)];
                         CHECK(dv.role == HousePlan::main || dv.role == HousePlan::wing, "%s: the door is in a %s", name.c_str(), kRoles[dv.role]);
                         // (the foot of its front on the screen, in the view of houses)
-                        const double foot_row = building_detail::house_view(s.h).row(building_detail::V3{0, dv.y1, 0});
+                        const double foot_row = building_detail::standing_view(s.h).row(building_detail::V3{0, dv.y1, 0});
                         CHECK(open[0].y1 == 32 * s.y + static_cast<int>(std::lround(foot_row * 32)) && std::abs((open[0].x0 + open[0].x1) / 2 - 32 * s.x - static_cast<int>(std::lround(P.door * 32))) <= 1,
                               "%s: the door does not stand on the foot of its front", name.c_str());
                         int between = 0;
@@ -225,7 +225,7 @@ TEST_SUITE(houses_plans) {
                                 bool inside = !P.volumes.empty();
                                 for (const HousePlan::Volume& v : P.volumes) inside = inside && screen_top(v, h) >= -1e-9;
                                 for (const HousePlan::Chimney& c : P.chimneys)
-                                    inside = inside && building_detail::house_view(h).row(building_detail::V3{c.x, c.y - 0.25, c.top}) >= -0.5 - 1e-9;  // (its back, half its depth behind)
+                                    inside = inside && building_detail::standing_view(h).row(building_detail::V3{c.x, c.y - 0.25, c.top}) >= -0.5 - 1e-9;  // (its back, half its depth behind)
                                 const bool as_settled = P.plan == s.plan && static_cast<int>(P.parts.size()) == s.adds;
                                 if (!(inside && as_settled) && wrong++ < 5)
                                     CHECK(false, "a house %d x %d (plan %d, shape %d, storeys %d, adds %d, seed %d) passed, settled as plan %d with %d more parts, is laid out as "
@@ -320,7 +320,7 @@ TEST_SUITE(houses_roofs) {
     // is the same all along a row of the screen; on one that faces east or west, all down a column.
     for (const Roof::Kind kind : {Roof::gable_x, Roof::hip, Roof::gable_y}) {
         Pic p(200, 220, 0);
-        Solids so(p);
+        Solids so(p, hall_view());
         Roof r;
         r.kind = kind;
         r.x0 = 40, r.x1 = 150, r.y0 = 90, r.y1 = 180, r.zw = 60;
@@ -383,7 +383,8 @@ TEST_SUITE(houses_roofs) {
         wing.x0 = 40, wing.x1 = 100, wing.y0 = 105, wing.y1 = 210, wing.zw = 64;
         const auto skin_of = [](uint8_t ramp) { return [ramp](const Surf& f) { return building_detail::Paint{ramp, f.face == building_detail::Face::roof ? 5 : 3}; }; };
         Pic a(240, 260, 0), b(240, 260, 0), main_alone(240, 260, 0), wing_alone(240, 260, 0);
-        Solids sa(a), sb(b), sm(main_alone), sw(wing_alone);
+        const Projection view = hall_view();
+        Solids sa(a, view), sb(b, view), sm(main_alone, view), sw(wing_alone, view);
         add_walls(sa, main, 0, skin_of(kStone)), add_roof(sa, main, skin_of(kSlate)), add_walls(sa, wing, 0, skin_of(building_detail::kBrick)), add_roof(sa, wing, skin_of(kClay));
         add_walls(sb, wing, 0, skin_of(building_detail::kBrick)), add_roof(sb, wing, skin_of(kClay)), add_walls(sb, main, 0, skin_of(kStone)), add_roof(sb, main, skin_of(kSlate));
         add_walls(sm, main, 0, skin_of(kStone)), add_roof(sm, main, skin_of(kSlate));
@@ -571,7 +572,7 @@ TEST_SUITE(houses_view) {
     // A level circle is an ellipse twice as wide as it is deep, its own mirror image; at a height, the same ellipse
     // moved up as many rows.
     for (const double r : {4.0, 7.5, 12.0, 16.0}) {
-        const Projection view = house_view(70);
+        const Projection view = standing_view(70);
         Pic ground(90, 80, 0);
         Solids(ground, view).disc(V3{45, 50, 0}, r, [](const Surf&) { return building_detail::Paint{kStone, 5}; });
         const std::vector<std::pair<int, int>> flat = drawn(ground, kStone);
@@ -597,7 +598,7 @@ TEST_SUITE(houses_view) {
     // where the view is anchored when it stands on the front edge of the rectangle.
     {
         Pic p(60, 70, 0);
-        Solids so(p, house_view(60));
+        Solids so(p, standing_view(60));
         so.box(V3{20, 20, 0}, V3{40, 60, 30}, [](const Surf& f) { return building_detail::Paint{f.face == building_detail::Face::top ? kStone : building_detail::kBrick, 5}; });
         int top = 0, south = 0, first = 9999, last = -9999;
         for (int y = 0; y < 70; ++y) {
@@ -609,11 +610,11 @@ TEST_SUITE(houses_view) {
               south, first, last);
     }
     // The shadow of a post ends 0.4 of its height east of its foot and 0.2 of it south, on the screen, as in the view of
-    // the objects (and as the poles cast theirs); the light is kept off the ground there.
+    // the halls (and as the poles cast theirs); the light is kept off the ground there.
     for (const int h : {8, 20, 37, 60}) {
         for (const bool houses : {true, false}) {
             Pic p(60, 60, 64);
-            const Projection view = houses ? house_view(40) : Projection{};
+            const Projection view = houses ? standing_view(40) : hall_view();
             Solids so(p, view);
             const double fx = 10.5, fy = houses ? 30.5 : 20.5;
             so.cylinder(V3{fx, fy, 0}, 1.2, h, [](const Surf&) { return building_detail::Paint{kIron, 5}; });
@@ -624,17 +625,17 @@ TEST_SUITE(houses_view) {
                 if (x > far_x) far_x = x, far_y = y;
             const double ex = fx + kShadowEast * h, ey = view.row(V3{fx, fy, 0}) + kShadowSouth * h;
             CHECK(!core.empty() && std::fabs(far_x + 0.5 - ex) <= 1.5 && std::fabs(far_y + 0.5 - ey) <= 1.5, "%s: a post %d high: its shadow ends at %d, %d on the screen, "
-                  "not at %.1f, %.1f", houses ? "houses" : "objects", h, far_x, far_y, ex, ey);
+                  "not at %.1f, %.1f", houses ? "houses" : "halls", h, far_x, far_y, ex, ey);
             const V3 behind = view.ground(fx + 0.2 * h, view.row(V3{fx, fy, 0}) + 0.1 * h);
-            CHECK(!so.lit(behind) && so.lit(V3{fx - 3, fy + 4, 0}), "%s: a post %d high does not keep the light off the ground behind it", houses ? "houses" : "objects", h);
+            CHECK(!so.lit(behind) && so.lit(V3{fx - 3, fy + 4, 0}), "%s: a post %d high does not keep the light off the ground behind it", houses ? "houses" : "halls", h);
         }
     }
-    // The view of the objects is still y - z and y + z, to the bit; in the view of houses a point is found again from
-    // its row and its depth, and the ground from its row.
-    const Projection objects{}, houses = house_view(57);
+    // The view of the halls is still y - z and y + z, to the bit; in the view of houses a point is found again from its
+    // row and its depth, and the ground from its row.
+    const Projection halls = hall_view(), houses = standing_view(57);
     int off = 0;
     for (const V3 q : {V3{1.25, 33.5, 7.75}, V3{-4, 0.1, 0.3}, V3{80.5, 61.25, 0}, V3{3, 1e-3, 19.125}}) {
-        off += objects.row(q) != q.y - q.z || objects.depth(q) != q.y + q.z;
+        off += halls.row(q) != q.y - q.z || halls.depth(q) != q.y + q.z;
         const V3 back = houses.point(q.x, houses.row(q), houses.depth(q)), ground = houses.ground(q.x, houses.row(V3{q.x, q.y, 0}));
         off += std::fabs(back.x - q.x) > 1e-9 || std::fabs(back.y - q.y) > 1e-9 || std::fabs(back.z - q.z) > 1e-9 || std::fabs(ground.y - q.y) > 1e-9 || ground.z != 0;
         off += std::fabs(houses.row(q) - (57 + 0.5 * (q.y - 57) - q.z)) > 1e-9 || std::fabs(houses.depth(q) - (q.y + 0.5 * q.z)) > 1e-9;

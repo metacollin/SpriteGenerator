@@ -55,6 +55,26 @@ const ObjectDef* object_def(std::string_view name) {
     return nullptr;
 }
 
+bool on_rim(const Projection& view, double u, double v, double r, double w) {
+    // inside the ellipse of the disc, outside the one w columns and w rows inside it
+    const double across = r - w, back = r - view.run_of_rows(w);
+    if (across <= 0 || back <= 0) return true;
+    return (u / across) * (u / across) + (v / back) * (v / back) > 1.0;
+}
+
+int level_ring(Solids& so, V3 c, double r, double w, const Skin& skin) {
+    // a disc as wide as the outer ellipse, open but for the ring: to the rays (its skin leaves the rest out) and to the light
+    const Projection& V = so.view();
+    const double ox = r + w / 2, oy = r + V.run_of_rows(w / 2), ix = r - w / 2, iy = r - V.run_of_rows(w / 2);
+    const auto in_ring = [=](double u, double v) {
+        if ((u / ox) * (u / ox) + (v / oy) * (v / oy) > 1.0) return false;
+        return ix <= 0 || iy <= 0 || (u / ix) * (u / ix) + (v / iy) * (v / iy) > 1.0;
+    };
+    const int id = so.disc(c, std::max(ox, oy), [=](const Surf& f) -> Paint { return in_ring(f.u, f.v) ? skin(f) : Paint{kAir, 0}; });
+    so.open(id, [=](const V3& q) { return !in_ring(q.x - c.x, q.y - c.y); });
+    return id;
+}
+
 void finish(Solids& so, int first, int shadow_to) {
     // what glows in the inks of light (screens, keys, banks of lights, cores) is lit from within: no shade falls on it
     // and no outline darkens it
@@ -70,7 +90,10 @@ void finish(Solids& so, int first, int shadow_to) {
 }
 
 int inlets(const Scale& S, Solids& so, const Building& b, const Look& look) {
-    const double W = S.T * b.w, Y = S.T * b.h;
+    // (in the view of the object: its front edge on the ground at y = Y, its back edge at y = back, both where the view of
+    // the line's own tile has them, so that the line and its inlet meet there on the screen)
+    const Projection& V = so.view();
+    const double W = S.T * b.w, Y = S.T * b.h, back = V.ground(0, 0).y;
     struct Part {
         bool round, along_x;
         V3 a, b;
@@ -83,45 +106,51 @@ int inlets(const Scale& S, Solids& so, const Building& b, const Look& look) {
         const LineSection sec = line_section(in.conduit ? "conduit" : "pipe", S.T);
         if (sec.half <= 0) continue;
         // the point of the line's section that the probe follows: the axis of a pipe, the top of a conduit's casing (a pipe
-        // from west to east lies on the middle of its ground row, a conduit's casing between two rows)
-        const double z = sec.height, mid = in.conduit ? 0.0 : 0.5;
+        // from west to east lies on the middle of its ground row of the screen, a conduit's casing between two rows: on
+        // the ground of the object's view, where that row is)
+        const double z = sec.height, mid = in.conduit ? 0.0 : 0.5, gy = V.ground(0, in.at + mid).y;
         // walk in from the edge until the object hides that point on the screen (its face, or its underside); then a
-        // little further, so that the inlet goes in under what hides it
+        // little further (a few pixels of the screen), so that the inlet goes in under what hides it
         const bool ns = in.side == kLineN || in.side == kLineS;
-        const double span = ns ? Y : W;
-        const auto at = [&](double t) {  // the point t pixels in from the edge
+        const double span = ns ? Y - back : W;
+        const auto at = [&](double t) {  // the point t pixels of the ground in from the edge
             if (in.side == kLineS) return V3{in.at, Y - t, z};
-            if (in.side == kLineN) return V3{in.at, t, z};
-            if (in.side == kLineW) return V3{t, in.at + mid, z};
-            return V3{W - t, in.at + mid, z};
+            if (in.side == kLineN) return V3{in.at, back + t, z};
+            if (in.side == kLineW) return V3{t, gy, z};
+            return V3{W - t, gy, z};
         };
+        const double further = ns ? V.run_of_rows(S.d(2.0)) : S.d(2.0);
         double reach = span * 0.5;
         for (double t = 0.5; t < span; t += 1.0) {
             const V3 q = at(t);
-            const int px = static_cast<int>(std::floor(q.x)), py = static_cast<int>(std::floor(q.y - q.z));
-            if (so.depth(px, py) > q.y + q.z + 0.25) {
-                reach = std::min(span, t + S.d(2.0));
+            const int px = static_cast<int>(std::floor(q.x)), py = static_cast<int>(std::floor(V.row(q)));
+            if (so.depth(px, py) > V.depth(q) + 0.25) {
+                reach = std::min(span, t + further);
                 break;
             }
         }
         Part part{sec.round, !ns, at(0), at(reach), sec.half, sec.height, in.side, static_cast<uint8_t>(in.design == 1 ? 1 : 0)};
         inside.push_back(part);
         // beyond the edge, as far as the line's own tile shows it on the screen (only a run from north to south rises
-        // over its edge on the screen: one from west to east meets its edge column for column)
+        // over its edge on the screen: one from west to east meets its edge column for column): the run of the ground that
+        // shows as many rows as the line rises
         if (ns) {
-            const double out = sec.height + sec.half + 2.0;
+            const double out = V.run_of_rows(sec.height + sec.half + 2.0);
             part.b = part.a;
-            part.a = in.side == kLineS ? V3{in.at, Y + out, z} : V3{in.at, -out, z};
+            part.a = in.side == kLineS ? V3{in.at, Y + out, z} : V3{in.at, back - out, z};
             beyond.push_back(part);
         }
     }
     const uint64_t id = b.seed;
     const auto draw = [&](const Part& q) {
         const int clip = q.clip;
+        // (by the pixel of the screen a point is drawn on)
         const auto cut = [=](const Surf& f) {
-            const int x = static_cast<int>(std::floor(f.p.x)), y = static_cast<int>(std::floor(f.p.y - f.p.z));
-            return (clip == kLineS && y >= static_cast<int>(Y)) || (clip == kLineN && y < 0) || (clip == kLineW && x < 0) || (clip == kLineE && x >= static_cast<int>(W));
+            return (clip == kLineS && f.sy >= static_cast<int>(Y)) || (clip == kLineN && f.sy < 0) || (clip == kLineW && f.sx < 0) || (clip == kLineE && f.sx >= static_cast<int>(W));
         };
+        // where a point lies along the line, in pixels of the screen as the line's own tiles count them: a column, or the
+        // row of the ground under it
+        const auto along_of = [=](const Surf& f) { return static_cast<int>(std::floor(q.along_x ? f.p.x : V.row(V3{f.p.x, f.p.y, 0}))); };
         if (q.round) {
             // a pipe in the colours of the line: copper that browns and then greens along its top with the years, or iron
             // that rusts from below, in runs along it as the line's own do
@@ -131,7 +160,7 @@ int inlets(const Scale& S, Solids& so, const Building& b, const Look& look) {
                 if (cut(f)) return Paint{kAir, 0};
                 if (look.snowy && f.n.z > 0.72) return Paint{kSnow, 7};
                 const int up = f.n.z > 0.55 ? 2 : (f.n.z > -0.1 ? 1 : 0);
-                const uint64_t h = hash3(id ^ 0x71ull, floor_div(static_cast<int>(std::floor(q.along_x ? f.p.x : f.p.y)) + 4096, run), 71);
+                const uint64_t h = hash3(id ^ 0x71ull, floor_div(along_of(f) + 4096, run), 71);
                 const int tone = (q.along_x ? on_drum(f) : f).band;
                 uint8_t ramp = copper ? static_cast<uint8_t>(kPipeCopper) : static_cast<uint8_t>(kPipeIron);
                 if (copper && look.weather == 1) ramp = up == 2 && (h & 7) == 0 ? kPipeGreen : kPipeBrown;
@@ -142,16 +171,19 @@ int inlets(const Scale& S, Solids& so, const Building& b, const Look& look) {
             });
             return;
         }
-        // a conduit: its casing, ribbed, in the colours of the line; the channel along its top dark where it goes in
-        const V3 lo{std::min(q.a.x, q.b.x) - (q.along_x ? 0.0 : q.half), std::min(q.a.y, q.b.y) - (q.along_x ? q.half : 0.0), 0};
-        const V3 hi{std::max(q.a.x, q.b.x) + (q.along_x ? 0.0 : q.half), std::max(q.a.y, q.b.y) + (q.along_x ? q.half : 0.0), q.height};
+        // a conduit: its casing, ribbed, in the colours of the line; the channel along its top dark where it goes in. Its
+        // top shows as many rows of the screen across as the line's own casing (which lies in the view of the lines): on
+        // a run from west to east, the run of the ground that shows them
+        const double deep = q.along_x ? V.run_of_rows(q.half) : q.half;
+        const V3 lo{std::min(q.a.x, q.b.x) - (q.along_x ? 0.0 : q.half), std::min(q.a.y, q.b.y) - (q.along_x ? deep : 0.0), 0};
+        const V3 hi{std::max(q.a.x, q.b.x) + (q.along_x ? 0.0 : q.half), std::max(q.a.y, q.b.y) + (q.along_x ? deep : 0.0), q.height};
         const double mid_x = (lo.x + hi.x) / 2, mid_y = (lo.y + hi.y) / 2;
         const int rib = 4;
         so.box(lo, hi, [=](const Surf& f) -> Paint {
             if (cut(f)) return Paint{kAir, 0};
-            const int along = static_cast<int>(std::floor(q.along_x ? f.p.x : f.p.y));
+            const int along = along_of(f);
             if (f.face == Face::top) {
-                const double across = q.along_x ? f.p.y - mid_y : f.p.x - mid_x;
+                const double across = q.along_x ? V.rows_back(f.p.y - mid_y) : f.p.x - mid_x;  // in pixels of the screen
                 if (std::fabs(across) < S.pick(0.6, 1.0, 1.0)) return Paint{kConduitDark, 2};  // the channel, unlit
                 int tone = across < -q.half + 1 ? 7 : (across > q.half - 1 ? 3 : 6);
                 if (floor_mod(along, rib) == 0 && std::fabs(across) <= q.half - 1) tone -= 1;
@@ -166,12 +198,14 @@ int inlets(const Scale& S, Solids& so, const Building& b, const Look& look) {
     return first_beyond;
 }
 
-Image drawn_object(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, const std::vector<Inlet>& inlets) {
+Image drawn_object(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, const std::vector<Inlet>& inlets,
+                   bool first_view) {
     const ObjectDef* d = object_def(s.kind);
-    Pic p(S.T * s.w, S.T * s.h, S.px(d->info.reach));
+    Pic p(S.T * s.w, S.T * s.h, S.px(d->info.reach) + (first_view ? S.T * s.h : 0));
     Look look = look_of(tint, weather, frame, s.seed);
     look.tile = S.T;
     look.inlets = inlets;
+    look.first_view = first_view;
     d->draw(S, p, s, look);
     return render(p.c, inks, sprite_smoothing(S.T));
 }
@@ -289,6 +323,12 @@ Image draw_object(const Building& b, const Tint& tint, uint64_t map_seed, int we
     const Building s = settled_object(b, map_seed);
     if (!object_def(s.kind)) return Image{};
     return drawn_object(scale_of(tile), s, tint, building_inks(tint), weather, frame);
+}
+
+Image draw_object_first_view(const Building& b, const Tint& tint, uint64_t map_seed, int weather, int frame, int tile) {
+    const Building s = settled_object(b, map_seed);
+    if (!object_def(s.kind)) return Image{};
+    return drawn_object(scale_of(tile), s, tint, building_inks(tint), weather, frame, {}, true);
 }
 
 std::vector<Box> object_ground(const Building& b) { return {{b.x, b.y, b.x + b.w, b.y + b.h}}; }

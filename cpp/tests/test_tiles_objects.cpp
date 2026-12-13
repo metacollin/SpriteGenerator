@@ -9,6 +9,10 @@
 //    at most two high but on its back row; by day the glass of a lantern shows the sky (pale panes in a dark frame,
 //    in two tones), at dusk its light; the grime of objects reads as moss or dirt in every biome (an olive of little
 //    colour, never the teal of the moss of the ground at dusk)
+//  * objects_view: every object is drawn in the view of what stands (tops at a half, as houses are): a crate of side c
+//    shows c + c / 2 rows, a drum of radius r and height h shows h + r, a machine that is a lone box its front as many
+//    rows as it is high and its top half as many as it is deep, at 16, 24 and 32; every kind tells of its tops as
+//    ellipses half as deep as they are wide and of what faces the south as circles, where the view shows them
 //  * objects_loop: a lamp lit at dusk flickers in a loop of kSmokeFrames frames (frame 8 is frame 0); a boiler lets
 //    off steam and an engine turns in that loop in every world, every frame of it another, frame 8 frame 0, the
 //    flywheel itself moving; an object that does not move (a tank, a machine) has one frame, every frame alike; a
@@ -135,7 +139,7 @@ const char* const kYard =
     "object barrel 3 6 make drum count 2 paint red\n"
     "object lamp 6 5 make lantern\n"
     "object sign 7 7 2 1 shows arrow points west\n"
-    "object goods 11 6 3 2 high 3\n"
+    "object goods 11 6 3 1 high 3\n"
     "object goods 15 6 1 1 seed 9\n"
     "layer town\n"
     "2222222222222222222\n"
@@ -156,10 +160,10 @@ const char* const kPlant =
     "seed 4\n"
     "style classic\n"
     "details 0\n"
-    "object boiler 1 6 4 2 make lagged stack brick fire east\n"
-    "object tank 7 5 3 3 high 4 roof cone paint red\n"
+    "object boiler 1 7 4 1 make lagged stack brick fire east size large\n"
+    "object tank 7 6 3 2 high 4 roof cone paint red\n"
     "object engine 11 7 bed iron wheel west paint blue\n"
-    "object machine 15 6 3 2 body upright metal copper paint ochre\n"
+    "object machine 15 7 3 1 body upright metal copper paint ochre\n"
     "object machine 19 7\n"
     "layer works\n"
     "2222222222222222222222\n"
@@ -282,13 +286,15 @@ TEST_SUITE(objects_kinds) {
     wrong.kind = "crate", wrong.w = 1, wrong.h = 1, wrong.wall = 2;
     CHECK(!check_object(wrong, 8, 8, why) && has(why, "its make is 2"), "a make of crate that is not one: %s", why.c_str());
     // goods: a stack in front of another is lower than what stands there (a barrel, on the ground, counts as a crate),
-    // so nothing of the pile hides behind it; a single crate, lower than a tile is deep, may stand before anything
+    // so nothing of the pile hides behind it; a single crate, lower than a cell is deep, may stand before anything. (A
+    // pile lies on cells a metre square, two rows of them to a tile: a tile is two metres back.)
     int piles = 0, before = 0, hidden = 0;
     for (uint64_t seed = 1; seed <= 300; ++seed)
-        for (const auto& [w, h] : {std::pair<int, int>{3, 2}, std::pair<int, int>{2, 2}, std::pair<int, int>{1, 2}})
+        for (const int w : {3, 2, 1})
             for (int high = 0; high < 3; ++high) {
                 Building g;
-                g.kind = "goods", g.w = w, g.h = h, g.storeys = high, g.seed = seed;
+                g.kind = "goods", g.w = w, g.h = 1, g.storeys = high, g.seed = seed;
+                const int h = building_detail::goods_rows(g);
                 std::vector<int> tall(static_cast<std::size_t>(w * h), 0);  // how high each cell stands, in crates
                 for (const building_detail::Good& q : building_detail::plan_goods(g)) {
                     const std::size_t c = static_cast<std::size_t>(static_cast<int>(q.y) * w + static_cast<int>(q.x));
@@ -305,12 +311,13 @@ TEST_SUITE(objects_kinds) {
     CHECK(before > 0 && hidden == 0, "goods: of %d stacks of two or more before another, in %d piles, %d are as high as what stands behind them",
           before, piles, hidden);
     // goods: crates stand three high only on the back row of a pile two rows deep, with something before them; two high
-    // elsewhere (three in the open, alone or in a pile of one row, look like a pillar)
+    // elsewhere (three in the open, alone, look like a pillar)
     int threes = 0, pillars = 0;
     for (uint64_t seed = 1; seed <= 300; ++seed)
-        for (const auto& [w, h] : {std::pair<int, int>{3, 2}, std::pair<int, int>{2, 2}, std::pair<int, int>{1, 2}, std::pair<int, int>{3, 1}, std::pair<int, int>{2, 1}}) {
+        for (const int w : {3, 2, 1}) {
             Building g;
-            g.kind = "goods", g.w = w, g.h = h, g.storeys = 2, g.seed = seed;
+            g.kind = "goods", g.w = w, g.h = 1, g.storeys = 2, g.seed = seed;
+            const int h = building_detail::goods_rows(g);
             const std::vector<building_detail::Good> pile = building_detail::plan_goods(g);
             std::vector<int> taken(static_cast<std::size_t>(w * h), 0);
             for (const building_detail::Good& q : pile) taken[static_cast<std::size_t>(static_cast<int>(q.y) * w + static_cast<int>(q.x))] = 1;
@@ -384,6 +391,84 @@ TEST_SUITE(objects_kinds) {
                       static_cast<int>(style), tone, c.C, hue);
             }
         }
+}
+
+TEST_SUITE(objects_view) {
+    // Every object is drawn in the view of what stands, as houses are: a height shows as tall as it is, a run straight
+    // back on the ground half as long. (In the first view a run back showed as long as it is: a crate would be 2 c rows
+    // high, a drum h + 2 r.) The solid pixels of a drawing (its shadow and its smoothed edge aside) span:
+    const auto solid = [](const Image& img, int& x0, int& x1, int& y0, int& y1) {
+        x0 = y0 = 1 << 20, x1 = y1 = -1;
+        for (int y = 0; y < img.height; ++y)
+            for (int x = 0; x < img.width; ++x)
+                if (alpha(img.get(x, y)) == 255) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+    };
+    int machines = 0;
+    for (const int T : tile_sizes()) {
+        const Scale S = building_detail::scale_of(T);
+        const building_detail::Projection V = building_detail::object_view(S, Building{"crate", 0, 0, 1, 1});
+        CHECK(V.a == building_detail::kStandingTops && V.b == 1.0 && V.yf == T, "at %d: an object of one tile is seen with depth at %.2f, heights at %.2f, from row %.1f",
+              T, V.a, V.b, V.yf);
+        int x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+        // a crate of side c: c columns, and c + c / 2 rows (its front as high as it is, its top half as deep)
+        Building crate;
+        crate.kind = "crate", crate.w = crate.h = 1, crate.wall = 0, crate.storeys = 0, crate.seed = 5;
+        solid(draw_object(crate, Tint{0, 3, 0}, 1, 0, 0, T), x0, x1, y0, y1);
+        const double c = building_detail::crate_side(S);
+        CHECK(std::fabs((x1 - x0 + 1) - c) <= 1.5 && std::fabs((y1 - y0 + 1) - 1.5 * c) <= 1.5, "at %d: a crate of %.0f shows %d x %d pixels (%.0f x %.0f wanted)", T, c,
+              x1 - x0 + 1, y1 - y0 + 1, c, 1.5 * c);
+        // a drum of radius r and height h: 2 r columns, and h + r rows (its top an ellipse r rows deep, its foot the front
+        // half of one); its top, as it tells of it, r across and r / 2 down the screen, where the view shows it
+        Building drum;
+        drum.kind = "barrel", drum.w = drum.h = 1, drum.wall = 1, drum.storeys = 0, drum.paint = 1, drum.seed = 5;
+        solid(draw_object(drum, Tint{0, 3, 0}, 1, 0, 0, T), x0, x1, y0, y1);
+        const double r = S.d(9.0), h = S.d(28.8);
+        CHECK(std::fabs((x1 - x0 + 1) - 2 * r) <= 1.5 && std::fabs((y1 - y0 + 1) - (h + r)) <= 1.5, "at %d: a drum of radius %.1f, %.1f high, shows %d x %d pixels (%.1f x %.1f wanted)",
+              T, r, h, x1 - x0 + 1, y1 - y0 + 1, 2 * r, h + r);
+        const std::vector<building_detail::Round> top = building_detail::round_things(S, settled_object(drum, 1), 0);
+        const int M = object_reach("barrel", T);
+        CHECK(top.size() == 1 && std::fabs(top[0].r - r) < 1e-9 && std::fabs(top[0].ry - r / 2) < 1e-9 && std::fabs(top[0].y - (V.row(building_detail::V3{0, T * 0.5, h}))) < 1e-9 &&
+                  std::fabs(top[0].y - top[0].ry + M - y0) <= 1.0,
+              "at %d: the top of a drum is told at row %.1f, %.1f across and %.1f down (its first row drawn %d)", T, top.empty() ? 0.0 : top[0].y,
+              top.empty() ? 0.0 : top[0].r, top.empty() ? 0.0 : top[0].ry, y0 - M);
+        // a machine that is a lone box: as many rows of front as it is high, half as many of top as it is deep
+        for (uint64_t seed = 1; seed <= 400; ++seed) {
+            Building m;
+            m.kind = "machine", m.w = 2, m.h = 1, m.shape = 0, m.seed = seed * 31 + 7;
+            const Building ms = settled_object(m, 1);
+            const building_detail::MachinePlan p = building_detail::plan_machine(ms);
+            if (p.volumes.size() != 1 || p.volumes[0].kind != building_detail::MachinePlan::box) continue;
+            const building_detail::MachinePlan::Volume& v = p.volumes[0];
+            solid(draw_object(ms, Tint{0, 3, 0}, 1, 0, 0, T), x0, x1, y0, y1);
+            const double front = (v.z1 - v.z0) * T, deep = V.rows_back((v.y1 - v.y0) * T), wide = (v.x1 - v.x0) * T;
+            const int M2 = object_reach("machine", T);
+            const double foot = V.row(building_detail::V3{0, v.y1 * T, 0});
+            CHECK(std::fabs((x1 - x0 + 1) - wide) <= 2.0 && std::fabs((y1 - y0 + 1) - (front + deep)) <= 1.5 && std::fabs(y1 + 1 - M2 - foot) <= 1.0,
+                  "at %d: a machine that is a box %.1f wide, %.1f deep and %.1f high shows %d x %d pixels, its foot on row %d (%.1f x %.1f wanted, from row %.1f)", T, wide,
+                  (v.y1 - v.y0) * T, front, x1 - x0 + 1, y1 - y0 + 1, y1 + 1 - M2, wide, front + deep, foot);
+            ++machines;
+            break;
+        }
+    }
+    CHECK(machines == 3, "a machine that is a lone box was found at %d sizes of 3", machines);
+    // the round things every kind tells of: its tops (level circles) half as deep on the screen as they are wide, what
+    // faces the south (wheels, lamps, the ends of pins) as high as it is wide
+    int rounds = 0, wrong = 0;
+    for (const ObjectKind& k : object_kinds())
+        for (uint64_t seed = 1; seed <= 12; ++seed) {
+            Building b;
+            b.kind = k.name;
+            b.w = k.min_w + static_cast<int>(seed % static_cast<uint64_t>(k.max_w - k.min_w + 1));
+            b.h = k.min_h + static_cast<int>((seed / 2) % static_cast<uint64_t>(k.max_h - k.min_h + 1));
+            b.seed = seed * 7717 + 3;
+            for (const int T : tile_sizes())
+                for (const building_detail::Round& r : building_detail::round_things(building_detail::scale_of(T), settled_object(b, 1), 0)) {
+                    ++rounds;
+                    const double want = r.what == building_detail::Round::top ? r.r * building_detail::kStandingTops : r.r;
+                    if (std::fabs(r.ry - want) > 1e-9 && ++wrong <= 6) CHECK(false, "a %s at %d tells of a round thing %.2f across and %.2f down (%.2f wanted)", k.name, T, r.r, r.ry, want);
+                }
+        }
+    CHECK(rounds > 300 && wrong == 0, "%d round things told, %d of them not as the view of what stands shows them", rounds, wrong);
 }
 
 TEST_SUITE(objects_loop) {
@@ -473,7 +558,7 @@ TEST_SUITE(objects_maps) {
     CHECK(spec.objects.size() == 6 && spec.buildings.size() == 2, "the yard reads with %zu objects and %zu buildings", spec.objects.size(), spec.buildings.size());
     if (spec.objects.size() != 6) return;
     // a size left out is the kind's own; the choices as written
-    CHECK(spec.objects[0].w == 1 && spec.objects[0].h == 1 && spec.objects[4].w == 3 && spec.objects[4].h == 2 && spec.objects[3].w == 2,
+    CHECK(spec.objects[0].w == 1 && spec.objects[0].h == 1 && spec.objects[4].w == 3 && spec.objects[4].h == 1 && spec.objects[3].w == 2,
           "the sizes of the objects are read wrongly");
     const std::vector<Building>& read = spec.objects;
     CHECK(object_choice(read[1], "make") == 1 && object_choice(read[1], "paint") == 2 && object_choice(read[3], "points") == 1 && read[5].seed == 9 &&
@@ -505,7 +590,7 @@ TEST_SUITE(objects_maps) {
                   has(json, "\"kind\": \"sign\", \"x\": 7, \"y\": 7, \"w\": 2, \"h\": 1, \"shows\": \"arrow\", \"points\": \"west\""),
               "at %d: the JSON does not list the objects", T);
         CHECK(has(tmx, "<objectgroup") && has(tmx, "name=\"goods\" type=\"goods\" x=\"" + std::to_string(11 * T) + "\" y=\"" + std::to_string(6 * T) + "\" width=\"" +
-                                                       std::to_string(3 * T) + "\" height=\"" + std::to_string(2 * T) + "\"") &&
+                                                       std::to_string(3 * T) + "\" height=\"" + std::to_string(1 * T) + "\"") &&
                   has(tmx, "<property name=\"high\" value=\"3\"/>") && has(tmx, "nextobjectid=\"7\""),
               "at %d: the map for Tiled does not list the objects", T);
     }
@@ -556,20 +641,25 @@ TEST_SUITE(objects_maps) {
     const Wrong wrong[] = {
         {"object crate 19 1", "does not lie inside the map"},
         {"object crate 1 1 2 2", "is 2 x 2 tiles; a crate is 1 x 1 tiles"},
-        {"object goods 1 1 4 1", "are 4 x 1 tiles; goods are 1 x 1 to 3 x 2 tiles"},
+        {"object goods 1 1 4 1", "are 4 x 1 tiles; goods are 1 x 1 to 3 x 1 tiles"},
+        {"object goods 1 1 3 2", "are 3 x 2 tiles; goods are 1 x 1 to 3 x 1 tiles"},
         {"object anvil 1 1", "no kind of object called 'anvil'"},
         {"object lamp 1 1 make gas", "'gas' is not a make of a lamp"},
         {"object lamp 1 1 colour red", "'colour' is not a choice of a lamp"},
         {"object lamp 1 1 make", "has no value"},
         {"object crate 1 1 1", "size is two whole numbers"},
         {"object crate 7 2", "stands on a tile of the house at 6, 1"},
-        {"object goods 1 1 3 2\nobject barrel 3 2", "the barrel at 3, 2 stands on a tile of the goods at 1, 1"},
-        {"object boiler 1 1 5 1", "is 5 x 1 tiles; a boiler is 2 x 1 to 4 x 2 tiles"},
-        {"object engine 1 1 1 1", "is 1 x 1 tiles; an engine is 2 x 1 to 3 x 2 tiles"},
+        {"object goods 1 1 3 1\nobject barrel 3 1", "the barrel at 3, 1 stands on a tile of the goods at 1, 1"},
+        {"object boiler 1 1 5 1", "is 5 x 1 tiles; a boiler is 2 x 1 to 4 x 1 tiles"},
+        {"object boiler 1 1 4 2", "is 4 x 2 tiles; a boiler is 2 x 1 to 4 x 1 tiles"},
+        {"object boiler 1 1 size huge", "'huge' is not a size of a boiler"},
+        {"object engine 1 1 1 1", "is 1 x 1 tiles; an engine is 2 x 1 to 3 x 1 tiles"},
+        {"object tank 1 1 3 3", "is 3 x 3 tiles; a tank is 1 x 1 to 3 x 2 tiles"},
         {"object tank 1 1 high 5", "'5' is not a high of a tank"},
         {"object machine 1 1 body round", "'round' is not a body of a machine"},
         {"object engine 1 1 colour red", "'colour' is not a choice of an engine"},
-        {"object machine 1 1 5 3", "is 5 x 3 tiles; a machine is 1 x 1 to 4 x 3 tiles"},
+        {"object machine 1 1 5 3", "is 5 x 3 tiles; a machine is 1 x 1 to 4 x 2 tiles"},
+        {"object machine 1 1 4 3", "is 4 x 3 tiles; a machine is 1 x 1 to 4 x 2 tiles"},
     };
     for (const Wrong& w : wrong) {
         const std::string bad = "view top\nbuilding house 6 1 4 4\n" + std::string(w.line) + "\nlayer town\n" + std::string(20, '2') + "\n" + std::string(20, '2') + "\n" +
@@ -669,15 +759,15 @@ TEST_SUITE(objects_maps) {
         CHECK(read_map(kPlant, plant, error), "the yard of plant does not read: %s", error.c_str());
         if (plant.objects.size() == 5) {
             const std::vector<Building>& po = plant.objects;
-            CHECK(po[2].w == 3 && po[2].h == 1 && po[4].w == 2 && po[4].h == 2 && object_choice(po[1], "high") == 2 && object_choice(po[3], "body") == 1 &&
-                      object_choice(po[0], "fire") == 1,
+            CHECK(po[2].w == 3 && po[2].h == 1 && po[4].w == 2 && po[4].h == 1 && object_choice(po[1], "high") == 2 && object_choice(po[3], "body") == 1 &&
+                      object_choice(po[0], "fire") == 1 && object_choice(po[0], "size") == 1,
                   "the sizes or choices of the plant are read wrongly");
             const std::string text = write_map(plant);
             MapSpec back;
             CHECK(read_map(text, back, error) && back.objects == plant.objects && back.lines.size() == 1 && back.lines[0].on == plant.lines[0].on,
                   "the yard of plant does not read back as the same map: %s", error.c_str());
-            CHECK(has(text, "object boiler 1 6 4 2 make lagged stack brick fire east\n") && has(text, "object engine 11 7 bed iron wheel west paint blue\n") &&
-                      has(text, "object machine 19 7\n") && has(text, "object tank 7 5 3 3 high 4 roof cone paint red\n"),
+            CHECK(has(text, "object boiler 1 7 4 1 make lagged stack brick fire east size large\n") && has(text, "object engine 11 7 bed iron wheel west paint blue\n") &&
+                      has(text, "object machine 19 7\n") && has(text, "object tank 7 6 3 2 high 4 roof cone paint red\n"),
                   "the plant as text:\n%s", text.c_str());
             const LineGrid g = line_grid(plant, 0);
             CHECK(g.mask(11, 8) == (kLineN | kLineE) && g.mask(13, 8) == (kLineN | kLineW) && g.mask(12, 8) == (kLineE | kLineW),
@@ -690,7 +780,7 @@ TEST_SUITE(objects_maps) {
                     const long diff = differing_pixels(b.picture(f), render_map(plant, f));
                     CHECK(diff == 0, "the plant at %d, frame %d: baked and drawn whole differ in %ld pixels", T, f, diff);
                 }
-                CHECK(has(baked_json(b, "plant"), "\"kind\": \"boiler\", \"x\": 1, \"y\": 6, \"w\": 4, \"h\": 2, \"make\": \"lagged\", \"stack\": \"brick\", \"fire\": \"east\""),
+                CHECK(has(baked_json(b, "plant"), "\"kind\": \"boiler\", \"x\": 1, \"y\": 7, \"w\": 4, \"h\": 1, \"make\": \"lagged\", \"stack\": \"brick\", \"fire\": \"east\", \"size\": \"large\""),
                       "at %d: the JSON does not list the boiler with its choices", T);
             }
         } else {

@@ -657,8 +657,8 @@ tiles, and the building is designed for that rectangle as a whole, then
 drawn over the ground and cut into tiles when the map is baked.
 
 The scale is that of the tiles, and close to the proportions of the towns of
-16-bit role-playing games: a tile of 32 pixels is about a metre, a person
-would be a tile wide and one and a half high, a storey is two tiles of
+16-bit role-playing games: a tile of 32 pixels is about a metre across, a
+person would be a tile wide and one and a half high, a storey is two tiles of
 front, a door is a tile wide and one and a half high, and a roof shows two
 to four tiles. The rectangle holds all that is seen of a building from above
 and in front, its roofs and below them its fronts; what a house leaves of it
@@ -666,18 +666,40 @@ is its garden, where the ground shows and the things of the detail layer
 grow. Its shadow, the step before its door and the smoke of its chimney
 reach a little beyond it.
 
-Every building is seen as the ground is: from above, with what stands up
-seen from the front, and a pixel of height lifts a point a pixel up the
-screen. A wall that faces the front shows its face straight on, a wall that
-faces east or west is not seen, and a roof shows its slopes as seen from
-above. A ridge that runs along the front is a line across the screen; a
-gable that faces the front stands straight on, with the ridge and the eaves
-running from it straight up the screen. The roofs of towers are cones and
-pyramids seen from above. The stack of a hall is a cylinder (see Objects and
-machines): its top is a whole ring round its mouth, its bands of stone and
-courses of brick are the front halves of circles, as the edge of its crown
-is, its foot follows the slope of the roof it stands on, and its shade falls
-on the roof by the light that casts every other shadow.
+**The view of what stands.** Houses and objects are seen from the south and
+from above with their tops at a half ("flat tops, tall walls"): a height and
+a width show as they are, a run straight back on the ground half as long.
+So a tile of the rectangle of a house or an object holds a metre of ground
+across and two metres back; the top of a box shows half as deep as the box
+is, its front as tall; a level circle (the top of a tower, of a tank or a
+barrel, a ring rail) is an ellipse twice as wide as it is deep, and the
+bands and courses round a round thing are the front halves of such
+ellipses; a wheel that stands facing the south is a circle. A point x across,
+y back on the ground and z up shows at column x and row yf + (y - yf) / 2 - z,
+where yf is the front edge of its rectangle: the view is anchored there, so a
+footprint shrinks toward its front and the foot of a front on that edge
+stands where the map has it. Everything that turns a point into a row of the
+screen, or compares how near two points are, goes through that one view
+(`Projection` in `solids.hpp`). Shadows fall as the poles cast theirs, 0.4 of
+the height to the east and 0.2 of it to the south on the screen, in two
+steps, and the tones of faces lie in the bands they were designed in (a
+front a tone lighter than a face to the east). The halls, ramparts and
+modules (and the stack of a hall) and the lines are still drawn as
+everything was at first, with the ground in full (a pixel of height lifts a
+point a pixel up the screen, and a run back on the ground shows as long as it
+is), until they are built for the view of what stands.
+
+A wall that faces the front shows its face straight on, a wall that faces
+east or west is not seen, and a roof shows its slopes as seen from above. A
+ridge that runs along the front is a line across the screen; a gable that
+faces the front stands straight on, with the ridge and the eaves running
+from it straight up the screen. The roofs of towers are cones and pyramids
+seen from above. The stack of a hall is a cylinder (see Objects and
+machines), in the view of its hall: its top is a whole ring round its mouth,
+its bands of stone and courses of brick are the front halves of circles, as
+the edge of its crown is, its foot follows the slope of the roof it stands
+on, and its shade falls on the roof by the light that casts every other
+shadow.
 
 ![A town at the scale of its houses](docs/tiles/town.png)
 
@@ -702,21 +724,14 @@ chooses. Buildings may not stand on the same tiles.
 
 #### Houses
 
-Houses are seen from the south and from above with their tops at a half: a
-run straight back on the ground shows half as long as it is, a height and a
-width as they are. So a tile of a house's rectangle holds a metre of ground
-across and two metres back; the top of a block shows half as deep as the
-block is, its walls stand at their full height, and a round tower stands on
-an ellipse twice as wide as it is deep. The view is anchored at the front
-edge of the rectangle, so the footprint of a house shrinks toward its front
-and the foot of a front on that edge stands where the map has it. Houses are
-laid out in metres, by constants that can be retuned together: the walls of
-a storey are 2 metres high (of two, 3.7), roofs rise 0.9 of their run and
-the roofs of towers 1.75, the eaves reach an eighth of a metre past the
-walls, a main block is 2.5 to 4.5 metres deep (4 of two storeys), wings
-stand 2 to 4.5 metres out before it. The objects, the lines and the other
-buildings are still seen with their ground in full; the shadows of all of
-them fall alike on the screen (below).
+Houses are seen in the view of what stands (above): the top of a block
+shows half as deep as the block is, its walls stand at their full height,
+and a round tower stands on an ellipse twice as wide as it is deep. Houses
+are laid out in metres, by constants that can be retuned together: the
+walls of a storey are 2 metres high (of two, 3.7), roofs rise 0.9 of their
+run and the roofs of towers 1.75, the eaves reach an eighth of a metre past
+the walls, a main block is 2.5 to 4.5 metres deep (4 of two storeys), wings
+stand 2 to 4.5 metres out before it.
 
 A house is a few volumes on a plan. A small grammar grows the plan from the
 seed and the rectangle: a main block of one or two storeys, and as the plan
@@ -761,7 +776,7 @@ mirrored pairs, and its porch, wing behind and chimney stand on its axis. An
 should.
 
 The volumes are solids (see Objects and machines), drawn in the view of
-houses: walls whose tops follow their roofs, and roofs made of planes, each of which
+what stands: walls whose tops follow their roofs, and roofs made of planes, each of which
 knows where a point lies on it, along its eaves and up the slope from them.
 A roof whose ridge runs along the front and a hip are prisms; a gable that
 faces the front and a lean-to are slabs, so that the gable's triangle of
@@ -789,8 +804,8 @@ part shades another where it stands between it and the light (a tower, a
 chimney). A slope that faces the north is steeper than the view and is not
 seen. Their shadow falls as the objects' and the poles' do, 0.4 of the
 height to the east and 0.2 of it to the south on the screen, in two steps:
-the light of the view of houses is set so that it does (on their ground,
-which shows at a half, it falls 0.4 of the height to the south).
+the light of the view of what stands is set so that it does (on their
+ground, which shows at a half, it falls 0.4 of the height to the south).
 
 Each front has a place for a window on every tile of it, laid about its
 middle, or about the door (an odd number then, the door in the middle one).
@@ -883,8 +898,10 @@ line: the usual rule of autotiles.
 **What a tile may know.** Inside a tile the runs meet at its **node**: in the
 middle of the tile across and, for a line that stands up, low in it (on row
 25 of 32 for a fence), so that a post standing there stays in its own tile.
-What stands is seen as the objects are: a point z pixels above the ground at
-row gy is drawn on row gy - z. A tile is drawn from two kinds of pieces:
+A line is still seen as everything that stood was at first, with its ground
+in full: a point z pixels above the ground at row gy is drawn on row gy - z
+(lines come into the view of what stands in a later step). A tile is drawn
+from two kinds of pieces:
 
 * its **node**: what the tile draws by itself from its own mask and fitting (a
   post, a junction box, the curve of a track); it stays inside the tile, as
@@ -1030,22 +1047,26 @@ machines in the look of a station. A map lists them after its keys:
 
 ```
 object crate 4 7 stack 2
-object goods 9 7 3 2 high 3
+object goods 9 7 3 1 high 3
 object sign 14 8 shows arrow points east
-object boiler 2 12 4 2 make riveted stack brick
-object machine 8 12 3 2 body upright
+object boiler 2 12 4 1 make riveted stack brick size large
+object machine 8 12 3 1 body upright
 object console 3 20 2 1 screens row shows grid
 object rack 6 20 3 1 rule 30 light lime
-object antenna 10 19 2 2 make mast
+object antenna 10 20 2 1 make mast
 object coil 14 20
-object machine 17 19 2 2 make station
+object machine 17 20 2 1 make station
 ```
 
 that is the kind, the top left tile, the width and the height in tiles if
 they are not the kind's own, then any of the kind's choices and `seed`. What
 a map leaves out, the seed chooses, in a fixed order and the same at every
 size of tile. The rectangle of an object is the ground it stands on: no
-building, no other object and no pole may stand on those tiles. What stands
+building, no other object and no pole may stand on those tiles. Objects are
+seen in the view of what stands, as houses are (see Buildings): a tile of
+their ground is a metre across and two metres back, so most kinds stand on
+one row of tiles, and what is less than two metres deep stands at the front
+of it, its height over the back of it on the screen. What stands
 up is drawn above the rectangle, as high as the kind reaches (`reach`: 96
 pixels at 32 for most kinds, 112 for a boiler with its stack and steam, 144
 for a tank of 4 m, 128 for a machine, 160 for an antenna and for a coil with
@@ -1062,25 +1083,26 @@ sign) keeps no more than its own pixels clear.
 | `barrel` | 1 x 1 | barrels 0.6 m across and 0.9 m high, of staves with hoops or an iron drum, one or two to a tile | `make` (`staves`, `drum`), `count` (`1`, `2`), `paint` (of a drum: `green`, `blue`, `red`, `ochre`) |
 | `lamp` | 1 x 1 | a street lamp 2.8 m high: a lantern on an iron post with a bar for a ladder, or an electric lamp, a globe at the end of an arm. By day the glass of the lantern shows the sky, pale panes in a dark frame, in two tones; lit at dusk, its light flickering a little in the loop of eight frames | `make` (`lantern`, `electric`) |
 | `sign` | 1 x 1 on one post, 2 x 1 on two | a board that shows an arrow, bars or nothing; never letters | `shows` (`arrow`, `bars`, `blank`), `points` (`east`, `west`), `paint` (`green`, `blue`, `red`, `ochre`) |
-| `goods` | 1 x 1 to 3 x 2 (its own size 3 x 2) | crates, barrels and sacks: crates three high only on the back row of a pile two rows deep, two elsewhere | `high` (`1`, `2`, `3`: the highest stack) |
-| `boiler` | 2 x 1 to 4 x 2 (its own size 3 x 1), lying east and west | a drum on a firebox of brick with a coping of stone, its seams and rows of rivets round it and along it; a stack at one end on its smokebox; a steam dome; a panel of rectangular meters (three, or one at 16 pixels); a valve on its front with a red hand wheel of four spokes facing the south; a safety valve with its lever and weight on top, which lets off steam in the loop of eight frames; the door of the fire near the other end, which glows at dusk | `make` (`riveted`: plates of iron; `lagged`: boards bound with brass), `stack` (`iron`: rings riveted; `brick`: banded with stone as a hall's), `fire` (`west`, `east`: the end of the door) |
-| `tank` | 1 x 1 to 3 x 3 (its own size 2 x 2) | an upright tank on four legs, cross-braced in the planes that face the south (those facing east and west would lie along the legs on the screen); courses of plates riveted along their laps, the front halves of circles; a ladder up its south face from the ground through its railing; a railing round its top, posts and a ring rail, a circle on the screen; a square hatch where the ladder comes up | `high` (`2`, `3`, `4`: metres to the top of the railing), `roof` (`flat`, `cone`, `dome`), `paint` (`green`, `blue`, `red`, `ochre`) |
-| `engine` | 2 x 1 to 3 x 2 (its own size 3 x 1) | a steam engine on a bed: a cylinder lying east and west, banded with brass, on a block, a steam chest on it; guides, the piston rod, the crosshead and the connecting rod to a crank pin on a spoke of the flywheel; the flywheel stands in a plane that faces the south, so it is a circle, its lower part in a slot of the bed | `bed` (`stone`, `iron`), `wheel` (`east`, `west`), `paint` (`green`, `blue`, `red`, `ochre`) |
-| `machine` | 1 x 1 to 4 x 3 (its own size 2 x 2) | a machine generated whole (see below), of the works or in the look of a station | `body` (`box`, `upright`, `lying`), `metal` (`iron`, `copper`, `brass`), `paint` (`green`, `blue`, `red`, `ochre`), `make` (`works`, `station`: not left to the seed; a machine is of the works unless its map says otherwise) |
-| `console` | 1 x 1 to 3 x 2 (its own size 2 x 1) | a desk 0.7 m high at its front whose top slopes up to a back of 1.75 m (2.2 m on one two tiles deep) that holds the screens; keys in rows on the slope, a few lit; a kick plate along its foot | `screens` (`wide`: one wide one; `row`: three and more), `shows` (`text`, `trace`, `grid`), `light` (`cyan`, `amber`, `lime`), `make` (`light`, `dark`: its plating) |
+| `goods` | 1 x 1 to 3 x 1 (its own size 3 x 1) | crates, barrels and sacks on cells a metre square, two rows of them to a tile: crates three high only on the back row, with something before them, two on the front row | `high` (`1`, `2`, `3`: the highest stack) |
+| `boiler` | 2 x 1 to 4 x 1 (its own size 3 x 1), lying east and west | a drum on a firebox of brick with a coping of stone, its seams and rows of rivets round it and along it; a stack at one end on its smokebox; a steam dome; a panel of rectangular meters (three, or one at 16 pixels); a valve on its front with a red hand wheel of four spokes facing the south; a safety valve with its lever and weight on top, which lets off steam in the loop of eight frames; the door of the fire near the other end, which glows at dusk | `make` (`riveted`: plates of iron; `lagged`: boards bound with brass), `stack` (`iron`: rings riveted; `brick`: banded with stone as a hall's), `fire` (`west`, `east`: the end of the door), `size` (`small`: a drum 0.75 m across on a firebox 0.8 m deep; `large`: 1.5 m on one 1.6 m deep) |
+| `tank` | 1 x 1 to 3 x 2 (its own size 2 x 1) | an upright tank on four legs, as many metres across as the smaller side of its ground (its width, or twice its tiles back), cross-braced in the planes that face the south (those facing east and west would lie along the legs on the screen); courses of plates riveted along their laps, the front halves of ellipses; a ladder up its south face from the ground through its railing; a railing round its top, posts and a ring rail, an ellipse on the screen as wide all round; a square hatch where the ladder comes up | `high` (`2`, `3`, `4`: metres to the top of the railing), `roof` (`flat`, `cone`, `dome`), `paint` (`green`, `blue`, `red`, `ochre`) |
+| `engine` | 2 x 1 to 3 x 1 (its own size 3 x 1) | a steam engine on a bed 1.25 m deep: a cylinder lying east and west, banded with brass, on a block, a steam chest on it; guides, the piston rod, the crosshead and the connecting rod to a crank pin on a spoke of the flywheel; the flywheel stands in a plane that faces the south, so it is a circle, its lower part in a slot of the bed | `bed` (`stone`, `iron`), `wheel` (`east`, `west`), `paint` (`green`, `blue`, `red`, `ochre`) |
+| `machine` | 1 x 1 to 4 x 2 (its own size 2 x 1) | a machine generated whole on the ground of its rectangle (see below), of the works or in the look of a station | `body` (`box`, `upright`, `lying`), `metal` (`iron`, `copper`, `brass`), `paint` (`green`, `blue`, `red`, `ochre`), `make` (`works`, `station`: not left to the seed; a machine is of the works unless its map says otherwise) |
+| `console` | 1 x 1 to 3 x 1 (its own size 2 x 1) | a desk 0.7 m high at its front whose top slopes up to a back that holds the screens; keys in rows on the slope, a few lit; a kick plate along its foot | `screens` (`wide`: one wide one; `row`: three and more), `shows` (`text`, `trace`, `grid`), `light` (`cyan`, `amber`, `lime`), `make` (`light`, `dark`: its plating), `size` (`small`: its back 1.75 m high, 0.9 m deep in all; `large`: 2.2 m, 1.7 m) |
 | `rack` | 1 x 1 to 4 x 1 (its own size 2 x 1) | a row of cabinets 2 m high (one, or three and more), each door with a bank of lights in eight rows, vents at its foot and a handle; a cable tray along the top | `rule` (`30`, `110`: the automaton of its lights), `light` (`cyan`, `amber`, `lime`), `doors` (`solid`, `mesh`), `make` (`light`, `dark`) |
-| `antenna` | 1 x 1 or 2 x 2 | a lattice mast of four legs that taper, cross-braced (4.7 m on two tiles, 3.4 m on one), a whip on a loading coil, or an array of rods of graded length in a frame on a pole; one light at the top that blinks | `make` (`mast`, `whip`, `array`), `light` (`red`, `amber`), `paint` (`plain`; `bands` of red and white) |
-| `coil` | 1 x 1 or 2 x 2 | a coil wound with fine turns of wire on an insulator and a base, a ring on top (2.2 m, 2.8 m on two tiles); arcs leap from the ring | `base` (`box`, `drum`), `wire` (`copper`, `brass`), `arcs` (`cyan`, `white`) |
+| `antenna` | 1 x 1 or 2 x 1 | a lattice mast of four legs that taper, cross-braced (4.7 m on two tiles, 3.4 m on one), a whip on a loading coil, or an array of rods of graded length in a frame on a pole; one light at the top that blinks | `make` (`mast`, `whip`, `array`), `light` (`red`, `amber`), `paint` (`plain`; `bands` of red and white) |
+| `coil` | 1 x 1 or 2 x 1 | a coil wound with fine turns of wire on an insulator and a base, a ring on top (2.2 m, 2.8 m on two tiles); arcs leap from the ring | `base` (`box`, `drum`), `wire` (`copper`, `brass`), `arcs` (`cyan`, `white`) |
 
-Goods are laid out by Eden growth: from a cell on the back row of the
-rectangle, each step takes a cell next to those taken, at random, until most
+Goods are laid out by Eden growth on cells a metre square, two rows of them
+to a tile of their rectangle (a tile is two metres back): from a cell on the
+back row, each step takes a cell next to those taken, at random, until most
 of it is taken, its front row too. The cells taken first hold the highest
-stacks, crates stand three high only on the back row of a pile two rows
-deep, with something before them, and two high elsewhere (three in the
-open, alone or in a pile of one row, look like a pillar), and a stack in
-front of another is lower than what stands there (a barrel, which stands on the ground, counts as one crate; a
-single crate is lower than a tile is deep and may stand before anything), so
-the pile falls toward the front and hides nothing behind it.
+stacks, crates stand three high only on the back row, with something before
+them, and two high on the front row (three in the open, alone, look like a
+pillar), and a stack in front of another is lower than what stands there (a
+barrel, which stands on the ground, counts as one crate; a single crate is
+lower than a cell is deep and may stand before anything), so the pile falls
+toward the front and hides nothing behind it.
 
 **The flywheel** turns once round in the loop of eight frames, so frame 8 is
 frame 0 and everything it drives comes round with it: the crank pin on its
@@ -1109,8 +1131,9 @@ whether it stands on the middle, never on its side: three cells and more a
 grille of louvres, a strap of rivets or a bank of meters; on the middle a
 meter, a hatch (two cells: one wide hatch, never two meters), or, once in a
 machine and in the middle column only, a valve with a hand wheel (standing
-out of its cell toward you and raised as far, so that it shows on its own
-cell and hides nothing of the rows above and under it); a pair of short runs
+out of its cell toward you and raised as many rows as that brings it down,
+so that it shows on its own cell and hides nothing of the rows above and
+under it); a pair of short runs
 off the middle pipes or straps; on a side volume (whose mirror
 image is the other side) grilles, straps and pipes only. A pipe runs down a
 face for two rows at least, to the foot of its volume, and where a side
@@ -1160,9 +1183,10 @@ the top of its reach (160 pixels at 32) that is the 64 pixels of
 building_reach.
 
 A *coil* is wound with fine turns of wire, each a level ring round it and so
-the front half of a circle on the screen, on an insulator and a base, with a
-ring on top: a torus whose hole is capped flush with its top, so that it
-shows a lit crest round a plain cap and no dark middle. Arcs leap from it,
+the front half of an ellipse on the screen, on an insulator and a base, with
+a ring on top: a torus whose hole is capped flush with its top, so that it
+shows a lit crest round a plain cap and no dark middle (at 16 pixels, where
+its top is a row or two inside the crest, one plain lit plate). Arcs leap from it,
 grown by diffusion-limited aggregation on a grid of cells a sixteenth of a
 tile (so they are the same at every size): from a few points of the ring's
 edge, walkers set off one after another from a circle round it, wander a
@@ -1183,7 +1207,7 @@ mirrored, their cells a row of rule 90 or 150, but the materials of a
 station: plating in plates half a tile square (light for iron, dark for
 copper, light with hazard trim for brass), vents for louvres, lit readouts
 for meters (panels round an upright drum, where a row of cells bends into the
-front half of a circle), strips that are lit only alone on the middle of a
+front half of an ellipse), strips that are lit only alone on the middle of a
 flat face, hazard stripes along a plinth, cables for pipes, lights in lime,
 cyan, crimson or amber for green, blue, red and ochre; no valve. On the
 middle of the body's face stands a core: a slot, upright on the middle (lit
@@ -1209,29 +1233,31 @@ end with a mark in its middle) stand on the middle, alone, or in rows of
 three or more; two drums side by side have plain tops; a hopper is heaped
 with grain rather than a dark mouth.
 
-Objects are built of solids, as the stack of a hall is: boxes, cylinders that
-stand or lie, round bars in any direction (braces, rungs, rods), cones,
-pyramids, domes, discs and rings, in a view: the objects' shows the ground in
-full (houses show theirs at a half: see Houses). A pixel shows the
-first point of a solid that its ray meets, coming from the viewer: a point z
-pixels up at depth gy is drawn z rows higher and keeps the depth gy + z, and
-only a nearer point may take its place, so a nearer part stays in front
-whatever the order the parts are drawn in. A level circle stays a circle: the
-head of a barrel, the top of a drum or a tank, a ring rail and the crown of a
-stack are whole circles, and the hoops, ribs, bands and courses round them
-are the front halves of circles; a wheel that stands in a plane facing the
-south is a circle too. The skin of a solid knows where each of its points
-lies on the surface, around and along, so boards, staves, hoops, plates,
-rivets and courses of brick follow the surface as it turns. Tones lie in
-bands by the angle to the light, which comes from the north-west above: a
-top is lit, the west of a round side lighter than its front, its east in
-shade; a drum lying east and west takes finer bands from its top to its foot
-and a line of highlight a little below its top, or it would read as a box.
-Metal catches a hard highlight where it turns the light toward the viewer,
-an outline holds an object against the ground, and where one part stands
-between the light and another, the other is shaded. Shadows fall on the
-ground as the poles' do, 0.4 of the height to the east and 0.2 of it to the
-south, in two steps, worked out ray by ray. Every object is drawn anew at 16,
+Objects are built of solids, as houses and the stack of a hall are: boxes,
+cylinders that stand or lie, round bars in any direction (braces, rungs,
+rods), cones, pyramids, domes, discs and rings, in the view of what stands
+(see Buildings). A pixel shows the first point of a solid that its ray
+meets, coming from the viewer, and keeps how near it is along the ray; only
+a nearer point may take its place, so a nearer part stays in front whatever
+the order the parts are drawn in. The head of a barrel, the top of a drum or
+a tank and a ring rail are level circles, so ellipses twice as wide as they
+are deep, and the hoops, ribs, bands and courses round them are the front
+halves of such ellipses; a wheel that stands in a plane facing the south is
+a circle. The skin of a solid knows where each of its points lies on the
+surface, around and along, so boards, staves, hoops, plates, rivets and
+courses of brick follow the surface as it turns; a line of a pixel that lies
+across a top (a rim, a seam, the slats of a grille, the edge of a hatch) is a
+row of the screen, and so are the seams along the top of a drum that lies,
+where it is seen from above. Tones lie in bands by the angle to the light, as
+the objects were designed: a top is lit, the west of a round side lighter
+than its front, its east in shade; a drum lying east and west takes finer
+bands from its top to its foot and a line of highlight a little below its
+top, or it would read as a box. Metal catches a hard highlight where it
+turns the light toward the viewer, an outline holds an object against the
+ground, and where one part stands between the light and another, the other
+is shaded. Shadows fall on the ground as the poles' do, 0.4 of the height to
+the east and 0.2 of it to the south on the screen, in two steps, worked out
+ray by ray. Every object is drawn anew at 16,
 24 and 32 pixels, and at 16 what would not read is left out (the brace of a
 crate, the boards of a barrel's head, the weave of a sack, rivets, the back
 braces of a tank). Wood greys and paint flakes with the weather, iron rusts,
@@ -1240,17 +1266,20 @@ in an olive of little colour that reads as such in every biome, and in frost
 snow lies on what faces up.
 
 The sample maps have objects where they belong: at the works, goods on the
-apron beside the doors of the halls, the way in and a tile either side of it
-clear, and in the yard a boiler, a tank, an engine and three machines in a
-row, their fronts on one line, off the walk to the bridge and the pit; a
-second copper main runs along in front of them (joined to the first at the
-edge of the yard), and a branch of a tile comes up from it to the middle of
-each one's front and runs on into it. The station (28 x 26 tiles) has a yard
-below its lower deck: two consoles, a machine of the station, a rack, a
-lattice mast, a coil, a second machine and a smaller antenna in a row, their
-fronts on one line, a tile apart (the coil two, for its arcs), off the deck
-that runs from north to south; a conduit runs along the yard in front of
-them, and a branch of a tile comes up from it into each but the antennas.
+apron beside the doors of the halls (a pile a tile deep, two rows of cells;
+the first hall that has room has one if the seed gives none), the way in and
+a tile either side of it clear, and in the yard a large boiler, a tank, an
+engine and three machines in a row, each on one row of tiles (a tank three
+metres across on two), their fronts on one line, off the walk to the bridge
+and the pit; a second copper main runs along in front of them (joined to the
+first at the edge of the yard), and a branch of a tile comes up from it to
+the middle of each one's front and runs on into it. The station (28 x 26
+tiles) has a yard below its lower deck: two consoles (the first large), a
+machine of the station, a rack, a lattice mast, a coil, a second machine and
+a smaller antenna in a row, each on one row of tiles, their fronts on one
+line, a tile apart (the coil two, for its arcs), off the deck that runs from
+north to south; a conduit runs along the yard in front of them, and a branch
+of a tile comes up from it into each but the antennas.
 
 A line that runs on into an object meets it. The line's own tile ends at the
 edge of the object's ground (see line_grid), and the object carries the line
@@ -1288,7 +1317,10 @@ In C++, `tiles/objects.hpp` has the kinds (`object_kinds()`,
 kinds a pipe or a conduit runs on into) and `object_frames`; `line_section`
 in `tiles/lines.hpp` says where a pipe or a conduit lies across its tile.
 `tilegen objects` writes every kind with all its choices at 32, 24 and 16
-pixels in four worlds and two styles, contact sheets of forty generated
+pixels in four worlds and two styles, every kind before and after the view of
+what stands at 32 pixels (`objects_views.png`: drawn with the ground in full,
+then with its tops at a half, on its ground; `draw_object_first_view` draws an
+object the first way), contact sheets of forty generated
 machines of ten sizes at 32 and at 16 pixels, of the works and of the
 station, the sample maps with objects at the three sizes (the works, the
 town, the mine, the station), and the loops of the lamps at dusk, of boilers
@@ -1566,17 +1598,23 @@ that share it.
   some 50 silhouettes at 16 pixels; over 300 houses no row of windows shows
   two lit alone as a mirrored pair. Maps with plans read back from text,
   what does not fit is refused naming the size it needs (which is enough),
-  and the town baked is the town drawn whole. In the view of houses
+  and the town baked is the town drawn whole. In the view of what stands
   (`houses_view`) a level circle is an ellipse twice as wide as it is deep,
   the top of a box shows half as deep and its front as tall, and the shadow
   of a post ends 0.4 of its height east and 0.2 south on the screen, as in the
-  view of the objects, which is still exactly what it was.
-* `solids` checks the solids in the view of the objects: a level circle at
-  height z is the circle on the ground moved up z rows, a band round an
-  upright cylinder is the front half of a circle, the nearer part stays
-  whatever the order the parts are drawn in, and shadows follow the rule of
-  the lines. `solids_stack` checks that on the middle column of the stack of
-  a hall a band of stone lies lower than at its sides by about the radius,
+  view of the halls, which is still exactly what it was.
+* `solids` checks the solids in the view of what stands: a level disc shows
+  exactly the pixels whose ground lies within its radius, an ellipse twice
+  as wide as it is deep, and at height z the same ellipse moved up z rows; a
+  band round an upright cylinder is the front half of that ellipse; the
+  nearer part stays whatever the order the parts are drawn in; shadows
+  follow the rule of the lines on the screen; a disc open but for a ring (a
+  ring rail) keeps the light off only under its ring, and its shadow is a
+  ring; a box shows half as many rows of top as it is deep and as many of
+  front as it is high, in the bands of the light of the tones (up 7, west 6,
+  south 4, east 3); and the view of the halls is still the first one, to the
+  bit. `solids_stack` checks that on the middle column of the stack of a
+  hall a band of stone lies lower than at its sides by about the radius,
   that its foot follows the slope of the roof, that its crown is whole and
   its shade falls on the roof away from the light.
 * `objects_kinds` draws every kind of object with every choice and size at
@@ -1586,10 +1624,16 @@ that share it.
   buildings, stands on its ground tiles, comes out the same twice, and is as
   high and as wide in tiles at every size (its choices do not depend on the
   size). Over 2700 piles of goods, no stack of two or more stands before
-  anything as high, and three crates stand only on the back row of a pile
-  two rows deep, with something before them. By day the
+  anything as high, and three crates stand only on the back row of a pile,
+  with something before them. By day the
   panes of a lantern are pale and in two tones, at dusk warm; the grime of
-  objects reads as moss or dirt in every biome. `objects_loop` checks that a
+  objects reads as moss or dirt in every biome. `objects_view` checks that
+  every object is drawn in the view of what stands: at 16, 24 and 32 pixels a
+  crate of side c shows c + c / 2 rows, a drum of radius r and height h shows
+  h + r, a machine that is a lone box shows its front as many rows as it is
+  high and its top half as many as it is deep, and every kind tells of its
+  tops as ellipses half as deep as they are wide and of what faces the south
+  as circles. `objects_loop` checks that a
   lamp lit at dusk flickers in a loop of eight frames, that a boiler and an
   engine move in every world with eight different frames, frame 8 frame 0,
   the flywheel itself turning, and that what does not move (a tank, a
@@ -1609,12 +1653,14 @@ that share it.
   every size), and at 16 pixels every solid pixel, and that no two seeds
   make the same machine. `objects_motifs` checks every kind over
   many seeds that no two round things that would stare stand side by side at
-  one height but in a row of three, that drums side by side have plain tops,
+  one height (within half the height of the taller on the screen: a top shows
+  half as high as it is wide) but in a row of three, that drums side by side have plain tops,
   and that drawn, the middle of every wheel and valve has the colour of its
   spokes or its rim, not a dot of its own.
 * The same suites check the plant of a station (`test_tiles_station.cpp`):
   the console, rack, antenna and coil with their sizes, refusals (an antenna
-  or a coil is square) and every choice, each of which changes the picture;
+  or a coil stands on 1 x 1 or 2 x 1 tiles) and every choice, each of which
+  changes the picture;
   that a machine is of the works unless its map says station, and one of the
   station has a core; that the banks of a rack are orbits of their rule on a
   ring of the width the room of a door allows, of a period of 2, 4 or 8; that
@@ -1626,7 +1672,7 @@ that share it.
   no row of a bank, or of a rack with all its banks, shows exactly two lit
   lights (in the plan and in the pixels at 16); a console shows one screen or
   three and more and no row of its keys two lit; an antenna one light; the
-  ring of a coil no dark middle; a core is a slot or a band on the middle;
+  ring of a coil no dark middle (read as an ellipse); a core is a slot or a band on the middle;
   at 16 at dusk no row of a machine of the station shows two lit marks. Machines
   of the station are their own mirror images and differ by seed. A map of
   every kind that takes lines, fed from every side, reads back and bakes as
@@ -1635,8 +1681,9 @@ that share it.
   the decks, the pit or its walk or before a door. Every end of a pipe or a
   conduit that runs on into an object, in the works, the station and that
   map at every size, meets it: the line's pixel at the edge of its tile, the
-  object's just across it. A puff of steam behind a stack is hidden where the
-  stack is nearer, one before it is not.
+  object's just across it; and along the edge the inlet begins where the
+  line begins, to a pixel, and goes no further than it. A puff of steam
+  behind a stack is hidden where the stack is nearer, one before it is not.
 * `lines_reach` checks the rule of lines (see Lines) piece by piece, for
   every kind, design and size, two styles, three worlds, two weathers, every
   frame, and every fitting and pattern: a node draws inside its tile as far

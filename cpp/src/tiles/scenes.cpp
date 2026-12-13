@@ -994,13 +994,29 @@ WorksLayout works_layout(uint64_t seed, const Staging& g) {
     taken.take(w.bridge - 1, 9, w.bridge + 2, m.H);
     WorksLayout out;
     // Goods on the apron by the door of a hall, to one side of it: the way in, a tile either side of the door, stays clear.
+    // Most halls have some; if the seed gives none, the first hall where they fit has a pile.
     {
         FeatureRng r(seed, salt("works_goods"));
-        for (const Building& h : t.buildings) {
-            const bool here = r.chance(0.75);
-            const bool left = r.chance(0.5);
-            const int wide = 2 + r.below(2), deep = 1 + r.below(2);
-            if (!here) continue;
+        struct Pile {
+            bool here, left;
+            int wide;
+        };
+        std::vector<Pile> piles;
+        bool any = false;
+        for (std::size_t k = 0; k < t.buildings.size(); ++k) {
+            Pile q;
+            q.here = r.chance(0.75);
+            q.left = r.chance(0.5);
+            q.wide = 2 + r.below(2);  // a pile two or three tiles wide, a tile deep (two rows of cells of a metre: a tile is two metres back)
+            any = any || q.here;
+            piles.push_back(q);
+        }
+        if (!any && !piles.empty()) piles.front().here = true;
+        for (std::size_t k = 0; k < t.buildings.size(); ++k) {
+            const Building& h = t.buildings[k];
+            const bool left = piles[k].left;
+            const int wide = piles[k].wide, deep = 1;
+            if (!piles[k].here) continue;
             const BuildingOpening door = building_openings(h, seed)[0];
             const int d0 = door.x0 / 32 - 1, d1 = (door.x1 - 1) / 32 + 1;  // the door's tiles, and one more each side
             for (const bool side : {left, !left}) {
@@ -1032,10 +1048,12 @@ WorksLayout works_layout(uint64_t seed, const Staging& g) {
             const char* kind;
             int w, h;
         };
+        // (a tile is a metre across and two back: a tank as many metres across as its rectangle is wide stands on half as
+        // many tiles back, a large boiler, an engine and most machines on one)
         const int boiler_w = 3 + r.below(2);
         const int tank = r.chance(0.3) ? 3 : 2;
-        std::vector<Want> wants = {{"boiler", boiler_w, 2}, {"tank", tank, tank}, {"engine", 3, 1}};
-        static const std::pair<int, int> kMachines[] = {{2, 2}, {3, 2}, {2, 1}, {1, 1}, {2, 3}};
+        std::vector<Want> wants = {{"boiler", boiler_w, 1}, {"tank", tank, (tank + 1) / 2}, {"engine", 3, 1}};
+        static const std::pair<int, int> kMachines[] = {{2, 1}, {3, 1}, {2, 1}, {1, 1}, {3, 1}};
         for (int k = 0; k < 3; ++k) {
             const auto& [mw, mh] = kMachines[r.below(5)];
             wants.push_back({"machine", mw, mh});
@@ -1064,7 +1082,9 @@ WorksLayout works_layout(uint64_t seed, const Staging& g) {
                 taken.take(x, y, x + want.w, y + want.h);
                 taken.take(col, front + 1, col + 1, front + 2);
                 placed.push_back({x, y, x + want.w, y + want.h});
-                out.objects.push_back(an_object(want.kind, x, y, want.w, want.h));
+                Building o = an_object(want.kind, x, y, want.w, want.h);
+                if (std::string(want.kind) == "boiler") *object_choice(o, "size") = 1;  // a large boiler
+                out.objects.push_back(o);
                 lower.set(col, front + 1);
                 break;
             }
@@ -1157,14 +1177,14 @@ StationLayout station_layout(uint64_t seed, const Staging& g) {
         }();
         const auto deck = [&](int i) { return col >= 0 && i >= col - 1 && i <= col + 2; };
         std::vector<Want> wants;
-        wants.push_back({"console", 2 + p.below(2), 1, {}});
-        wants.push_back({"machine", 2 + p.below(2), 2, {{"make", "station"}}});
+        // (a tile is a metre across and two back: each stands on one row of tiles)
+        wants.push_back({"console", 2 + p.below(2), 1, {{"size", "large"}}});
+        wants.push_back({"machine", 2 + p.below(2), 1, {{"make", "station"}}});
         wants.push_back({"rack", 3 + p.below(2), 1, {}});
-        wants.push_back({"antenna", 2, 2, {{"make", "mast"}}});
-        wants.push_back({"coil", 1 + p.below(2), 0, {}});
-        wants.back().h = wants.back().w;
+        wants.push_back({"antenna", 2, 1, {{"make", "mast"}}});
+        wants.push_back({"coil", 1 + p.below(2), 1, {}});
         wants.push_back({"console", 2, 1, {}});
-        wants.push_back({"machine", 2, 1 + p.below(2), {{"make", "station"}}});
+        wants.push_back({"machine", 2, 1, {{"make", "station"}}});
         wants.push_back({"antenna", 1, 1, {{"make", p.chance(0.5) ? "whip" : "array"}}});
         const int front = kStationH - 4, main_row = kStationH - 2;
         const auto ground_ok = [&](int i, int j) { return corners_on(m, i, j, 1u << kHull); };

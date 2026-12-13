@@ -4,10 +4,20 @@
 // share, as the buildings do.
 //
 // An object is drawn with solids (solids.hpp) on a Pic of its rectangle with
-// its kind's reach around it. Lengths are given for tiles of 32 pixels, where
-// a metre is 32 pixels, and scaled (S.d for the solids, S.px for whole
-// pixels), or chosen for each size where a scaled one would not read
-// (S.pick).
+// its kind's reach around it, in the view of what stands (object_view): its
+// tops at a half, anchored at the front edge of its rectangle, so that a tile
+// of its rectangle is a metre across and two back. Lengths are given for
+// tiles of 32 pixels, where a metre is 32 pixels, and scaled (S.d for the
+// solids, S.px for whole pixels), or chosen for each size where a scaled one
+// would not read (S.pick). A point of an object is placed in metres: x east
+// from the west edge of its rectangle, y south on the ground (its front edge
+// at y = S.T h, the back of its ground at y = -S.T h), z up; where it shows on
+// the screen, how deep a run of the ground shows and what a row of the screen
+// is on the ground are asked of the view, never worked out by hand. A pixel
+// is a pixel of the screen: a line of a pixel, or a pattern of a few, that
+// lies across a top (a rim, a seam, slats, the edge of a hatch) is as many
+// rows of the screen, a run of the ground of view.run_of_rows of them, so that
+// it reads as it did; sizes stay in metres.
 #pragma once
 
 #include <cstdint>
@@ -38,14 +48,22 @@ struct Look {
     uint64_t seed = 1;  // the object's own
     int tile = 32;      // the pixels to a tile it is drawn for (the grain of its rust and flaking)
     std::vector<Inlet> inlets;  // the lines that run on into it
+    bool first_view = false;    // drawn in the first view (the ground in full), to compare with the view of what stands
 };
+
+// The view an object is drawn in: the view of what stands, anchored at the
+// front edge of its rectangle (row S.T h of its picture).
+inline Projection object_view(const Scale& S, const Building& b) { return standing_view(static_cast<double>(S.T) * b.h); }
+// The view an object is drawn in, in a world: object_view, or the first view where the world asks for it.
+inline Projection view_of(const Scale& S, const Building& b, const Look& look) { return look.first_view ? hall_view() : object_view(S, b); }
 
 // A round thing of an object, where the screen shows it, in pixels of its
 // rectangle (for the checks that nothing looks back like a face): a wheel or
 // a valve, the top of an upright drum, the end of a drum, a hatch, a lamp.
 struct Round {
     enum What : uint8_t { wheel, top, end, hatch, lamp } what = wheel;
-    double x = 0, y = 0, r = 0;  // its middle and its radius on the screen
+    double x = 0, y = 0, r = 0;  // its middle and its radius across, on the screen
+    double ry = 0;               // its radius up and down the screen: a level circle (a top) half its radius, what faces the south its radius
     bool plain = true;           // a top or an end: no hole, cap or dot in its middle
     int spokes = 0;              // a wheel: its spokes, and how far they are turned (in turns)
     double turn = 0;
@@ -96,12 +114,25 @@ const ObjectDef& coil_def();
 const ObjectDef* object_def(std::string_view name);
 // A settled object drawn alone for tiles of S.T pixels, on a picture of its
 // rectangle with its kind's reach around it, with the inlets of the lines that
-// run on into it.
-Image drawn_object(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, const std::vector<Inlet>& inlets = {});
+// run on into it. In the first view (to compare), with S.T h more pixels
+// round it: it stands higher on the screen.
+Image drawn_object(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, const std::vector<Inlet>& inlets = {},
+                   bool first_view = false);
 // The round things of a settled object in a frame, for tiles of S.T pixels.
 std::vector<Round> round_things(const Scale& S, const Building& s, int frame);
 
 // ------------------------------------------------- what the kinds share --
+
+// Is a point of a level disc of radius r (u east and v south of its middle,
+// in pixels of the ground) within w pixels of its edge on the screen? The
+// disc shows as an ellipse, r across and view.rows_back(r) deep, and its rim
+// is w columns wide at its sides and w rows deep at its front and back.
+bool on_rim(const Projection& view, double u, double v, double r, double w);
+// A level ring round c (at its height), of radius r on the ground and as wide
+// as w pixels of the screen all round (w columns at its sides, w rows at its
+// front and back): a ring rail. Drawn as a disc that is open but for the ring,
+// to the rays and to the light. Returns the shape's number.
+int level_ring(Solids& so, V3 c, double r, double w, const Skin& skin);
 
 // The ramp of wood in the weather: new, worn (greyer), old (grey).
 inline uint8_t wood_of(const Look& look) { return static_cast<uint8_t>(kWood + std::clamp(look.weather, 0, 2)); }
@@ -134,14 +165,19 @@ void sack(const Scale& S, Solids& so, V3 foot, uint64_t id, const Look& look);
 double crate_side(const Scale& S);
 
 // One thing of a pile of goods: where it stands (the middle of its foot, in
-// tiles of the rectangle), on how much, and what it is.
+// metres east and south of the north-west corner of its ground: a tile is a
+// metre across and two back, and its cell, a metre square, is (floor(x),
+// floor(y)), of w across and goods_rows back), on how much, and what it is.
 struct Good {
     int what;     // 0 a crate, 1 a barrel, 2 a sack
-    double x, y;  // tiles
+    double x, y;  // metres
     int level;    // how many crates of its cell are under it
     int make, paint;
     uint64_t id;
 };
+// The cells of a pile of goods: a metre square, as many across as its
+// rectangle is tiles wide and twice as many back as it is tiles deep.
+inline int goods_rows(const Building& b) { return 2 * b.h; }
 // The goods of a settled object of kind goods (see objects.hpp), cell by
 // cell in the order the growth took them, each from the ground up: the same
 // at every size of tile.
@@ -182,18 +218,20 @@ Surf on_drum(const Surf& f);
 // `rim` pixels wide. Between the spokes it is open: what lies behind it shows.
 // Returns the shape's number.
 int spoked_wheel(Solids& so, V3 c, double R, double t, int spokes, double turn, double rim, double spoke, const Skin& metal);
-// Steam let off from a valve whose mouth is at (fx, fy) on the screen: puffs
-// that rise, swell and thin out, a new one every half of the loop of
-// kSmokeFrames frames, so that frame kSmokeFrames is frame 0. Drawn in the
-// inks of the smoke; it casts no shadow. Its puffs are round clouds over the
-// valve, whose mouth stands at depth gy on the ground: where a solid of `so`
-// stands nearer than a puff, the puff is hidden behind it.
-void steam(const Scale& S, Pic& p, double fx, double fy, int frame, const Solids& so, double gy);
+// Steam let off from a valve whose mouth is at `mouth` (where the view of
+// `so` shows it): puffs that rise, swell and thin out, a new one every half of
+// the loop of kSmokeFrames frames, so that frame kSmokeFrames is frame 0.
+// Drawn in the inks of the smoke; it casts no shadow. Its puffs are round
+// clouds on the screen over the valve, in the upright plane through its mouth
+// that faces the south, bulging toward the viewer as a ball does: where a
+// solid of `so` stands nearer than a puff, the puff is hidden behind it.
+void steam(const Scale& S, Pic& p, V3 mouth, int frame, const Solids& so);
 
 // The machine of a seed (see objects.hpp): its volumes and the cells of its
-// faces, in tiles of its rectangle (a tile a metre), so the same at every
-// size of tile. x runs east from the west edge of the rectangle, y south from
-// its north edge, z up; the middle of the machine is x = w / 2.
+// faces, in metres (a tile of its rectangle a metre across and two back), so
+// the same at every size of tile. x runs east from the west edge of the
+// rectangle, y south on the ground of the view (from -h at its back edge to h
+// at its front edge), z up; the middle of the machine is x = w / 2.
 struct MachinePlan {
     enum Kind : uint8_t { box, upright, lying, dome, cone, hopper, stack };
     enum Role : uint8_t { body, side, top, plinth, housing };
@@ -270,6 +308,7 @@ RackBank rack_bank(const Building& b);
 // pixels, px across and py down from the next.
 struct RackPixels {
     double x0 = 0, x1 = 0, y0 = 0, y1 = 0, H = 0;
+    int top = 0;  // the first row of the screen of the face of its cabinets
     int n = 1;
     double cw = 0;
     int lw = 1, lh = 1, px = 2, py = 2;
@@ -278,6 +317,7 @@ struct RackPixels {
     int by0 = 0;
 };
 RackPixels rack_pixels(const Scale& S, const Building& b);
+RackPixels rack_pixels(const Scale& S, const Building& b, const Projection& view);
 // The screens of a settled console (their columns, [x0, x1), on tiles of S.T
 // pixels): one wide one, or three and more; and its keys, row by row, 1 where
 // one is lit.

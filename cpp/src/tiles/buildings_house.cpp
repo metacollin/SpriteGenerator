@@ -26,7 +26,7 @@
 // skin takes it from there. A roof's skin lays the courses of its roofing on
 // each slope along the slope's eaves, by where each point lies on it.
 //
-// Houses are seen with their tops at a half (house_view in solids.hpp): a
+// Houses are seen with their tops at a half (standing_view in solids.hpp): a
 // run straight back on the ground shows half as long as it is, a height as
 // tall as it is, so a tile of the rectangle holds a metre of ground across and
 // two metres back, and a round tower stands on an ellipse twice as wide as it
@@ -184,7 +184,7 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
     P.w = s.w, P.h = s.h, P.plan = s.plan, P.parts = s.parts;
     // (in the view of houses, in tiles of the rectangle: across, its columns; down it, the ground under it, its front
     // edge at y = H)
-    const Projection V = house_view(s.h);
+    const Projection V = standing_view(s.h);
     const double W = s.w, H = V.ground(0, s.h).y;
     const bool sym = s.plan == 2 || s.plan == 3;
     const bool behind = has(s.parts, kBehind), annex = has(s.parts, kAnnex), porch = has(s.parts, kPorch), turret = has(s.parts, kTurret);
@@ -753,7 +753,7 @@ HousePlan plan_house(const Building& b) {
         }
     }
     // ---- the places of each front, and which have windows, by a rule that keeps a row its own mirror image
-    const Projection V = house_view(P.h);
+    const Projection V = standing_view(P.h);
     for (std::size_t k = 0; k < P.fronts.size(); ++k) {
         Plan::Front& fr = P.fronts[k];
         const Vol& v = P.volumes[static_cast<std::size_t>(fr.volume)];
@@ -914,7 +914,7 @@ struct World {
     TorusLayout L;
     Grid masses, fallen, swept, swept2, drifts, clumps;
     World(const Scale& s, const Building& bb, const Plan& p, const Tint& tint, int w)
-        : S(s), b(bb), P(p), V(house_view(p.h * s.T)), weather(w), L(patches_of(bb)) {
+        : S(s), b(bb), P(p), V(standing_view(p.h * s.T)), weather(w), L(patches_of(bb)) {
         const std::string_view biome = biome_of(tint).name;
         dusk = biome == "twilight";
         snowy = biome == "frost";
@@ -1236,7 +1236,7 @@ std::vector<Opening> openings_of(const Scale& S, const Plan& P, int volume, bool
     std::vector<Opening> out;
     const double T = S.T;
     const Vol& v = P.volumes[static_cast<std::size_t>(volume)];
-    const Projection V = house_view(P.h * T);
+    const Projection V = standing_view(P.h * T);
     const int foot = static_cast<int>(std::lround(V.row(V3{0, v.y1 * T, 0})));
     const int half = S.pick(4, 7, 9);
     for (const Plan::Front& fr : P.fronts) {

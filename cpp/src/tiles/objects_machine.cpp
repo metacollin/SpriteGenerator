@@ -21,8 +21,9 @@
 // straps, never two round things or two lone meters side by side, which would
 // look back like a pair of eyes.
 //
-// The plan is made in tiles (a tile a metre), so a machine is the same at
-// every size of tile; it is drawn anew for each.
+// The plan is made in metres, on the ground of the rectangle (a tile a metre
+// across and two back, as what stands is seen with its tops at a half), so a
+// machine is the same at every size of tile; it is drawn anew for each.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -117,6 +118,7 @@ void fill_cells(Plan::Face& f, bool middle, uint64_t salt, bool& valve_left, int
 MachinePlan plan_machine(const Building& b) {
     Plan p;
     p.w = b.w, p.h = b.h;
+    // (its ground in metres: W across, from y = -H at its back to y = H at its front, a tile two metres back)
     const double W = b.w, H = b.h, mid = W / 2;
     FeatureRng rng(b.seed, salt("machine_plan"));
     // every draw in a fixed order, whatever is made of it
@@ -140,7 +142,7 @@ MachinePlan plan_machine(const Building& b) {
     }
     // ---- the plinth's height, and the room the volumes stand in
     const double ph = plinth ? q64(0.12 + 0.1 * r_plinth) : 0.0;
-    const double front = H - 0.0625, back = 0.125, D = front - back;
+    const double front = H - 0.0625, back = -H + 0.125, D = front - back;
     // ---- the body: as wide as the sides leave it, as deep as the rectangle lets it
     double sw = 0, gap = 0;
     double bw = q64(W * (0.6 + 0.3 * r_bw));
@@ -155,7 +157,7 @@ MachinePlan plan_machine(const Building& b) {
     Plan::Volume v;
     v.role = Plan::body;
     v.z0 = ph;
-    const double small = std::min(W, H);
+    const double small = std::min(W, 2 * H);  // the smaller side of its ground
     if (body == 0) {
         v.kind = Plan::box;
         v.x0 = mid - bw / 2, v.x1 = mid + bw / 2;
@@ -251,7 +253,7 @@ MachinePlan plan_machine(const Building& b) {
         l.kind = Plan::box;
         l.role = Plan::plinth;
         l.x0 = std::max(0.0625, x0 - 0.0625), l.x1 = W - l.x0;
-        l.y0 = std::max(0.0625, y0 - 0.0625), l.y1 = H - 0.03125;
+        l.y0 = std::max(back - 0.0625, y0 - 0.0625), l.y1 = H - 0.03125;
         l.z0 = 0, l.z1 = ph;
         l.mirror = static_cast<int>(p.volumes.size());
         p.volumes.push_back(l);
@@ -338,7 +340,7 @@ MachinePlan plan_machine(const Building& b) {
         const uint64_t h = hash3(b.seed, 0x0c0e, 1);
         const int middle = f.cols % 2 == 1 ? 1 : 2;
         const bool lying = bodyv.kind == Plan::lying, upright = bodyv.kind == Plan::upright;
-        // (a band round an upright drum is the front half of a circle on the screen: a smile; it takes a slot)
+        // (a band round an upright drum is the front half of an ellipse on the screen: a smile; it takes a slot)
         const bool slot_fits = !lying && f.rows >= 2, band_fits = !upright && f.cols >= 3 && f.rows >= (lying ? 1 : 2);
         bool band = band_fits && (lying || !slot_fits || h % 3 == 0);
         if (band) {
@@ -407,9 +409,10 @@ namespace {
 // ============================================================== drawing ==
 
 void settle_machine(Building& b, FeatureRng& rng) {
-    // the body, as the rectangle suits it: a long one lies, a square one stands
+    // the body, as its ground suits it (a tile is a metre across and two back): a long one lies, a square one stands
     const double pick = rng.uniform();
-    const double lying = b.w >= 2 * b.h ? 0.45 : (b.w > b.h ? 0.3 : 0.12), upright = b.w == b.h ? 0.4 : 0.22;
+    const int deep = 2 * b.h;
+    const double lying = b.w >= 2 * deep ? 0.45 : (b.w > deep ? 0.3 : 0.12), upright = b.w == deep ? 0.4 : 0.22;
     const int body = pick < lying ? 2 : (pick < lying + upright ? 1 : 0);
     if (b.shape < 0) b.shape = body;
     const int metal = rng.below(3);
@@ -429,6 +432,7 @@ struct Ctx {
     Metal metal;
     uint8_t coat;
     double T;  // pixels to a tile
+    Projection V;  // the view it is drawn in
     // the look of a station: its plating (metal iron: light, copper: dark, brass: light trimmed with hazard yellow), its
     // trim, and the ink of its lights (paint green: lime, blue: cyan, red: crimson, ochre: amber)
     bool station = false;
@@ -442,8 +446,10 @@ struct Ctx {
 Paint skin_at(const Ctx& c, const Surf& f, int extra = 0, bool seams = true) {
     if (!c.station) return paint_at(c.coat, c.metal, f, c.b.seed, c.look, extra);
     if (c.plate == kHullDark) extra -= 1;  // dark plating, a tone darker still
+    // (on a top, the plates are as long as they are wide on the ground: half as many rows of the screen, a seam a row)
     const int plate = std::max(4, static_cast<int>(c.T) / 2);
-    const int a = floor_mod(cell(f.u) + 4096, plate), b = floor_mod(cell(f.v) + 4096, plate);
+    const bool top = f.face == Face::top;
+    const int a = floor_mod(cell(f.u) + 4096, plate), b = top ? floor_mod(cell(c.V.rows_back(f.v)) + 4096, std::max(2, plate / 2)) : floor_mod(cell(f.v) + 4096, plate);
     if (seams && (a == 0 || b == 0)) return Paint{c.plate, f.band + extra - 1};
     if (seams && (a == 1 || b == 1) && !c.S.small()) return Paint{c.plate, f.band + extra + 1};
     if (f.face != Face::top && c.look.weather >= 2 && hash3(c.b.seed ^ 0x5c0ffull, floor_div(cell(f.u) + 1024, 3), floor_div(cell(f.v) + 1024, 2)) % 23 == 0)
@@ -461,9 +467,10 @@ Paint trim_at(const Ctx& c, const Surf& f, int extra = 0) {
 // The tone of what glows: at dusk as given, by day two tones less.
 int glow(const Look& look, int at_dusk) { return look.dusk ? at_dusk : at_dusk - 2; }
 
-// What a cell of a face shows at a pixel `lu` across it and `lv` down it (in pixels), of a run from column a to e in
-// row `row`.
-Paint cell_paint(const Ctx& c, const Plan::Face& face, const Surf& f, uint8_t what, int lu, int lv, int col, int a, int e, int row) {
+// What a cell of a face shows at a pixel `lu` across it and `lv` down it (in pixels of the screen), of a run from column
+// a to e in row `row`, whose cells are ch rows of the screen high (as wide as a cell is on a face that stands; on a drum
+// that lies, as many as its row of cells shows).
+Paint cell_paint(const Ctx& c, const Plan::Face& face, const Surf& f, uint8_t what, int lu, int lv, int col, int a, int e, int row, int ch) {
     const Scale& S = c.S;
     const int cs = static_cast<int>(std::lround(kMachineCell * c.T));
     const uint64_t id = c.b.seed;
@@ -471,19 +478,19 @@ Paint cell_paint(const Ctx& c, const Plan::Face& face, const Surf& f, uint8_t wh
     if (c.station) {
         // the station: vents for louvres, a strip for rivets (lit along its middle where it crosses the middle, alone in
         // its row: a pair of lit strips would stare), readouts for meters (lit rectangles), access panels for hatches. Round
-        // an upright drum a lit thing would show its row of cells bent into the front half of a circle, its two ends
+        // an upright drum a lit thing would show its row of cells bent into the front half of an ellipse, its two ends
         // higher than its middle, and the screen's rows would cut it into pairs of lit marks: there meters are panels
         // and strips are not lit (its core is a slot)
         const bool upright = c.plan.volumes[static_cast<std::size_t>(face.volume)].kind == Plan::upright;
         if (upright && what == Plan::meter) what = Plan::hatch;
         switch (what) {
             case Plan::louvres: {
-                if (first || last || lv == 0 || lv == cs - 1) return Paint{c.trim, f.band - 1};
+                if (first || last || lv == 0 || lv == ch - 1) return Paint{c.trim, f.band - 1};
                 const int slat = S.pick(2, 2, 3);
                 return Paint{c.trim, floor_mod(lv - 1, slat) == slat - 1 ? f.band - 3 : f.band - (floor_mod(lv - 1, slat) == 0 ? 0 : 1)};
             }
             case Plan::rivets: {
-                const int s0 = cs / 2 - S.pick(1, 1, 2) / 2, s1 = s0 + S.pick(1, 1, 2);
+                const int s0 = ch / 2 - S.pick(1, 1, 2) / 2, s1 = s0 + S.pick(1, 1, 2);
                 if (lv >= s0 && lv < s1) {
                     // lit only where it is alone on the middle, and straight on the screen (not round an upright drum,
                     // where it would curve into a smile)
@@ -497,19 +504,19 @@ Paint cell_paint(const Ctx& c, const Plan::Face& face, const Surf& f, uint8_t wh
             }
             case Plan::meter: {
                 // a readout: a dark glass in a frame, a bar lit across it to a length its cell gives
-                const int b0 = S.pick(0, 0, 1), b1 = cs - 1 - b0;
-                if (lu < b0 || lu > b1 || lv < b0 || lv > b1) return skin_at(c, f);
-                if (lu == b0 || lu == b1 || lv == b0 || lv == b1) return Paint{c.trim, lv == b0 ? 2 : 4};
-                const int n = b1 - b0 - 1, across = lu - b0 - 1, down = lv - b0 - 1;
+                const int b0 = S.pick(0, 0, 1), b1 = cs - 1 - b0, bv = ch - 1 - b0;
+                if (lu < b0 || lu > b1 || lv < b0 || lv > bv) return skin_at(c, f);
+                if (lu == b0 || lu == b1 || lv == b0 || lv == bv) return Paint{c.trim, lv == b0 ? 2 : 4};
+                const int n = b1 - b0 - 1, nv = bv - b0 - 1, across = lu - b0 - 1, down = lv - b0 - 1;
                 const int fill = 1 + static_cast<int>(hash3(id, col * 7 + row, 13) % static_cast<uint64_t>(std::max(1, n)));
-                if (down == n / 2 && across < fill) return Paint{c.light, glow(c.look, 8)};
+                if (down == nv / 2 && across < fill) return Paint{c.light, glow(c.look, 8)};
                 return Paint{c.light, glow(c.look, 4)};
             }
             case Plan::hatch: {
                 const int x0 = col == a ? 1 : -1, x1 = col == e ? cs - 2 : cs;
-                if (lv == 0 || lv == cs - 1 || (col == a && lu == 0) || (col == e && lu == cs - 1)) return Paint{c.trim, f.band - 1};
+                if (lv == 0 || lv == ch - 1 || (col == a && lu == 0) || (col == e && lu == cs - 1)) return Paint{c.trim, f.band - 1};
                 if (lv == 1 || (col == a && lu == x0)) return Paint{c.plate, f.band + 1};
-                if (lv == cs - 2 || (col == e && lu == x1)) return Paint{c.plate, f.band - 2};
+                if (lv == ch - 2 || (col == e && lu == x1)) return Paint{c.plate, f.band - 2};
                 return skin_at(c, f, -1);
             }
             default:
@@ -519,13 +526,13 @@ Paint cell_paint(const Ctx& c, const Plan::Face& face, const Surf& f, uint8_t wh
     switch (what) {
         case Plan::louvres: {
             // slats across the run in a frame: the lit top of each, the dark gap under it
-            if (first || last || lv == 0 || lv == cs - 1) return metal_at(c.metal, f, id, c.look, -1);
+            if (first || last || lv == 0 || lv == ch - 1) return metal_at(c.metal, f, id, c.look, -1);
             const int slat = S.pick(2, 2, 3);
             return floor_mod(lv - 1, slat) == slat - 1 ? Paint{c.coat, f.band - 2} : Paint{c.coat, f.band + (floor_mod(lv - 1, slat) == 0 ? 1 : 0)};
         }
         case Plan::rivets: {
             // a strap of metal across the middle of the row, riveted at 24 and 32
-            const int s0 = cs / 2 - S.pick(1, 1, 2) / 2, s1 = s0 + S.pick(1, 1, 2);
+            const int s0 = ch / 2 - S.pick(1, 1, 2) / 2, s1 = s0 + S.pick(1, 1, 2);
             if (lv >= s0 && lv < s1) {
                 const bool rv = !S.small() && floor_mod(col * cs + lu, 3) == 1 && lv == s0;
                 return metal_at(c.metal, f, id, c.look, rv ? 2 : (lv == s0 ? 1 : 0));
@@ -540,21 +547,21 @@ Paint cell_paint(const Ctx& c, const Plan::Face& face, const Surf& f, uint8_t wh
                 if (lu <= 2 && lv >= 1 && lv <= 2) return Paint{kWhite, lv == 1 ? 7 : 6};
                 return paint_at(c.coat, c.metal, f, id, c.look);
             }
-            const int b0 = S.pick(0, 0, 1), b1 = cs - 1 - b0;
-            if (lu < b0 || lu > b1 || lv < b0 || lv > b1) return paint_at(c.coat, c.metal, f, id, c.look);
-            if (lu == b0 || lu == b1 || lv == b0 || lv == b1) return metal_at(Metal::brass, f, id, c.look, lv == b0 ? 1 : 0);
-            const int n = b1 - b0 - 1, across = lu - b0 - 1, down = lv - b0 - 1;
+            const int b0 = S.pick(0, 0, 1), b1 = cs - 1 - b0, bv = ch - 1 - b0;
+            if (lu < b0 || lu > b1 || lv < b0 || lv > bv) return paint_at(c.coat, c.metal, f, id, c.look);
+            if (lu == b0 || lu == b1 || lv == b0 || lv == bv) return metal_at(Metal::brass, f, id, c.look, lv == b0 ? 1 : 0);
+            const int n = std::min(b1, bv) - b0 - 1, across = lu - b0 - 1, down = lv - b0 - 1;  // (the needle on a square of the face)
             const bool lean = hash3(id, col * 7 + row, 13) % 2 == 1;
-            if (n >= 3 && down >= 1 && (lean ? across == n - 1 - down : across == down)) return Paint{kSoot, 2};
-            return Paint{kWhite, down < n / 2 ? 7 : 6};
+            if (n >= 3 && down >= 1 && down < n && (lean ? across == n - 1 - down : across == down)) return Paint{kSoot, 2};
+            return Paint{kWhite, down < (bv - b0 - 1) / 2 ? 7 : 6};
         }
         case Plan::hatch: {
             // a door over the run: lit along its top and west, a shadow along its foot and east, a handle
             const int x0 = col == a ? 1 : -1, x1 = col == e ? cs - 2 : cs;
-            if (lv == 0 || lv == cs - 1 || (col == a && lu == 0) || (col == e && lu == cs - 1)) return Paint{c.coat, f.band};
+            if (lv == 0 || lv == ch - 1 || (col == a && lu == 0) || (col == e && lu == cs - 1)) return Paint{c.coat, f.band};
             if (lv == 1 || (col == a && lu == x0)) return Paint{c.coat, f.band + 1};
-            if (lv == cs - 2 || (col == e && lu == x1)) return Paint{c.coat, f.band - 2};
-            if (col == e && lu == x1 - 1 && lv == cs / 2) return metal_at(c.metal, f, id, c.look, 2);
+            if (lv == ch - 2 || (col == e && lu == x1)) return Paint{c.coat, f.band - 2};
+            if (col == e && lu == x1 - 1 && lv == ch / 2) return metal_at(c.metal, f, id, c.look, 2);
             return paint_at(c.coat, c.metal, f, id, c.look, -1);
         }
         default:
@@ -563,22 +570,28 @@ Paint cell_paint(const Ctx& c, const Plan::Face& face, const Surf& f, uint8_t wh
 }
 
 // The core of a machine of the station at a point `f` of its face, `pu` across the face and `pv` down it (in pixels
-// from the face's first column and row): a glass edge, and inside it the waves of the settled cyclic automaton, a cell
-// of them a sixteenth of a tile, moved on a state a frame. Round an upright drum the rows of the face are the front
-// halves of circles on the screen, the ends of a row higher than its middle: there the slot is lit only between the
+// of the screen from the face's first column and row): a glass edge, and inside it the waves of the settled cyclic
+// automaton, a cell of them a sixteenth of a tile, moved on a state a frame. `rows`: on a drum that lies, the rows of
+// the screen where its rows of cells begin (see face_paint). Round an upright drum the rows of the face are the front
+// halves of ellipses on the screen, the ends of a row higher than its middle: there the slot is lit only between the
 // rows of the screen its top and its foot have on the front of the drum, so that it stands as an upright rectangle and
 // its ends show no lit corners above its middle.
-Paint core_paint(const Ctx& c, const Surf& f, double pu, double pv) {
+Paint core_paint(const Ctx& c, const Surf& f, double pu, double pv, const std::vector<int>* rows) {
     const double cs = kMachineCell * c.T;
     const Plan::Face& face = c.plan.faces[static_cast<std::size_t>(c.plan.core_face)];
     const Plan::Volume& v = c.plan.volumes[static_cast<std::size_t>(face.volume)];
     const double u0 = c.plan.core_col * cs, u1 = (c.plan.core_col + c.plan.core_cols) * cs;
-    const double v0 = c.plan.core_row * cs, v1 = (c.plan.core_row + c.plan.core_rows) * cs;
+    double v0 = c.plan.core_row * cs, v1 = (c.plan.core_row + c.plan.core_rows) * cs;
+    if (rows) {
+        v0 = (*rows)[static_cast<std::size_t>(c.plan.core_row)] - rows->front();
+        v1 = (*rows)[static_cast<std::size_t>(c.plan.core_row + c.plan.core_rows)] - rows->front();
+    }
     const double edge = std::max(1.0, c.S.d(2.0));
     if (pu < u0 + edge || pu >= u1 - edge || pv < v0 + edge || pv >= v1 - edge) return Paint{c.trim, pv < v0 + edge ? 2 : 4};
     if (v.kind == Plan::upright) {
+        // (the rows of the screen of the slot's top and foot on the front of the drum)
         const double front = (v.y0 + v.y1) / 2 * c.T + (v.x1 - v.x0) / 2 * c.T, top = face.v1 * c.T;
-        const double row = f.p.y - f.p.z, first = front - (top - v0 - edge), last = front - (top - v1 + edge);
+        const double row = c.V.row(f.p), first = c.V.row(V3{f.p.x, front, top - v0 - edge}), last = c.V.row(V3{f.p.x, front, top - v1 + edge});
         if (row < first || row >= last) return Paint{c.trim, 2};
     }
     const double per = c.T / 16.0;
@@ -587,36 +600,52 @@ Paint core_paint(const Ctx& c, const Surf& f, double pu, double pv) {
     return Paint{c.light, glow(c.look, core_tone(state))};
 }
 
-// The paint of a face of a volume at a point: its cell, or the plain panel round the cells.
-Paint face_paint(const Ctx& c, const Plan::Face* face, const Surf& f, double cu, double cv) {
-    // cu: across the face in tiles (the frame of face->u0), cv: down it in tiles from face->v1 (a box, an upright drum)
-    // or along the arc from face->v0 (a lying drum)
+// The paint of a face of a volume at a point: its cell, or the plain panel round the cells. cu: across the face in
+// tiles (the frame of face->u0); cv: down it in tiles from face->v1 (a box, an upright drum: a cell's rows are as many
+// rows of the screen as it is wide). On a drum that lies, `rows` gives, for each row of cells and after the last, the row
+// of the screen where it begins: its rows of cells are as high as the screen shows them (fewer rows near its top, which
+// is seen from above, and more on its front), so that a line of a pixel in them is a row of the screen.
+Paint face_paint(const Ctx& c, const Plan::Face* face, const Surf& f, double cu, double cv, const std::vector<int>* rows = nullptr) {
     if (!face) return skin_at(c, f);
     const int cs = static_cast<int>(std::lround(kMachineCell * c.T));
-    const double px_u = (cu - face->u0) * c.T, px_v = cv * c.T;
+    const double px_u = (cu - face->u0) * c.T;
+    double px_v = cv * c.T;
+    int row = 0, lv = 0, ch = cs;
+    if (rows) {
+        if (f.sy < rows->front() || f.sy >= rows->back()) return skin_at(c, f);
+        row = static_cast<int>(std::upper_bound(rows->begin(), rows->end(), f.sy) - rows->begin()) - 1;
+        lv = f.sy - (*rows)[static_cast<std::size_t>(row)];
+        ch = (*rows)[static_cast<std::size_t>(row + 1)] - (*rows)[static_cast<std::size_t>(row)];
+        px_v = f.sy - rows->front() + 0.5;
+        if (ch < 1) return skin_at(c, f);
+    } else {
+        row = cell(px_v / cs);
+        lv = std::clamp(cell(px_v) - row * cs, 0, cs - 1);
+    }
     if (px_u < 0 || px_v < 0) return skin_at(c, f);
-    const int col = cell(px_u / cs), row = cell(px_v / cs);
+    const int col = cell(px_u / cs);
     if (col >= face->cols || row >= face->rows) return skin_at(c, f);
     const uint8_t what = face->at(row, col);
-    if (what == Plan::core) return core_paint(c, f, px_u, px_v);
+    if (what == Plan::core) return core_paint(c, f, px_u, px_v, rows);
     if (what == Plan::panel || what == Plan::valve || what == Plan::pipe) return skin_at(c, f);
     int a = col, e = col;
     while (a > 0 && face->at(row, a - 1) == what) --a;
     while (e + 1 < face->cols && face->at(row, e + 1) == what) ++e;
-    const int lu = std::clamp(cell(px_u) - col * cs, 0, cs - 1), lv = std::clamp(cell(px_v) - row * cs, 0, cs - 1);
-    return cell_paint(c, *face, f, what, lu, lv, col, a, e, row);
+    const int lu = std::clamp(cell(px_u) - col * cs, 0, cs - 1);
+    return cell_paint(c, *face, f, what, lu, lv, col, a, e, row, ch);
 }
 
 // The hand wheel of the valve: its middle and its radius, in pixels. It stands out of its cell toward the viewer and
-// is raised as far as it stands out, so that on the screen its middle is the middle of its cell. Moved toward the
-// viewer alone, it would show half a cell low, over the middle of the row under it: of a bank of three meters there,
-// the two left at its sides would stare out on either side of it. Drawn and told (machine_rounds()) from here.
+// is raised as many rows of the screen as that brings it down (in the view V: half as far as it stands out), so that on
+// the screen its middle is the middle of its cell. Moved toward the viewer alone, it would show low, over the row under
+// it: of a bank of three meters there, the two left at its sides would stare out on either side of it. Drawn and told
+// (machine_rounds()) from here.
 struct ValveWheel {
     V3 middle;
     double R = 0;
 };
 
-ValveWheel valve_wheel(const Scale& S, const Plan& plan) {
+ValveWheel valve_wheel(const Scale& S, const Plan& plan, const Projection& V) {
     const double T = S.T;
     const Plan::Face& f = plan.faces[static_cast<std::size_t>(plan.valve_face)];
     const Plan::Volume& v = plan.volumes[static_cast<std::size_t>(f.volume)];
@@ -629,22 +658,48 @@ ValveWheel valve_wheel(const Scale& S, const Plan& plan) {
         double s = 0, co = 1;
         detmath::sincos_sym(arc / r / detmath::kTau, s, co);
         w.middle.y = (v.y0 + v.y1) / 2 * T + r * s + out;
-        w.middle.z = (v.z0 * T + r) + r * co + out;
+        w.middle.z = (v.z0 * T + r) + r * co + V.height_of_rows(V.rows_back(out));
     } else {
         // on the south face of a box, or the front of an upright drum
         const double out = S.d(2.5);
         w.middle.y = (v.kind == Plan::upright ? (v.y0 + v.y1) / 2 * T + (v.x1 - v.x0) / 2 * T : v.y1 * T) + out;
-        w.middle.z = (f.v1 - (plan.valve_row + 0.5) * kMachineCell) * T + out;
+        w.middle.z = (f.v1 - (plan.valve_row + 0.5) * kMachineCell) * T + V.height_of_rows(V.rows_back(out));
     }
     return w;
 }
 
+// A pipe up a face, from the top of its cells at row r of column col down to the foot of its volume, where it goes into
+// the floor: its axis on the ground, its radius, its foot and its top, in pixels.
+struct PipeUp {
+    double x = 0, y = 0, r = 0, zb = 0, zt = 0;
+};
+
+PipeUp pipe_up(const Scale& S, const Plan& plan, const Plan::Face& f, int col, int r) {
+    const double T = S.T, cs = kMachineCell * T;
+    const Plan::Volume& v = plan.volumes[static_cast<std::size_t>(f.volume)];
+    PipeUp u;
+    u.zt = (f.v1 - r * kMachineCell) * T - S.d(1.0), u.zb = v.z0 * T;
+    u.r = std::max(0.75, cs * 0.22);
+    if (v.kind == Plan::box) {
+        u.x = (f.u0 + (col + 0.5) * kMachineCell) * T;
+        u.y = v.y1 * T + u.r + 0.5;
+    } else {
+        const double R = (v.x1 - v.x0) / 2 * T, a = (f.u0 + (col + 0.5) * kMachineCell) * T / R;
+        double s = 0, co = 1;
+        detmath::sincos_sym(a / detmath::kTau, s, co);
+        u.x = (v.x0 + v.x1) / 2 * T + (R + u.r + 0.5) * s;
+        u.y = (v.y0 + v.y1) / 2 * T + (R + u.r + 0.5) * co;
+    }
+    return u;
+}
+
 void draw_machine(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p);
     const Plan plan = plan_machine(b);
     const Metal metal = static_cast<Metal>(std::clamp(b.wall, 0, 2));
     const Grid waves = plan.station ? core_waves(b.seed) : Grid(16, 8);
-    Ctx c{S, plan, b, look, metal, coat_of(b.paint), static_cast<double>(S.T)};
+    Ctx c{S, plan, b, look, metal, coat_of(b.paint), static_cast<double>(S.T), view_of(S, b, look)};
+    Solids so(p, c.V);
+    const Projection& V = c.V;
     if (plan.station) {
         c.station = true;
         c.plate = b.wall == 1 ? static_cast<uint8_t>(kHullDark) : static_cast<uint8_t>(kHull);
@@ -693,19 +748,23 @@ void draw_machine(const Scale& S, Pic& p, const Building& b, const Look& look) {
                 const int top_detail = static_cast<int>(hash3(id, 31, 7) % 3);  // a grille, a hatch, or plain plates
                 so.box(V3{x0, y0, z0}, V3{x1, y1, z1}, [=, &c](const Surf& f) -> Paint {
                     if (f.face == Face::top) {
-                        if (look.snowy) return Paint{kSnow, f.v < 1 ? 8 : 7};
+                        // (a line of a pixel across the top is a row of the screen: a run of the ground of row)
+                        const double row = V.run_of_rows(1.0);
+                        if (look.snowy) return Paint{kSnow, f.v < row ? 8 : 7};
                         // a lip of metal round the top
-                        if (f.u < 1 || f.v < 1 || f.u >= x1 - x0 - 1 || f.v >= y1 - y0 - 1) return trim_at(c, f);
-                        if (open_top && x1 - x0 >= S.d(40.0) && y1 - y0 >= S.d(24.0)) {
-                            // on the middle of a large top: a grille of louvres or a hatch, its own mirror image
+                        if (f.u < 1 || f.v < row || f.u >= x1 - x0 - 1 || f.v >= y1 - y0 - row) return trim_at(c, f);
+                        if (open_top && x1 - x0 >= S.d(40.0) && V.rows_back(y1 - y0) >= S.d(16.0)) {
+                            // on the middle of a large top: a grille of louvres or a hatch, its own mirror image; its slats
+                            // across it in rows of the screen
                             const double du = std::fabs(f.u - (x1 - x0) / 2), dv = f.v - (y1 - y0) / 2;
                             const double hw = std::floor((x1 - x0) * 0.2), hd = std::floor((y1 - y0) * 0.22);
                             if (top_detail < 2 && du < hw && std::fabs(dv) < hd) {
-                                const bool edge = du >= hw - 1 || std::fabs(dv) >= hd - 1;
+                                const bool edge = du >= hw - 1 || std::fabs(dv) >= hd - row;
                                 if (edge) return trim_at(c, f, dv < 0 ? 0 : -2);
                                 if (top_detail == 0) {
-                                    if (station) return Paint{c.trim, floor_mod(cell(f.v), S.pick(2, 2, 3)) == 0 ? f.band - 3 : f.band - 1};
-                                    return Paint{c.coat, floor_mod(cell(f.v), S.pick(2, 2, 3)) == 0 ? f.band - 3 : f.band - 1};
+                                    const bool gap = floor_mod(cell(V.rows_back(f.v)), S.pick(2, 2, 3)) == 0;
+                                    if (station) return Paint{c.trim, gap ? f.band - 3 : f.band - 1};
+                                    return Paint{c.coat, gap ? f.band - 3 : f.band - 1};
                                 }
                                 return skin_at(c, f, 0);
                             }
@@ -725,8 +784,7 @@ void draw_machine(const Scale& S, Pic& p, const Building& b, const Look& look) {
                     if (f.face == Face::top) {
                         if (look.snowy) return Paint{kSnow, 7};
                         // a plain top: a lit rim, nothing in its middle
-                        const double d = std::sqrt(f.u * f.u + f.v * f.v), r = (x1 - x0) / 2;
-                        if (d > r - 1) return trim_at(c, f, 1);
+                        if (on_rim(V, f.u, f.v, (x1 - x0) / 2, 1.0)) return trim_at(c, f, 1);
                         return skin_at(c, f, -1, false);
                     }
                     if (f.v < 1) return trim_at(c, f, -1);
@@ -751,12 +809,24 @@ void draw_machine(const Scale& S, Pic& p, const Building& b, const Look& look) {
                                return base_at(f, -1);
                            });
                 }
+                // its rows of cells as the screen shows them: the row of the screen where each begins down the arc from its
+                // top (the same all along it), and the row of its top line; its plates are laid in rows of the screen down
+                // from that line, so that their seams are rows of the screen where its top is foreshortened
+                std::vector<int> rows;
+                if (face)
+                    for (int k = 0; k <= face->rows; ++k) {
+                        double sn = 0, co = 1;
+                        detmath::sincos_sym((face->v0 + k * kMachineCell) * T / r / detmath::kTau, sn, co);
+                        rows.push_back(static_cast<int>(std::lround(V.row(V3{0, cy + r * sn, axis + r * co}))));
+                    }
+                const int top_row = static_cast<int>(std::lround(V.row(V3{0, cy, axis + r})));
                 so.lying(V3{x0, cy, axis}, V3{x1, cy, axis}, r, [=, &c](const Surf& s) -> Paint {
                     if (look.snowy && s.n.z > 0.72) return Paint{kSnow, s.n.z > 0.9 ? 8 : 7};
-                    const Surf f = on_drum(s);
+                    Surf f = on_drum(s);
+                    f.v = f.sy - top_row;
                     // its ends: a ring of metal at each
                     if (f.p.x - x0 < S.d(2.0) || x1 - f.p.x < S.d(2.0)) return trim_at(c, f, f.p.x - x0 < S.d(2.0) ? 0 : 1);
-                    if (face) return face_paint(c, face, f, f.p.x / T, (f.v - face->v0 * T) / T);
+                    if (face) return face_paint(c, face, f, f.p.x / T, 0.0, &rows);
                     return skin_at(c, f);
                 });
                 break;
@@ -781,7 +851,7 @@ void draw_machine(const Scale& S, Pic& p, const Building& b, const Look& look) {
                         // its rim, lit; inside, filled to the brim with grain, heaped a little in the middle (not a dark
                         // mouth: a big dark disc would stare)
                         const double d = std::sqrt(f.u * f.u + f.v * f.v);
-                        if (d > R - S.pick(1.0, 1.0, 1.5)) return trim_at(c, f, 1);
+                        if (on_rim(V, f.u, f.v, R, S.pick(1.0, 1.0, 1.5))) return trim_at(c, f, 1);
                         if (look.snowy) return Paint{kSnow, 7};
                         const int speck = hash3(id ^ 0x67a1ull, cell(f.u) + 512, cell(f.v) + 512) % 5 == 0 ? -1 : 0;
                         return Paint{kSack, (d < R * 0.45 ? 6 : 5) + (S.small() ? 0 : speck) - (f.u + f.v > R * 0.5 ? 1 : 0)};
@@ -809,7 +879,6 @@ void draw_machine(const Scale& S, Pic& p, const Building& b, const Look& look) {
         if (station) return Paint{kHullDark, (lying ? on_drum(s).band : s.band) - 1};
         return metal_at(c.metal, lying ? on_drum(s) : s, id, look);
     };
-    const double cs = kMachineCell * T;
     for (const Plan::Face& f : plan.faces) {
         const Plan::Volume& v = plan.volumes[static_cast<std::size_t>(f.volume)];
         if (v.kind == Plan::lying) continue;
@@ -828,21 +897,8 @@ void draw_machine(const Scale& S, Pic& p, const Building& b, const Look& look) {
                     return false;
                 }();
                 if (!joins) {
-                    // from the top of its cells down to the foot of the volume, where it goes into the floor
-                    const double zt = (f.v1 - r * kMachineCell) * T - S.d(1.0), zb = v.z0 * T;
-                    const double pr = std::max(0.75, cs * 0.22);
-                    double px = 0, py = 0;
-                    if (v.kind == Plan::box) {
-                        px = (f.u0 + (col + 0.5) * kMachineCell) * T;
-                        py = v.y1 * T + pr + 0.5;
-                    } else {
-                        const double R = (v.x1 - v.x0) / 2 * T, a = (f.u0 + (col + 0.5) * kMachineCell) * T / R;
-                        double s = 0, co = 1;
-                        detmath::sincos_sym(a / detmath::kTau, s, co);
-                        px = (v.x0 + v.x1) / 2 * T + (R + pr + 0.5) * s;
-                        py = (v.y0 + v.y1) / 2 * T + (R + pr + 0.5) * co;
-                    }
-                    so.cylinder(V3{px, py, zb}, pr, zt - zb, [=](const Surf& s) -> Paint { return pipe_skin(s, false); });
+                    const PipeUp u = pipe_up(S, plan, f, col, r);
+                    so.cylinder(V3{u.x, u.y, u.zb}, u.r, u.zt - u.zb, [=](const Surf& s) -> Paint { return pipe_skin(s, false); });
                 }
                 r = e + 1;
             }
@@ -851,7 +907,7 @@ void draw_machine(const Scale& S, Pic& p, const Building& b, const Look& look) {
         so.lying(V3{q.x0 * T, q.y * T, q.z * T}, V3{q.x1 * T, q.y * T, q.z * T}, std::max(0.75, q.r * T), [=](const Surf& f) -> Paint { return pipe_skin(f, true); });
     // ---- the valve: a hand wheel of four spokes on a stem (see valve_wheel), the stem hidden behind its upper spoke
     if (plan.valve_face >= 0) {
-        const ValveWheel w = valve_wheel(S, plan);
+        const ValveWheel w = valve_wheel(S, plan, V);
         const V3 m = w.middle;
         so.lying(V3{m.x, m.y - S.d(3.5), m.z}, V3{m.x, m.y - S.d(1.0), m.z}, S.pick(0.8, 1.0, 1.2), bare);
         spoked_wheel(so, m, w.R, S.d(1.2), 4, 0.0, S.pick(1.0, 1.0, 1.3), S.pick(1.0, 1.0, 1.2), [=](const Surf& f) {
@@ -871,13 +927,15 @@ int machine_height(const Scale& S, const Building& b) {
 
 std::vector<Round> machine_rounds(const Scale& S, const Building& b, int) {
     const Plan plan = plan_machine(b);
+    const Projection V = object_view(S, b);
     const double T = S.T;
     std::vector<Round> out;
     for (const Plan::Volume& v : plan.volumes) {
+        // the tops of drums, stacks, domes and cones: level circles, ellipses on the screen
         const double cx = (v.x0 + v.x1) / 2 * T, cy = (v.y0 + v.y1) / 2 * T, r = (v.x1 - v.x0) / 2 * T;
         Round t;
         t.what = Round::top;
-        t.x = cx, t.r = r, t.y = cy - v.z1 * T;
+        t.x = cx, t.r = r, t.ry = V.rows_back(r), t.y = V.row(V3{cx, cy, v.z1 * T});
         if (v.kind == Plan::upright || v.kind == Plan::stack || v.kind == Plan::dome || v.kind == Plan::cone) out.push_back(t);
         if (v.kind == Plan::hopper) {
             t.plain = false;  // its dark mouth: it stands on the middle, alone
@@ -885,22 +943,26 @@ std::vector<Round> machine_rounds(const Scale& S, const Building& b, int) {
         }
     }
     // the tops of the pipes up the faces: plain, in pairs
-    for (const Plan::Face& f : plan.faces)
+    for (const Plan::Face& f : plan.faces) {
+        if (plan.volumes[static_cast<std::size_t>(f.volume)].kind == Plan::lying) continue;
         for (int col = 0; col < f.cols; ++col)
             for (int r = 0; r < f.rows; ++r)
                 if (f.at(r, col) == Plan::pipe && (r == 0 || f.at(r - 1, col) != Plan::pipe)) {
+                    const PipeUp u = pipe_up(S, plan, f, col, r);
                     Round t;
                     t.what = Round::top;
-                    t.x = (f.u0 + (col + 0.5) * kMachineCell) * T, t.y = 0, t.r = kMachineCell * 0.22 * T, t.plain = true;
+                    t.x = u.x, t.y = V.row(V3{u.x, u.y, u.zt}), t.r = u.r, t.ry = V.rows_back(u.r), t.plain = true;
                     out.push_back(t);
                 }
+    }
     if (plan.valve_face >= 0) {
-        const ValveWheel v = valve_wheel(S, plan);
+        // the hand wheel, facing the south: a circle
+        const ValveWheel v = valve_wheel(S, plan, V);
         Round w;
         w.what = Round::wheel;
         w.spokes = 4, w.turn = 0, w.rim = S.pick(1.0, 1.0, 1.3), w.plain = false;
-        w.r = v.R;
-        w.x = v.middle.x, w.y = v.middle.y - v.middle.z;  // on the screen: y on the ground less the height
+        w.r = w.ry = v.R;
+        w.x = v.middle.x, w.y = V.row(v.middle);
         out.push_back(w);
     }
     return out;
@@ -913,7 +975,7 @@ bool machine_moves(const Building& b, const Look&) { return plan_machine(b).core
 
 const ObjectDef& machine_def() {
     static const ObjectDef def = {
-        {"machine", 2, 2, 1, 1, 4, 3, 128, "a machine generated whole: a body and up to two more volumes, mirrored, its faces cut into cells by rule 90 or 150"},
+        {"machine", 2, 1, 1, 1, 4, 2, 128, "a machine generated whole: a body and up to two more volumes, mirrored, its faces cut into cells by rule 90 or 150"},
         {{{"body", {"box", "upright", "lying"}}, &Building::shape},
          {{"metal", {"iron", "copper", "brass"}}, &Building::wall},
          {{"paint", {"green", "blue", "red", "ochre"}}, &Building::paint},

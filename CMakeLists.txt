@@ -217,7 +217,7 @@ if(SPRITEGEN_BUILD_TESTS)
                 sizes_staging sizes_seams sizes_phases sizes_things sizes_maps sizes_side sizes_buildings buildings_perspective
                 style_choice style_maps
                 lines_shapes lines_reach lines_seams lines_fittings lines_text lines_bake lines_poles lines_scenes lines_patterns
-                solids solids_stack objects_kinds objects_loop objects_maps objects_symmetry objects_motifs
+                solids solids_stack objects_kinds objects_view objects_loop objects_maps objects_symmetry objects_motifs
                 houses_plans houses_symmetry houses_roofs houses_variety houses_dusk houses_maps houses_view
                 golden_tiles)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})

@@ -2,8 +2,9 @@
 // lamps, signs, and goods piled up by a door.
 //
 // Each is put together from solids (solids.hpp), whose skins lay boards,
-// staves, hoops, ribs, straps and panes on their surfaces. Sizes are those of
-// the town, a tile a metre (32 pixels on tiles of 32): a crate of 0.8 m, a
+// staves, hoops, ribs, straps and panes on their surfaces, seen in the view of
+// what stands (tops at a half). Sizes are those of the town, a metre a tile's
+// width (32 pixels on tiles of 32; a tile is two metres back): a crate of 0.8 m, a
 // barrel 0.6 m across and 0.9 m high, a lamp of 2.8 m, a sign whose board
 // hangs at a man's height. What would not read at 16 pixels (the brace of a
 // crate, the weave of a sack, soot and rust in specks) is left out there.
@@ -42,7 +43,11 @@ Paint iron(const Surf& f, uint64_t id, const Look& look, int extra = 0) {
 double crate_side(const Scale& S) { return S.px(26); }
 
 void crate(const Scale& S, Solids& so, V3 at, double c, int make, uint64_t id, const Look& look, bool top) {
+    const Projection V = so.view();
     const int n = static_cast<int>(c);
+    // the rows of the screen its top shows (half as many as its front, in the view of what stands): the battens, straps
+    // and rivets across the top are counted in them, so that they read as they do on the front
+    const int m = std::max(2, static_cast<int>(std::floor(V.rows_back(c))));
     const int bw = S.pick(1, 2, 3), board = S.pick(3, 4, 5), strap = S.pick(1, 2, 2), rivet = S.pick(3, 4, 4);
     const bool iron_bound = make == 1;
     const uint8_t wood = wood_of(look);
@@ -50,11 +55,13 @@ void crate(const Scale& S, Solids& so, V3 at, double c, int make, uint64_t id, c
     const int s0 = n / 3, s1 = n - 1 - n / 3;  // the straps across an iron-bound crate
     so.box(at, V3{at.x + c, at.y + c, at.z + c}, [=](const Surf& f) -> Paint {
         const bool up = f.face == Face::top;
-        // u across the face from its west edge; v from the north edge of the top, up from the foot of the front
-        const int u = std::clamp(cell(f.u), 0, n - 1), v = std::clamp(cell(f.v), 0, n - 1);
-        if (up && top && look.snowy) return Paint{kSnow, v >= n - 1 ? 8 : 7};
+        // u across the face from its west edge; v rows of the screen down the top from its north edge, or up the front
+        // from its foot
+        const int rows = up ? m : n;
+        const int u = std::clamp(cell(f.u), 0, n - 1), v = std::clamp(cell(up ? V.rows_back(f.v) : f.v), 0, rows - 1);
+        if (up && top && look.snowy) return Paint{kSnow, v >= rows - 1 ? 8 : 7};
         const int base = f.band - (up ? 1 : 0) - darker;  // boards: 6 on the top, 4 on the front
-        const bool edge = u < bw || u >= n - bw || v < bw || v >= n - bw;
+        const bool edge = u < bw || u >= n - bw || v < bw || v >= rows - bw;
         if (!up && v == 0) return Paint{wood, base - 2};  // the seam where it stands on the ground, or on another crate
         if (iron_bound) {
             // bound with iron over its edges and by two straps across every face, riveted along them
@@ -78,6 +85,7 @@ void crate(const Scale& S, Solids& so, V3 at, double c, int make, uint64_t id, c
 }
 
 void barrel(const Scale& S, Solids& so, V3 foot, int make, int paint, uint64_t id, const Look& look) {
+    const Projection V = so.view();
     const double h = S.d(28.8);
     if (make == 1) {
         // an iron drum: two rolling ribs and a rim at each end, painted, rusting with the years
@@ -87,9 +95,9 @@ void barrel(const Scale& S, Solids& so, V3 foot, int make, int paint, uint64_t i
         so.cylinder(foot, r, h, [=](const Surf& f) -> Paint {
             if (f.face == Face::top) {
                 if (look.snowy) return Paint{kSnow, 7};
-                // the rim, lit; the groove inside it (not on tiles of 16, where it would ring a dot)
-                const double d = std::sqrt(f.u * f.u + f.v * f.v);
-                return Paint{coat, d > r - 1 ? 6 : (d > r - 2 && !S.small() ? 3 : 5)};
+                // the rim, lit; the groove inside it (not on tiles of 16, where it would ring a dot): a pixel each, round the
+                // ellipse the top shows as
+                return Paint{coat, on_rim(V, f.u, f.v, r, 1.0) ? 6 : (on_rim(V, f.u, f.v, r, 2.0) && !S.small() ? 3 : 5)};
             }
             const int v = cell(f.v);
             int tone = f.band;
@@ -114,13 +122,13 @@ void barrel(const Scale& S, Solids& so, V3 foot, int make, int paint, uint64_t i
     so.revolve(foot, h, bulge, [=](const Surf& f) -> Paint {
         if (f.face == Face::top) {
             if (look.snowy) return Paint{kSnow, 7};
-            // the chime, the ends of the staves, lit round the head; inside it a groove and the boards of the head (on
-            // tiles of 16 the head is plain: a few dark pixels on so small a disc would look back like eyes)
-            const double d = std::sqrt(f.u * f.u + f.v * f.v);
-            if (d > end - chime) return Paint{wood, 6};
+            // the chime, the ends of the staves, lit round the head; inside it a groove and the boards of the head, a
+            // board as many rows of the screen as a stave is pixels wide (on tiles of 16 the head is plain: a few dark
+            // pixels on so small a disc would look back like eyes)
+            if (on_rim(V, f.u, f.v, end, chime)) return Paint{wood, 6};
             if (S.small()) return Paint{wood, 5};
-            if (d > end - groove) return Paint{wood, 3};
-            return Paint{wood, floor_mod(cell(f.v) + 64, stave) == 0 ? 4 : 5};
+            if (on_rim(V, f.u, f.v, end, groove)) return Paint{wood, 3};
+            return Paint{wood, floor_mod(cell(V.rows_back(f.v)) + 64, stave) == 0 ? 4 : 5};
         }
         for (const double y : hoops)
             if (f.v >= y && f.v < y + hoop) {
@@ -162,7 +170,7 @@ void settle_crate(Building& b, FeatureRng& rng) {
 }
 
 void draw_crate(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p);
+    Solids so(p, view_of(S, b, look));
     const double c = crate_side(S), at = std::floor((S.T - c) / 2);
     for (int k = 0; k <= b.storeys; ++k) {
         // a crate on another stands a little askew of it, where the tiles are large enough to show it
@@ -187,7 +195,7 @@ void settle_barrel(Building& b, FeatureRng& rng) {
 }
 
 void draw_barrel(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p);
+    Solids so(p, view_of(S, b, look));
     const double T = S.T;
     if (b.storeys == 0) {
         barrel(S, so, V3{T * 0.5, T * 0.5, 0}, b.wall, b.paint, hash3(b.seed, 0, 1), look);
@@ -201,20 +209,23 @@ void draw_barrel(const Scale& S, Pic& p, const Building& b, const Look& look) {
 
 int barrel_height(const Scale& S, const Building&) { return static_cast<int>(std::ceil(S.d(28.8))) + S.px(4); }
 
-// The top of a barrel standing on (x, y): a whole circle, plain (a rim, and at 24 and 32 a groove inside it: no dot).
-Round barrel_top(const Scale& S, double x, double y, int make) {
+// The top of a barrel standing on (x, y), in the view V: a level circle, so an ellipse twice as wide as it is deep on the
+// screen, plain (a rim, and at 24 and 32 a groove inside it: no dot).
+Round barrel_top(const Scale& S, const Projection& V, double x, double y, int make) {
     Round r;
     r.what = Round::top;
-    r.x = x, r.y = y - S.d(28.8);
+    r.x = x, r.y = V.row(V3{x, y, S.d(28.8)});
     r.r = make == 1 ? S.d(9.0) : S.d(8.0);
+    r.ry = V.rows_back(r.r);
     r.plain = true;
     return r;
 }
 
 std::vector<Round> barrel_rounds(const Scale& S, const Building& b, int) {
     const double T = S.T;
-    if (b.storeys == 0) return {barrel_top(S, T * 0.5, T * 0.5, b.wall)};
-    return {barrel_top(S, std::floor(T * 0.29), std::floor(T * 0.31), b.wall), barrel_top(S, std::floor(T * 0.71), std::floor(T * 0.69), b.wall)};
+    const Projection V = object_view(S, b);
+    if (b.storeys == 0) return {barrel_top(S, V, T * 0.5, T * 0.5, b.wall)};
+    return {barrel_top(S, V, std::floor(T * 0.29), std::floor(T * 0.31), b.wall), barrel_top(S, V, std::floor(T * 0.71), std::floor(T * 0.69), b.wall)};
 }
 
 // ================================================================= lamp ==
@@ -225,7 +236,7 @@ void settle_lamp(Building& b, FeatureRng& rng) {
 }
 
 void draw_lamp(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p);
+    Solids so(p, view_of(S, b, look));
     // the foot in the middle of the tile (a post of an odd width stands on the middle of a pixel)
     const double cx = S.pick(8.0, 12.5, 16.5), cy = std::floor(S.T * 0.5), post = S.pick(0.9, 1.2, 1.4);
     const uint64_t id = b.seed;
@@ -291,18 +302,19 @@ int lamp_height(const Scale& S, const Building&) { return static_cast<int>(std::
 
 bool lamp_moves(const Building&, const Look& look) { return look.dusk; }
 
-// The light of a lamp: one, on its post or at the end of its arm.
+// The light of a lamp: one, on its post or at the end of its arm, where the screen shows it.
 std::vector<Round> lamp_rounds(const Scale& S, const Building& b, int) {
     Round r;
     r.what = Round::lamp;
     r.plain = false;
+    const Projection V = object_view(S, b);
     const double cx = S.pick(8.0, 12.5, 16.5), cy = std::floor(S.T * 0.5);
     if (b.wall == 0) {
         const double half = S.pick(2.5, 3.5, 4.5);
-        r.x = cx, r.y = cy + half - S.d(70.0) - S.d(6.5), r.r = half;  // the middle of its glass
+        r.x = cx, r.y = V.row(V3{cx, cy + half, S.d(70.0) + S.d(6.5)}), r.r = r.ry = half;  // the middle of the south face of its glass
     } else {
         const double dir = (hash3(b.seed, 0, 7) & 1) ? 1.0 : -1.0, R = S.pick(2.2, 3.0, 3.6);
-        r.x = std::floor(cx + dir * S.d(9.0)) + 0.5, r.y = cy - (S.d(83.0) - S.d(2.0) - R), r.r = R;
+        r.x = std::floor(cx + dir * S.d(9.0)) + 0.5, r.y = V.row(V3{r.x, cy, S.d(83.0) - S.d(2.0) - R}), r.r = r.ry = R;  // the middle of its globe
     }
     return {r};
 }
@@ -320,7 +332,7 @@ void settle_sign(Building& b, FeatureRng& rng) {
 }
 
 void draw_sign(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p);
+    Solids so(p, view_of(S, b, look));
     const double T = S.T, cy = std::floor(T * 0.5);
     const bool two = b.w >= 2;
     const double post = S.pick(1.0, 1.5, 2.0), top = S.d(50.0), board_h = std::round(S.d(two ? 16.0 : 14.0));
@@ -378,16 +390,17 @@ int sign_height(const Scale& S, const Building&) { return static_cast<int>(std::
 
 // ================================================================ goods ==
 
-// Laid out by Eden growth: from a cell on the back row, each step takes a cell
-// next to those taken, at random, until most of the rectangle is taken, its
-// front row too. The cells taken first hold the highest stacks, and a stack
-// in front of another is lower than what stands there (a barrel, on the
-// ground, counts as a crate; a single crate, lower than a tile is deep, may
-// stand before anything), so the pile falls toward the front and hides
-// nothing behind it. In tiles: the same at every size.
+// Laid out by Eden growth on cells a metre square (two rows of them to a tile
+// of the rectangle, which is two metres back): from a cell on the back row,
+// each step takes a cell next to those taken, at random, until most of the
+// rectangle is taken, its front row too. The cells taken first hold the
+// highest stacks, and a stack in front of another is lower than what stands
+// there (a barrel, on the ground, counts as a crate; a single crate, lower
+// than a cell is deep, may stand before anything), so the pile falls toward
+// the front and hides nothing behind it. In metres: the same at every size.
 std::vector<Good> plan_goods(const Building& b) {
     FeatureRng rng(b.seed, salt("goods_plan"));
-    const int W = b.w, H = b.h, n = W * H;
+    const int W = b.w, H = goods_rows(b), n = W * H;
     std::vector<int> when(static_cast<std::size_t>(n), -1), order;
     const int start = rng.below(W);
     when[static_cast<std::size_t>(start)] = 0;
@@ -492,12 +505,13 @@ void settle_goods(Building& b, FeatureRng& rng) {
 }
 
 void draw_goods(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p);
+    Solids so(p, view_of(S, b, look));
     const double T = S.T, c = crate_side(S);
     const std::vector<Good> goods = plan_goods(b);
     for (std::size_t k = 0; k < goods.size(); ++k) {
         const Good& g = goods[k];
-        const double x = g.x * T, y = g.y * T;
+        // (on the ground of the view: its back edge at y = -T h)
+        const double x = g.x * T, y = (g.y - b.h) * T;
         // is anything stacked on it?
         bool covered = false;
         for (const Good& o : goods) covered = covered || (o.x == g.x && o.y == g.y && o.level == g.level + 1);
@@ -510,11 +524,12 @@ void draw_goods(const Scale& S, Pic& p, const Building& b, const Look& look) {
 
 int goods_height(const Scale& S, const Building& b) { return static_cast<int>(crate_side(S)) * std::clamp(b.storeys + 1, 1, 3) + static_cast<int>(std::ceil(S.d(16.0))); }
 
-// The tops of the barrels of a pile, where nothing stands on them: plain circles.
+// The tops of the barrels of a pile, where nothing stands on them: plain ellipses.
 std::vector<Round> goods_rounds(const Scale& S, const Building& b, int) {
     std::vector<Round> out;
+    const Projection V = object_view(S, b);
     for (const Good& g : plan_goods(b))
-        if (g.what == 1) out.push_back(barrel_top(S, std::floor(g.x * S.T + 0.5), std::floor(g.y * S.T + 0.5), g.make));
+        if (g.what == 1) out.push_back(barrel_top(S, V, std::floor(g.x * S.T + 0.5), std::floor((g.y - b.h) * S.T + 0.5), g.make));
     return out;
 }
 
@@ -580,7 +595,7 @@ const ObjectDef& sign_def() {
 
 const ObjectDef& goods_def() {
     static const ObjectDef def = {
-        {"goods", 3, 2, 1, 1, 3, 2, 96, "crates, barrels and sacks stacked up to three high on the back row, two before it, laid out by Eden growth from the back"},
+        {"goods", 3, 1, 1, 1, 3, 1, 96, "crates, barrels and sacks stacked up to three high on the back row, two before it, laid out by Eden growth from the back"},
         {{{"high", {"1", "2", "3"}}, &Building::storeys}},
         settle_goods,
         draw_goods,

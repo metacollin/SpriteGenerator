@@ -58,7 +58,7 @@ TEST_SUITE(objects_symmetry) {
     int machines = 0, broken = 0, faces = 0, valves = 0, volumes = 0;
     std::set<uint64_t> looks;
     for (const auto& [w, h] : machine_sizes())
-        for (uint64_t seed = 1; seed <= 24; ++seed) {
+        for (uint64_t seed = 1; seed <= 36; ++seed) {
             const Building s = settled_object(a_machine(w, h, seed * 7919 + static_cast<uint64_t>(w * 10 + h)), 1);
             const MachinePlan p = building_detail::plan_machine(s);
             const double mid = s.w / 2.0;
@@ -75,7 +75,8 @@ TEST_SUITE(objects_symmetry) {
                 const bool mirrored = near(v.x0 + m.x1, 2 * mid) && near(v.x1 + m.x0, 2 * mid) && near(v.y0, m.y0) && near(v.y1, m.y1) && near(v.z0, m.z0) &&
                                       near(v.z1, m.z1) && v.kind == m.kind && m.mirror == static_cast<int>(k);
                 if (!mirrored) why += "volume " + std::to_string(k) + " is not its mirror's image; ";
-                if (v.x0 < -1e-9 || v.x1 > s.w + 1e-9 || v.y0 < -1e-9 || v.y1 > s.h + 1e-9) why += "a volume beyond the rectangle; ";
+                // (its ground in metres: from y = -h at its back edge to y = h at its front edge, a tile two metres back)
+                if (v.x0 < -1e-9 || v.x1 > s.w + 1e-9 || v.y0 < -s.h - 1e-9 || v.y1 > s.h + 1e-9) why += "a volume beyond the rectangle; ";
             }
             // the faces: every row its own mirror image; a face beside the middle the image of its partner
             for (std::size_t f = 0; f < p.faces.size(); ++f) {
@@ -118,18 +119,20 @@ TEST_SUITE(objects_symmetry) {
                     why += "the valve is not in the middle column of a face on the middle; ";
                 // its wheel shows on the middle of its cell, and is hardly wider than the cell: it hides nothing of the
                 // rows above and under it (over the middle of a bank of three meters, it would leave two staring at its
-                // sides). The middle of the cell on the screen, from the plan: y on the ground less the height
+                // sides). The middle of the cell on the screen, from the plan: where the view of the object shows the
+                // middle of the cell on its face
                 for (const int T : tile_sizes()) {
                     const double cell = building_detail::kMachineCell * T;
+                    const building_detail::Projection V = building_detail::object_view(building_detail::scale_of(T), s);
                     double sy = 0;
                     if (v.kind == MachinePlan::lying) {
                         const double r = (v.z1 - v.z0) / 2 * T, arc = (face.v0 + (p.valve_row + 0.5) * building_detail::kMachineCell) * T;
                         double sn = 0, cs = 1;
                         detmath::sincos_sym(arc / r / detmath::kTau, sn, cs);
-                        sy = ((v.y0 + v.y1) / 2 * T + r * sn) - (v.z0 * T + r + r * cs);
+                        sy = V.row(building_detail::V3{0, (v.y0 + v.y1) / 2 * T + r * sn, v.z0 * T + r + r * cs});
                     } else {
                         const double front = v.kind == MachinePlan::upright ? ((v.y0 + v.y1) / 2 + (v.x1 - v.x0) / 2) * T : v.y1 * T;
-                        sy = front - (face.v1 - (p.valve_row + 0.5) * building_detail::kMachineCell) * T;
+                        sy = V.row(building_detail::V3{0, front, (face.v1 - (p.valve_row + 0.5) * building_detail::kMachineCell) * T});
                     }
                     int wheels = 0;
                     for (const Round& r : building_detail::round_things(building_detail::scale_of(T), s, 0)) {
@@ -180,8 +183,10 @@ TEST_SUITE(objects_motifs) {
                         if (!eye(rounds[a])) continue;
                         int in_row = 0;
                         bool beside = false;
+                        // (at one height: their middles within half the height of the taller on the screen; a level circle
+                        // shows half as high as it is wide)
                         for (std::size_t c = 0; c < rounds.size(); ++c) {
-                            if (!eye(rounds[c]) || std::fabs(rounds[c].y - rounds[a].y) > std::max(1.0, 0.5 * std::max(rounds[a].r, rounds[c].r))) continue;
+                            if (!eye(rounds[c]) || std::fabs(rounds[c].y - rounds[a].y) > std::max(1.0, 0.5 * std::max(rounds[a].ry, rounds[c].ry))) continue;
                             ++in_row;
                             beside = beside || (c != a && std::fabs(rounds[c].x - rounds[a].x) < 8 * std::max(rounds[a].r, rounds[c].r));
                         }

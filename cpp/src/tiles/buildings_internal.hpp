@@ -168,7 +168,7 @@ struct Kind {
 //
 // The plan of a settled house (see buildings_house.cpp): its volumes, the
 // fronts that show and what is in them, its chimneys; in metres as houses are
-// seen (house_view in solids.hpp: a tile of the rectangle is a metre across
+// seen (standing_view in solids.hpp: a tile of the rectangle is a metre across
 // and two metres of ground back), x east from its west edge, y south on the
 // ground (the front edge of the rectangle at y = h, the ground of its top row
 // at y = -h), z up. The same at every size of tile.

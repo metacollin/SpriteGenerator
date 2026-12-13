@@ -4,7 +4,7 @@
 // station, and machines in its look.
 //
 // An object is designed whole for its rectangle of tiles, as a building is
-// (see buildings.hpp), and at the same scale: a tile is about a metre, so a
+// (see buildings.hpp), and at the same scale: a metre is a tile's width, so a
 // person would be a tile wide and one and a half high, a crate is 0.8 m, a
 // street lamp 2.8 m and a tank up to 4 m. Its rectangle is the ground it
 // stands on: no building and no other object may stand on those tiles, and
@@ -15,18 +15,28 @@
 //
 // Objects are built of the solids that the buildings use too: boxes,
 // cylinders that stand or lie, round bars in any direction, cones and
-// pyramids, domes, discs and rings, seen in the one projection (a point z
-// pixels up is drawn z rows higher, so a level circle stays a circle, the
-// bands round a barrel or a tank are the front halves of circles, and a
-// wheel that stands in a plane facing the south is a circle too) and lit by
-// the one light, from the north-west above. Their skins (boards and battens,
-// staves and hoops, plates and rows of rivets, courses of brick, the panes of
-// a lantern) follow their surfaces; their tones lie in bands by the angle to
-// the light, metal catches a hard highlight, an outline holds them against
-// the ground, and their shadows fall on it as the poles' do, 0.4 of the
-// height to the east and 0.2 of it to the south, in two steps. Each is drawn
-// anew for the size of the tiles (16, 24 or 32 pixels), simpler where a
-// detail would not read; its choices are the same at every size.
+// pyramids, domes, discs and rings, seen in the view of what stands, as
+// houses are: from the south and above with their tops at a half, so that a
+// tile of an object's ground is a metre across and two back. A height shows
+// as tall as it is and a run straight back on the ground half as long: the
+// top of a crate shows half as deep as its front is high, a level circle (the
+// head of a barrel, the top of a tank, a ring rail) is an ellipse twice as
+// wide as it is deep, the bands round a barrel or a tank are the front halves
+// of such ellipses, and a wheel that stands in a plane facing the south is a
+// circle. The view is anchored at the front edge of the rectangle, and the
+// kinds stand on one row of tiles (a tank three metres across or a deep
+// machine on two), at its front where they are less than two metres deep.
+// They are lit by the one light, from the north-west above. Their skins
+// (boards and battens, staves and hoops, plates and rows of rivets, courses
+// of brick, the panes of a lantern) follow their surfaces; a line of a pixel
+// that lies across a top is a row of the screen. Their tones lie in bands by
+// the angle to the light as they were designed (a front a tone lighter than
+// a face to the east), metal catches a hard highlight, an outline holds them
+// against the ground, and their shadows fall on it as the poles' do, 0.4 of
+// the height to the east and 0.2 of it to the south on the screen, in two
+// steps. Each is drawn anew for the size of the tiles (16, 24 or 32 pixels),
+// simpler where a detail would not read; its choices are the same at every
+// size.
 //
 // Nothing of an object looks back like a face: a meter is a rectangle, a
 // wheel and a valve have spokes and no hub, a bank of lights shows one light
@@ -57,37 +67,41 @@
 //   sign    1 x 1 on one post, 2 x 1 on two: a board that shows an arrow,
 //           bars or nothing, never letters: shows arrow|bars|blank, points
 //           east|west (where the arrow points), paint green|blue|red|ochre
-//   goods   1 x 1 to 3 x 2 (its own size 3 x 2): crates, barrels and sacks.
-//           They are laid out by Eden growth from a cell on the back row of
-//           the rectangle: the cells taken first have the highest stacks,
-//           crates stand three high only on the back row of a pile two rows
-//           deep with something before them (two high elsewhere), and a
-//           stack in front of another is lower than what stands there (a barrel
-//           counts as a crate; a single crate may stand before anything), so
-//           that the pile falls toward the front and hides nothing behind
-//           it: high 1|2|3 (the highest stack)
-//   boiler  2 x 1 to 4 x 2 (its own size 3 x 1), lying east and west: a
+//   goods   1 x 1 to 3 x 1 (its own size 3 x 1): crates, barrels and sacks
+//           on cells a metre square, two rows of them to a tile (a tile is
+//           two metres back). They are laid out by Eden growth from a cell on
+//           the back row: the cells taken first have the highest stacks,
+//           crates stand three high only on the back row with something
+//           before them (two high on the front row), and a stack in front of
+//           another is lower than what stands there (a barrel counts as a
+//           crate; a single crate may stand before anything), so that the
+//           pile falls toward the front and hides nothing behind it: high
+//           1|2|3 (the highest stack)
+//   boiler  2 x 1 to 4 x 1 (its own size 3 x 1), lying east and west: a
 //           drum on a firebox of brick, a stack at one end, a panel of
 //           meters, a valve with a hand wheel on its front, a safety valve
 //           on its top that lets off steam in the loop of kSmokeFrames
 //           frames, and the door of the fire, which glows at dusk:
 //           make riveted|lagged (the drum: plates of iron, or boards with
 //           bands of brass), stack iron|brick, fire west|east (the end of the
-//           door; the stack stands at the other)
-//   tank    1 x 1 to 3 x 3 (its own size 2 x 2): an upright tank on four
-//           legs with cross-braces, banded and riveted, a ladder up its
-//           south face and a railing round its top: high 2|3|4 (metres, to
-//           the top of the railing), roof flat|cone|dome, paint
-//           green|blue|red|ochre
-//   engine  2 x 1 to 3 x 2 (its own size 3 x 1): a steam engine on a bed: a
-//           cylinder lying east and west, its piston rod, crosshead and
-//           connecting rod, and a flywheel standing in a plane that faces
-//           the south, three spokes and no hub, which turns once round in
-//           the loop of kSmokeFrames frames (so frame kSmokeFrames is frame
-//           0) with everything it drives: bed stone|iron, wheel east|west,
-//           paint green|blue|red|ochre
-//   machine 1 x 1 to 4 x 3 (its own size 2 x 2): a machine that is no
-//           particular machine, generated whole: a body (a box, an upright
+//           door; the stack stands at the other), size small|large (a drum
+//           0.75 m across on a firebox 0.8 m deep, or 1.5 m on one 1.6 m deep)
+//   tank    1 x 1 to 3 x 2 (its own size 2 x 1): an upright tank on four
+//           legs with cross-braces, as many metres across as the smaller
+//           side of its ground (its width, or twice its tiles back), banded
+//           and riveted, a ladder up its south face and a railing round its
+//           top: high 2|3|4 (metres, to the top of the railing), roof
+//           flat|cone|dome, paint green|blue|red|ochre
+//   engine  2 x 1 to 3 x 1 (its own size 3 x 1): a steam engine on a bed
+//           1.25 m deep: a cylinder lying east and west, its piston rod,
+//           crosshead and connecting rod, and a flywheel standing in a plane
+//           that faces the south, three spokes and no hub, which turns once
+//           round in the loop of kSmokeFrames frames (so frame kSmokeFrames
+//           is frame 0) with everything it drives: bed stone|iron, wheel
+//           east|west, paint green|blue|red|ochre
+//   machine 1 x 1 to 4 x 2 (its own size 2 x 1): a machine that is no
+//           particular machine, generated whole on the ground of its
+//           rectangle (two metres back to a tile): a body (a box, an upright
 //           drum or a drum lying east and west) and up to two more volumes
 //           (a pair of side boxes, a dome, a cone, a hopper, a housing, a
 //           plinth, a lean pipe stack), all mirrored about the line from
@@ -107,12 +121,13 @@
 //           that glows by a cyclic automaton of kSmokeFrames states which has
 //           settled so that every cell moves on a state at every step: frame f
 //           shows each cell's state plus f
-//   console 1 x 1 to 3 x 2 (its own size 2 x 1): a desk whose top slopes up
+//   console 1 x 1 to 3 x 1 (its own size 2 x 1): a desk whose top slopes up
 //           to a back that holds its screens, one wide one or three and more
 //           in a row, showing what rule 30 draws (lines of text as bars, a
 //           trace, a grid); keys in rows on the slope, a few lit, never two
 //           in a row: screens wide|row, shows text|trace|grid, light
-//           cyan|amber|lime, make light|dark
+//           cyan|amber|lime, make light|dark, size small|large (its back
+//           1.75 m high and 0.9 m deep in all, or 2.2 m and 1.7 m)
 //   rack    1 x 1 to 4 x 1 (its own size 2 x 1): a row of cabinets 2 m high,
 //           one or three and more, each with a bank of lights in eight rows:
 //           rule 30 or 110 run on a ring as wide as the bank, from a start
@@ -121,12 +136,12 @@
 //           row; row k of a bank in frame f shows generation f + k, so the
 //           bank scrolls and frame kSmokeFrames is frame 0: rule 30|110,
 //           light cyan|amber|lime, doors solid|mesh, make light|dark
-//   antenna 1 x 1 or 2 x 2: a lattice mast (4.7 m on two tiles, so that its
+//   antenna 1 x 1 or 2 x 1: a lattice mast (4.7 m on two tiles, so that its
 //           shadow from its reach falls within building_reach), a whip, or
 //           an array of rods on a frame, with one light at its top that
 //           blinks in the loop: make mast|whip|array, light red|amber, paint
 //           plain|bands
-//   coil    1 x 1 or 2 x 2: a coil wound with fine turns of wire on a base,
+//   coil    1 x 1 or 2 x 1: a coil wound with fine turns of wire on a base,
 //           a ring on top whose hole is capped; arcs grown from the ring by
 //           diffusion-limited aggregation, of which the four longest
 //           streamers are kept, those of frame f from a seed of f mod
@@ -193,6 +208,11 @@ Building settled_object(const Building& b, uint64_t map_seed);
 // of its rectangle with object_reach(kind, tile) pixels around it, in a frame
 // of the loop; `weather` 0 new, 1 worn, 2 old.
 Image draw_object(const Building& b, const Tint& tint, uint64_t map_seed, int weather = 0, int frame = 0, int tile = kBuildingTile);
+// The same object drawn as everything that stood was seen at first, with its
+// ground in full (a run straight back as long as it is), to compare with the
+// view of what stands: on a picture with h tiles more of room around it (it
+// stands higher on the screen).
+Image draw_object_first_view(const Building& b, const Tint& tint, uint64_t map_seed, int weather = 0, int frame = 0, int tile = kBuildingTile);
 // The tiles of the map an object stands on: its rectangle.
 std::vector<Box> object_ground(const Building& b);
 // Does a line of that kind (see lines.hpp) that ends beside an object of

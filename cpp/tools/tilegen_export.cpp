@@ -600,20 +600,20 @@ void run_gallery(const Options& o) {
                             object("lamp", 13, 3, 1, 1, {{"make", "electric"}}),
                             object("sign", 15, 3, 1, 1, {{"shows", "arrow"}, {"points", "east"}, {"paint", "green"}}),
                             object("sign", 17, 3, 2, 1, {{"shows", "bars"}, {"paint", "blue"}}),
-                            object("goods", 20, 2, 3, 2, {{"high", "3"}})};
+                            object("goods", 20, 3, 3, 1, {{"high", "3"}})};
         // the plant: a boiler, a tank, an engine, and machines of five seeds and sizes, a pipe coming up into the boiler
         MapSpec plant = everyday;
         plant.W = 30;
         plant.H = 7;
         plant.layers = {{"works", std::vector<uint8_t>(static_cast<std::size_t>(31 * 8), 2)}};
-        plant.objects = {object("boiler", 1, 4, 4, 2, {{"make", "riveted"}, {"stack", "iron"}, {"fire", "west"}}, seed * 101 + 1),
-                         object("tank", 6, 3, 3, 3, {{"high", "4"}, {"roof", "cone"}, {"paint", "green"}}, seed * 101 + 2),
+        plant.objects = {object("boiler", 1, 5, 4, 1, {{"make", "riveted"}, {"stack", "iron"}, {"fire", "west"}, {"size", "large"}}, seed * 101 + 1),
+                         object("tank", 6, 4, 3, 2, {{"high", "4"}, {"roof", "cone"}, {"paint", "green"}}, seed * 101 + 2),
                          object("engine", 10, 5, 3, 1, {{"bed", "stone"}, {"wheel", "east"}, {"paint", "red"}}, seed * 101 + 3),
-                         object("machine", 14, 4, 2, 2, {{"body", "box"}}, seed * 101 + 4),
-                         object("machine", 17, 4, 3, 2, {{"body", "upright"}}, seed * 101 + 5),
-                         object("machine", 21, 3, 3, 3, {{"body", "lying"}}, seed * 101 + 6),
+                         object("machine", 14, 5, 2, 1, {{"body", "box"}}, seed * 101 + 4),
+                         object("machine", 17, 5, 3, 1, {{"body", "upright"}}, seed * 101 + 5),
+                         object("machine", 21, 4, 3, 2, {{"body", "lying"}}, seed * 101 + 6),
                          object("machine", 25, 5, 1, 1, {}, seed * 101 + 7),
-                         object("machine", 27, 4, 2, 2, {}, seed * 101 + 8)};
+                         object("machine", 27, 5, 2, 1, {}, seed * 101 + 8)};
         MapLines pipe;
         pipe.kind = "pipe";
         pipe.design = 1;
@@ -627,13 +627,13 @@ void run_gallery(const Options& o) {
         station.W = 31;
         station.H = 8;
         station.layers = {{"station", std::vector<uint8_t>(static_cast<std::size_t>(32 * 9), 1)}};
-        station.objects = {object("console", 1, 5, 2, 1, {{"screens", "row"}, {"shows", "grid"}, {"light", "cyan"}}, seed * 103 + 1),
-                           object("console", 4, 4, 3, 2, {{"screens", "wide"}, {"shows", "text"}, {"light", "amber"}, {"make", "dark"}}, seed * 103 + 2),
+        station.objects = {object("console", 1, 5, 2, 1, {{"screens", "row"}, {"shows", "grid"}, {"light", "cyan"}, {"size", "small"}}, seed * 103 + 1),
+                           object("console", 4, 5, 3, 1, {{"screens", "wide"}, {"shows", "text"}, {"light", "amber"}, {"make", "dark"}, {"size", "large"}}, seed * 103 + 2),
                            object("rack", 8, 5, 4, 1, {{"rule", "30"}, {"light", "lime"}}, seed * 103 + 3),
-                           object("antenna", 13, 4, 2, 2, {{"make", "mast"}, {"paint", "bands"}}, seed * 103 + 4),
-                           object("coil", 16, 4, 2, 2, {{"arcs", "cyan"}}, seed * 103 + 5),
-                           object("machine", 20, 4, 2, 2, {{"make", "station"}, {"body", "box"}, {"paint", "blue"}}, seed * 103 + 6),
-                           object("machine", 23, 4, 3, 2, {{"make", "station"}, {"body", "lying"}, {"paint", "green"}}, seed * 103 + 7),
+                           object("antenna", 13, 5, 2, 1, {{"make", "mast"}, {"paint", "bands"}}, seed * 103 + 4),
+                           object("coil", 16, 5, 2, 1, {{"arcs", "cyan"}}, seed * 103 + 5),
+                           object("machine", 20, 5, 2, 1, {{"make", "station"}, {"body", "box"}, {"paint", "blue"}}, seed * 103 + 6),
+                           object("machine", 23, 5, 3, 1, {{"make", "station"}, {"body", "lying"}, {"paint", "green"}}, seed * 103 + 7),
                            object("antenna", 27, 5, 1, 1, {{"make", "array"}, {"light", "amber"}}, seed * 103 + 8),
                            object("rack", 29, 5, 1, 1, {{"rule", "110"}, {"light", "cyan"}, {"make", "dark"}}, seed * 103 + 9)};
         MapLines conduit;

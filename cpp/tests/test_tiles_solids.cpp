@@ -1,10 +1,13 @@
 // Tile generator checks for the solids of the one projection (cpp/src/tiles/solids.hpp) and the stack of a hall:
-//  * solids: a level circle at height z is the same circle as on the ground, moved up z rows (a disc, the top of a
-//    cylinder); a band round an upright cylinder is the front half of a circle; the nearer part stays whatever the
-//    order the parts are drawn in; the shadow on the ground follows the rule of the lines (what stands z up falls
-//    0.4 z to the east and 0.2 z to the south), in two steps; a box shows its top and its south face, never an east
-//    or west one; a cylinder lying north-south shows its south end as a whole circle, one lying west-east no end; a
-//    cone, a pyramid and a dome are lit on the west
+//  * solids, in the view of what stands (tops at a half): a level circle is an ellipse twice as wide as it is deep,
+//    and at height z the same ellipse moved up z rows (a disc, the top of a cylinder); a band round an upright cylinder
+//    is the front half of that ellipse; the nearer part stays whatever the order the parts are drawn in; the shadow on
+//    the ground follows the rule of the lines on the screen (what stands z up falls 0.4 z to the east and 0.2 z to the
+//    south), in two steps; a disc open but for a ring keeps the light off only under its ring, and its shadow is a
+//    ring; a box shows its top (half as deep as it is) and its south face (as high as it is), never an
+//    east or west one, its faces in the bands of the light of the tones; a cylinder lying north-south shows its south
+//    end as a whole circle, one lying west-east no end; a cone, a pyramid and a dome are lit on the west; the view of
+//    the halls is still the first one, to the bit
 //  * solids_stack: the stack of a hall at 16, 24 and 32 pixels: on its middle column a band of stone lies lower
 //    than at its sides, by about its radius, every column of it on the front half of a circle as the edge of its
 //    crown is; its foot follows the slope of the roof; its crown's top is a whole circle; its shade falls on the roof
@@ -47,36 +50,53 @@ Paint plain(uint8_t ramp) {
 }  // namespace
 
 TEST_SUITE(solids) {
-    // A level circle at height z: the circle on the ground moved up z rows, a disc and the top of a cylinder alike.
+    // The solids in the view of what stands (standing_view: depth on the ground at a half, heights in full), anchored at
+    // the front edge yf of a rectangle.
+    const double yf = 72;
+    const Projection V = standing_view(yf);
+    // A level circle is an ellipse twice as wide as it is deep, its own mirror image across and up and down, about the
+    // row of its middle; at height z it is the same ellipse moved up z rows, a disc and the top of a cylinder alike.
     for (const double r : {3.0, 5.5, 9.0, 12.5})
         for (const double cx : {40.0, 40.5}) {
             Pic ground(80, 80, 0);
-            Solids(ground).disc(V3{cx, 60, 0}, r, [](const Surf&) { return plain(kStone); });
+            Solids(ground, V).disc(V3{cx, 60, 0}, r, [](const Surf&) { return plain(kStone); });
             const std::set<std::pair<int, int>> flat = pixels(ground, kStone);
             CHECK(!flat.empty(), "a disc of radius %.1f draws nothing", r);
-            // round: as wide as it is high on the screen, and its own mirror image across and up and down
             int x0 = 99, x1 = -99, y0 = 99, y1 = -99;
             for (const auto& [x, y] : flat) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
-            CHECK(x1 - x0 == y1 - y0 || std::fabs((x1 - x0) - (y1 - y0)) <= 1, "a level disc of radius %.1f is %d wide and %d high on the screen", r, x1 - x0 + 1, y1 - y0 + 1);
+            const int wide = x1 - x0 + 1, deep = y1 - y0 + 1;
+            // exactly the pixels whose ground (as the view lays it out, half as deep) lies within its radius; twice as wide
+            // as it is deep (but for what the pixels make of a small one), about the row of its middle
+            const double mid = V.row(V3{cx, 60, 0});
+            std::set<std::pair<int, int>> want;
+            for (int y = 0; y < 80; ++y)
+                for (int x = 0; x < 80; ++x) {
+                    const V3 g = V.ground(x + 0.5, y + 0.5);
+                    if ((g.x - cx) * (g.x - cx) + (g.y - 60) * (g.y - 60) <= r * r) want.insert({x, y});
+                }
+            CHECK(flat == want && (r < 5 || std::abs(wide - 2 * deep) <= 3) && std::fabs((y0 + y1 + 1) / 2.0 - mid) <= 1.0,
+                  "a level disc of radius %.1f is %d wide and %d deep on the screen, about row %.1f (its middle is on row %.1f); %zu pixels of %zu wanted", r, wide, deep,
+                  (y0 + y1 + 1) / 2.0, mid, flat.size(), want.size());
             int odd = 0;
             for (const auto& [x, y] : flat) odd += !flat.count({x0 + x1 - x, y}) + !flat.count({x, y0 + y1 - y});
             CHECK(odd == 0, "a level disc of radius %.1f is not its own mirror image (%d pixels)", r, odd);
             for (const int z : {1, 7, 20, 33}) {
                 Pic up(80, 80, 0);
-                Solids(up).disc(V3{cx, 60, static_cast<double>(z)}, r, [](const Surf&) { return plain(kStone); });
+                Solids(up, V).disc(V3{cx, 60, static_cast<double>(z)}, r, [](const Surf&) { return plain(kStone); });
                 CHECK(pixels(up, kStone) == moved(flat, 0, -z), "a disc of radius %.1f at height %d is not the disc on the ground moved up %d rows", r, z, z);
                 Pic top(80, 80, 0);
-                Solids(top).cylinder(V3{cx, 60, 0}, r, z, [](const Surf& f) { return plain(f.face == Face::top ? kStone : kBrick); });
-                CHECK(pixels(top, kStone) == moved(flat, 0, -z), "the top of a cylinder of radius %.1f, %d high, is not the circle on the ground moved up", r, z);
+                Solids(top, V).cylinder(V3{cx, 60, 0}, r, z, [](const Surf& f) { return plain(f.face == Face::top ? kStone : kBrick); });
+                CHECK(pixels(top, kStone) == moved(flat, 0, -z), "the top of a cylinder of radius %.1f, %d high, is not the ellipse on the ground moved up", r, z);
             }
         }
 
-    // A band round an upright cylinder is the front half of a circle: on every column the band lies where the front of
-    // the level circle at its height is, lowest in the middle; at the sides it has risen by nearly the radius.
+    // A band round an upright cylinder is the front half of that ellipse: on every column the band lies where the front
+    // of the level circle at its height shows, lowest in the middle; at the sides it has risen by nearly half the radius.
     for (const double r : {4.0, 7.0, 9.0, 14.0}) {
         Pic p(80, 120, 0);
         const double cx = 40, cy = 90, zb = 30;
-        Solids(p).cylinder(V3{cx, cy, 0}, r, 60, [&](const Surf& f) { return plain(f.face == Face::side && f.p.z >= zb && f.p.z < zb + 1 ? kStonePale : kBrick); });
+        const Projection W = standing_view(110);
+        Solids(p, W).cylinder(V3{cx, cy, 0}, r, 60, [&](const Surf& f) { return plain(f.face == Face::side && f.p.z >= zb && f.p.z < zb + 1 ? kStonePale : kBrick); });
         int wrong = 0, mid = -1, side = -1;
         for (int x = static_cast<int>(cx - r); x < static_cast<int>(cx + r); ++x) {
             const double dx = x + 0.5 - cx;
@@ -84,22 +104,24 @@ TEST_SUITE(solids) {
             int row = -1;
             for (int y = 0; y < 120 && row < 0; ++y)
                 if (p.get(x, y).ramp == kStonePale) row = y;
-            const double want = cy + std::sqrt(r * r - dx * dx) - zb - 0.5;  // the middle of the band's row on the screen
-            wrong += row < 0 || std::fabs(row - want) > 1.0;
+            const double want = W.row(V3{x + 0.5, cy + std::sqrt(r * r - dx * dx), zb + 0.5});  // the middle of the band's row on the screen
+            wrong += row < 0 || std::fabs(row + 0.5 - want) > 1.0;
             if (std::fabs(dx) < 1) mid = row;
             if (x == static_cast<int>(cx - r)) side = row;
         }
-        CHECK(wrong == 0, "radius %.1f: on %d columns the band round the cylinder is not on the front half of the circle at its height", r, wrong);
-        const double edge = std::sqrt(r * r - (r - 0.5) * (r - 0.5));  // what the outermost column has fallen already
-        CHECK(mid - side >= std::floor(r - edge) - 1 && mid - side <= std::ceil(r - edge) + 1, "radius %.1f: the band lies %d rows lower in the middle than at its side",
-              r, mid - side);
+        CHECK(wrong == 0, "radius %.1f: on %d columns the band round the cylinder is not on the front half of the ellipse at its height", r, wrong);
+        const double edge = std::sqrt(r * r - (r - 0.5) * (r - 0.5));  // what the outermost column has come forward already
+        const double fall = W.rows_back(r - edge);
+        CHECK(mid - side >= std::floor(fall) - 1 && mid - side <= std::ceil(fall) + 1, "radius %.1f: the band lies %d rows lower in the middle than at its side (%.1f wanted)",
+              r, mid - side, fall);
     }
 
     // The nearer part stays, whatever the order the parts are drawn in: a crate before a barrel and a post behind both.
     {
-        const auto scene = [](int order) {
+        const Projection W = standing_view(80);
+        const auto scene = [&](int order) {
             Pic p(64, 96, 8);
-            Solids so(p);
+            Solids so(p, W);
             const auto box = [&] { so.box(V3{10, 40, 0}, V3{36, 66, 26}, [](const Surf& f) { return plain(f.face == Face::top ? kBoardPale : kBoard); }); };
             const auto barrel = [&] { so.revolve(V3{36, 62, 0}, 29, [](double s) { return 8 + 1.6 * (1 - (2 * s / 29 - 1) * (2 * s / 29 - 1)); }, [](const Surf&) { return plain(kWood); }); };
             const auto post = [&] { so.cylinder(V3{24, 30, 0}, 1.4, 70, [](const Surf&) { return plain(kIron); }); };
@@ -112,18 +134,19 @@ TEST_SUITE(solids) {
         CHECK(a == scene(1) && a == scene(2), "the parts come out otherwise when drawn in another order");
         // and the barrel, which stands in front of the crate's south-east corner, hides it there
         Pic p(64, 96, 8);
-        Solids so(p);
+        Solids so(p, W);
         so.box(V3{10, 40, 0}, V3{36, 66, 26}, [](const Surf&) { return plain(kBoard); });
         so.revolve(V3{36, 62, 0}, 20, [](double) { return 7.0; }, [](const Surf&) { return plain(kWood); });
-        CHECK(p.get(35, 50).ramp == kWood && p.get(14, 50).ramp == kBoard, "the nearer barrel does not hide the crate");
+        const int row = static_cast<int>(W.row(V3{0, 66, 10}));  // a row of the crate's front, 10 up
+        CHECK(p.get(35, row).ramp == kWood && p.get(14, row).ramp == kBoard, "the nearer barrel does not hide the crate");
     }
 
-    // The shadow on the ground follows the rule of the lines: what stands z up falls 0.4 z to the east and 0.2 z to the
-    // south, in two steps (a core and a fringe), and nothing falls toward the light.
+    // The shadow on the ground follows the rule of the lines on the screen: what stands z up falls 0.4 z to the east and
+    // 0.2 z to the south of its foot, in two steps (a core and a fringe), and nothing falls toward the light.
     for (const int h : {20, 40, 72}) {
         Pic p(40, 40, 64);
-        Solids so(p);
-        const double fx = 10.5, fy = 20.5;
+        Solids so(p, standing_view(30));
+        const double fx = 10.5, fy = 20.5, foot = so.view().row(V3{fx, fy, 0});
         so.cylinder(V3{fx, fy, 0}, 1.2, h, [](const Surf&) { return plain(kIron); });
         so.shadow(0, so.count(), kThingShade, kThingShade2);
         const std::set<std::pair<int, int>> core = pixels(p, kThingShade), fringe = pixels(p, kThingShade2);
@@ -131,32 +154,56 @@ TEST_SUITE(solids) {
         int far_x = -999, far_y = -999, toward = 0;
         for (const auto& [x, y] : core) {
             if (x > far_x) far_x = x, far_y = y;
-            toward += x < static_cast<int>(fx) - 2 || y < static_cast<int>(fy) - 2;
+            toward += x < static_cast<int>(fx) - 2 || y < static_cast<int>(foot) - 2;
         }
-        const double ex = fx + kShadowEast * h, ey = fy + kShadowSouth * h;
+        const double ex = fx + kShadowEast * h, ey = foot + kShadowSouth * h;
         CHECK(std::fabs(far_x + 0.5 - ex) <= 1.5 && std::fabs(far_y + 0.5 - ey) <= 1.5, "a post %d high: its shadow ends at %d, %d, not at %.1f, %.1f", h, far_x, far_y, ex, ey);
         CHECK(toward == 0, "a post %d high: %d pixels of its shadow fall toward the light", h, toward);
         // the shadow of the light: a point of the ground that the post keeps from it, and one beside its shadow that it does not
-        CHECK(!so.lit(V3{fx + 0.4 * h * 0.5, fy + 0.2 * h * 0.5, 0}) && so.lit(V3{fx - 3, fy + 4, 0}), "a post %d high: the light is not kept off the ground behind it", h);
+        const V3 behind = so.view().ground(fx + 0.2 * h, foot + 0.1 * h);
+        CHECK(!so.lit(behind) && so.lit(V3{fx - 3, fy + 4, 0}), "a post %d high: the light is not kept off the ground behind it", h);
     }
 
-    // A cylinder that lies from north to south shows its south end as a whole circle; one that lies from west to east
-    // shows no end at all (its ends face east and west).
+    // A disc open but for a ring (the ring rail round the top of a tank) keeps the light off only under its ring: a point
+    // under its open middle is lit, one under the ring is not; its shadow on the ground is a ring, the ground in its
+    // middle lit.
+    {
+        Pic p(80, 80, 0);
+        Solids so(p, standing_view(70));
+        const V3 c{40, 40, 30};
+        const auto in_ring = [=](double u, double v) { return u * u + v * v >= 12.0 * 12.0 && u * u + v * v <= 14.0 * 14.0; };
+        const int ring = so.disc(c, 14, [=](const Surf& f) { return in_ring(f.u, f.v) ? plain(kIron) : Paint{kAir, 0}; });
+        so.open(ring, [=](const V3& q) { return !in_ring(q.x - c.x, q.y - c.y); });
+        // (the light comes 0.4 of the height from the west and as much from the north on the ground: 10 under the disc,
+        // a ray toward it crosses the disc 4 to the west and 4 to the north)
+        const bool middle = so.lit(V3{c.x + 4, c.y + 4, 20}), under_ring = so.lit(V3{c.x + 13 + 4, c.y + 4, 20});
+        so.shadow(0, so.count(), kThingShade, kThingShade2);
+        // on the ground, the shadow of the disc's middle and of its ring to the east of it, 30 down: 12 to the east, 12 south
+        const V3 g_middle{c.x + 12, c.y + 12, 0}, g_ring{c.x + 13 + 12, c.y + 12, 0};
+        const Projection& V = so.view();
+        const uint8_t at_middle = p.get(static_cast<int>(g_middle.x), static_cast<int>(V.row(g_middle))).ramp;
+        const uint8_t at_ring = p.get(static_cast<int>(g_ring.x), static_cast<int>(V.row(g_ring))).ramp;
+        CHECK(middle && !under_ring && at_middle == kAir && at_ring == kThingShade,
+              "a disc open but for its ring: lit under its middle %d, under its ring %d; on the ground its middle shows %d, its ring %d", middle, under_ring, at_middle, at_ring);
+    }
+
+    // A cylinder that lies from north to south shows its south end as a whole circle (it faces the viewer: a circle in
+    // every view); one that lies from west to east shows no end at all (its ends face east and west).
     for (const double r : {4.0, 7.5, 11.0}) {
         Pic p(80, 80, 0);
-        Solids so(p);
+        Solids so(p, standing_view(70));
         so.lying(V3{40, 30, 20}, V3{40, 64, 20}, r, [](const Surf& f) { return plain(f.face == Face::south ? kStone : kBrick); });
         const std::set<std::pair<int, int>> end = pixels(p, kStone);
         int x0 = 99, x1 = -99, y0 = 99, y1 = -99, odd = 0;
         for (const auto& [x, y] : end) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
         for (const auto& [x, y] : end) odd += !end.count({x0 + x1 - x, y}) + !end.count({x, y0 + y1 - y});
-        const double area = static_cast<double>(end.size()), want = detmath::kPi * r * r;
-        CHECK(odd == 0 && std::abs((x1 - x0) - (y1 - y0)) <= 1 && std::fabs(area - want) < 0.15 * want + 4 && std::fabs((y0 + y1 + 1) * 0.5 - (64 - 20)) <= 0.5,
+        const double area = static_cast<double>(end.size()), want = detmath::kPi * r * r, middle = so.view().row(V3{40, 64, 20});
+        CHECK(odd == 0 && std::abs((x1 - x0) - (y1 - y0)) <= 1 && std::fabs(area - want) < 0.15 * want + 4 && std::fabs((y0 + y1 + 1) * 0.5 - middle) <= 0.5,
               "radius %.1f: the south end of a cylinder lying north-south is not a whole circle round its axis (%zu pixels, %d x %d)", r, end.size(), x1 - x0 + 1,
               y1 - y0 + 1);
         Pic q(80, 80, 0);
         std::set<int> faces;
-        Solids(q).lying(V3{20, 40, 20}, V3{60, 40, 20}, r, [&](const Surf& f) {
+        Solids(q, standing_view(70)).lying(V3{20, 40, 20}, V3{60, 40, 20}, r, [&](const Surf& f) {
             faces.insert(static_cast<int>(f.face));
             return plain(kBrick);
         });
@@ -166,38 +213,52 @@ TEST_SUITE(solids) {
     // the east.
     for (int shape = 0; shape < 3; ++shape) {
         Pic p(80, 80, 0);
-        Solids so(p);
+        Solids so(p, standing_view(60));
         const auto skin = [](const Surf& f) { return Paint{kStone, f.band}; };
         if (shape == 0) so.cone(V3{40, 50, 0}, 12, 24, skin);
         else if (shape == 1) so.pyramid(V3{40, 50, 0}, 12, 12, 24, skin);
         else so.dome(V3{40, 50, 0}, 12, 9, skin);
         int top = 99;
         for (const auto& [x, y] : pixels(p, kStone)) top = std::min(top, y);
-        const int high = shape == 2 ? 9 : 24, west = p.get(32, 50 - high / 3).tone, east = p.get(47, 50 - high / 3).tone;
+        const double foot = so.view().row(V3{40, 50, 0});
+        const int high = shape == 2 ? 9 : 24, at = static_cast<int>(foot) - high / 3, west = p.get(32, at).tone, east = p.get(47, at).tone;
         // (its tip lies high rows up, a point at the corner of a pixel, so the row under it may be the first drawn; the back
-        // of a dome rises higher on the screen than its tip, never by more than its radius)
-        CHECK(top <= 50 - high + 1 && top >= 50 - high - 13 && west > east, "shape %d: its top on row %d; west tone %d, east tone %d", shape, top, west, east);
+        // of a dome rises higher on the screen than its tip, never by more than half its radius)
+        CHECK(top <= foot - high + 1 && top >= foot - high - 7 && west > east, "shape %d: its top on row %d; west tone %d, east tone %d", shape, top, west, east);
     }
 
-    // A box shows its top and its south face, never a face that looks east or west; the top is lit, the front darker.
+    // A box shows its top and its south face, never a face that looks east or west; the top is lit, the front darker (by
+    // the light of the tones: the front a tone lighter than a face that looks east would be).
     {
         Pic p(64, 64, 0);
-        Solids so(p);
+        Solids so(p, standing_view(56));
         std::set<int> faces;
         so.box(V3{20, 30, 0}, V3{40, 50, 16}, [&](const Surf& f) {
             faces.insert(static_cast<int>(f.face));
             return Paint{kStone, f.band};
         });
         CHECK(faces == std::set<int>({static_cast<int>(Face::top), static_cast<int>(Face::south)}), "a box shows %zu kinds of face", faces.size());
-        CHECK(p.get(30, 20).tone > p.get(30, 45).tone, "the top of a box (tone %d) is no lighter than its south face (tone %d)", p.get(30, 20).tone, p.get(30, 45).tone);
-        // on the screen its top is as many rows as it is deep, its front as many as it is high
+        CHECK(light_band(V3{0, 0, 1}) == 7 && light_band(V3{0, 1, 0}) == 4 && light_band(V3{1, 0, 0}) == 3 && light_band(V3{-1, 0, 0}) == 6,
+              "the bands of the faces: up %d, south %d, east %d, west %d", light_band(V3{0, 0, 1}), light_band(V3{0, 1, 0}), light_band(V3{1, 0, 0}),
+              light_band(V3{-1, 0, 0}));
+        // on the screen its top is half as many rows as it is deep, its front as many as it is high
         int top = 0, front = 0;
         for (int y = 0; y < 64; ++y) {
             const Ink i = p.get(30, y);
             top += i.ramp == kStone && i.tone == light_band(V3{0, 0, 1});
             front += i.ramp == kStone && i.tone == light_band(V3{0, 1, 0});
         }
-        CHECK(top == 20 && front == 16, "a box 20 deep and 16 high shows %d rows of top and %d of front on its middle column", top, front);
+        CHECK(top == 10 && front == 16, "a box 20 deep and 16 high shows %d rows of top and %d of front on its middle column", top, front);
+    }
+
+    // The view of the halls (and of the stack of a hall) is still the first one: a point z up at depth y shows on row
+    // y - z and keeps the depth y + z, to the bit.
+    {
+        const Projection H = hall_view();
+        int off = 0;
+        for (const V3 q : {V3{1.25, 33.5, 7.75}, V3{-4, 0.1, 0.3}, V3{80.5, 61.25, 0}, V3{3, 1e-3, 19.125}})
+            off += H.row(q) != q.y - q.z || H.depth(q) != q.y + q.z;
+        CHECK(off == 0, "%d points not where the view of the halls has always had them", off);
     }
 }
 

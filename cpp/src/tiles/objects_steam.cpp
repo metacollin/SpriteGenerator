@@ -2,9 +2,10 @@
 // engines; and the parts that they and the generated machines share: metals
 // and paint in the weather, grime, rows of rivets, spoked wheels, steam.
 //
-// Sizes are those of the town, a tile a metre (32 pixels on tiles of 32): a
-// boiler's drum 0.75 to 1.5 m across, its stack 2.5 to 3.4 m high; a tank up
-// to 4 m to the top of its railing; a flywheel 1.1 to 1.7 m across. Every
+// Sizes are those of the town, a metre a tile's width (32 pixels on tiles of
+// 32; a tile is two metres back, as what stands is seen with its tops at a
+// half): a boiler's drum 0.75 to 1.5 m across, its stack 2.5 to 3.4 m high; a
+// tank up to 4 m to the top of its railing; a flywheel 1.1 to 1.7 m across. Every
 // round thing that faces the viewer stands alone: one valve on a boiler, one
 // flywheel on an engine, its crank pin on a spoke.
 #include <algorithm>
@@ -71,9 +72,9 @@ bool grimy(const Scale& S, double up, double u, uint64_t id, const Look& look) {
 }
 
 int drum_tone(const Surf& f) {
-    // n . the way to the light, as light_band takes it, in more steps
-    const V3 l{-kShadowEast, -kShadowSouth, 1.0};
-    const double b = (f.n.x * l.x + f.n.y * l.y + f.n.z * l.z) / std::sqrt(l.x * l.x + l.y * l.y + l.z * l.z);
+    // n . the way to the light of the tones, as light_band takes it, in more steps
+    const V3 l = tone_light();
+    const double b = f.n.x * l.x + f.n.y * l.y + f.n.z * l.z;
     return b >= 0.80 ? 7 : b >= 0.50 ? 6 : b >= 0.15 ? 5 : b >= -0.25 ? 4 : b >= -0.55 ? 3 : 2;
 }
 
@@ -127,12 +128,22 @@ int spoked_wheel(Solids& so, V3 c, double R, double t, int spokes, double turn, 
     return id;
 }
 
-void steam(const Scale& S, Pic& p, double fx, double fy, int frame, const Solids& so, double gy) {
+void steam(const Scale& S, Pic& p, V3 mouth, int frame, const Solids& so) {
     // two puffs in flight, half a loop apart, the second smaller than the first (so that every frame of the loop is
     // another): each is let off at the mouth, rises, swells, drifts east with the wind as the smoke does, and thins
-    // out; at the end of the loop it is gone and the next takes its place. A puff is a round cloud over the mouth:
-    // its middle stands at the depth of the mouth (gy on the ground), its front bulges toward the viewer as a ball
-    // does, and where a solid stands nearer than it (a stack, the valve it rises from) the puff is behind it
+    // out; at the end of the loop it is gone and the next takes its place. A puff is a round cloud on the screen over
+    // the mouth: its middle stands in the upright plane through the mouth that faces the south, its front bulges toward
+    // the viewer as a ball does, and where a solid stands nearer than it (a stack, the valve it rises from) the puff is
+    // behind it
+    const Projection& V = so.view();
+    const double fx = mouth.x, fy = V.row(mouth), gy = mouth.y;
+    // the depth of the point of that plane that a pixel of row y shows, at column x; and what a bulge of so many pixels
+    // toward the viewer adds to it (along the ray of the pixel)
+    const auto plane_depth = [&](int x, int y) {
+        const V3 foot{x + 0.5, gy, 0};
+        return V.depth(V3{foot.x, gy, V.height_of_rows(V.row(foot) - (y + 0.5))});
+    };
+    const double per_pixel = std::sqrt(V.ray().y * V.ray().y + V.ray().z * V.ray().z);
     for (int k = 0; k < 2; ++k) {
         const int age = floor_mod(frame - k * (kSmokeFrames / 2), kSmokeFrames);
         if (age >= kSmokeFrames - 1) continue;
@@ -162,9 +173,9 @@ void steam(const Scale& S, Pic& p, double fx, double fy, int frame, const Solids
         for (int y = y0; y <= y1; ++y)
             for (int x = x0; x <= x1; ++x) {
                 if (!in(x, y)) continue;
-                // the depth of the cloud's front here: a point of the screen row y + 0.5 over the ground at gy stands
-                // gy - y - 0.5 up, so its depth is twice gy less the row; the bulge brings it nearer
-                if (so.depth(x, y) > 2 * gy - (y + 0.5) + bulge(x, y)) continue;
+                // the depth of the cloud's front here: the point of the plane of the mouth that the pixel shows, brought
+                // nearer by the bulge
+                if (so.depth(x, y) > plane_depth(x, y) + per_pixel * bulge(x, y)) continue;
                 const bool lit = !in(x - 1, y) || !in(x, y - 1), dark = !in(x + 1, y) || !in(x, y + 1);
                 int tone = lit && !dark ? 7 : (dark && !lit ? 4 : 6);
                 if (thin) tone -= 1;
@@ -196,7 +207,7 @@ struct BoilerPlan {
 
 BoilerPlan boiler_plan(const Scale& S, const Building& b) {
     BoilerPlan q;
-    q.deep = b.h >= 2;
+    q.deep = b.storeys == 1;  // the large drum (on a tile two metres back, as deep as its firebox needs)
     q.west = b.shape != 1;
     q.X = S.T * b.w;
     q.Y = S.T * b.h;
@@ -260,10 +271,12 @@ void settle_boiler(Building& b, FeatureRng& rng) {
     if (b.roof < 0) b.roof = stack;
     const int fire = rng.chance(0.5) ? 1 : 0;
     if (b.shape < 0) b.shape = fire;
+    const int size = rng.chance(0.5) ? 1 : 0;
+    if (b.storeys < 0) b.storeys = size;
 }
 
 void draw_boiler(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p);
+    Solids so(p, view_of(S, b, look));
     const BoilerPlan q = boiler_plan(S, b);
     const uint64_t id = b.seed;
     const bool lagged = b.wall == 1, brick_stack = b.roof == 1;
@@ -304,14 +317,23 @@ void draw_boiler(const Scale& S, Pic& p, const Building& b, const Look& look) {
     // stack, dark; a seam along its top
     const int plate = S.px(q.deep ? 20 : 16), board = S.pick(2, 3, 3), band = S.px(q.deep ? 22 : 18);
     const double pitch = S.pick(3.0, 3.0, 4.0), top_seam = S.d(4.0);
+    // what runs along the drum (the joints of its boards, a seam) and the rows of rivets round it are laid in rows of the
+    // screen down from the row of its top line, as they show: the top of the drum shows foreshortened, and a line of a
+    // pixel of its surface there would fall between the rows
+    const Projection& V = so.view();
+    const int top_row = cell(V.row(V3{0, q.cy, q.dz + q.R}));
+    double sn = 0, cs = 1;
+    detmath::sincos_sym(top_seam / q.R / detmath::kTau, sn, cs);
+    const int seam_row = cell(V.row(V3{0, q.cy + q.R * sn, q.dz + q.R * cs}));  // the seam along its top, top_seam round from it
     so.lying(V3{q.dx0, q.cy, q.dz}, V3{q.dx1, q.cy, q.dz}, q.R, [=](const Surf& s) -> Paint {
         if (snow_on(s)) return Paint{kSnow, s.n.z > 0.9 ? 8 : 7};
         const Surf f = on_drum(s);
         const double x = f.p.x;
+        const int dn = f.sy - top_row;  // rows of the screen down from its top line
         if (x >= q.box0 && x < q.box1) {
             // the smokebox, its ring of rivets where it meets the drum
             const bool ring = std::fabs(x - (q.west ? q.box0 : q.box1)) < 1.0;
-            if (ring && rivet_at(S, f.v, pitch)) return metal_at(Metal::steel, f, id, look, 1);
+            if (ring && rivet_at(S, dn, pitch)) return metal_at(Metal::steel, f, id, look, 1);
             return metal_at(Metal::iron, f, id, look, -1);
         }
         const int along = cell(x - q.dx0);
@@ -319,19 +341,19 @@ void draw_boiler(const Scale& S, Pic& p, const Building& b, const Look& look) {
             // boards along the drum, their joints level lines round it; bands of brass across them
             if (floor_mod(along + band / 2, band) < S.pick(1, 1, 2)) return metal_at(Metal::brass, f, id, look, 1);
             const uint8_t wood = wood_of(look);
-            if (floor_mod(cell(f.v) + 256, board) == board - 1) return Paint{wood, f.band - 2};
-            return Paint{wood, f.band - (hash3(id, floor_div(cell(f.v) + 256, board), 3) % 3 == 0 ? 1 : 0)};
+            if (floor_mod(dn, board) == board - 1) return Paint{wood, f.band - 2};
+            return Paint{wood, f.band - (hash3(id, floor_div(dn + 256, board), 3) % 3 == 0 ? 1 : 0)};
         }
         // plates: a lap where two meet, lit, and a row of rivets beside it
         const int k = floor_mod(along, plate);
         if (k == 0) return metal_at(Metal::steel, f, id, look, -1);
-        if (k == 1 && rivet_at(S, f.v, pitch)) return metal_at(Metal::steel, f, id, look, 1);
-        if (std::fabs(f.v - top_seam) < 0.5 && !S.small()) return metal_at(Metal::steel, f, id, look, -1);
-        if (std::fabs(f.v - top_seam - 1.0) < 0.5 && rivet_at(S, x, pitch)) return metal_at(Metal::steel, f, id, look, 1);
+        if (k == 1 && rivet_at(S, dn, pitch)) return metal_at(Metal::steel, f, id, look, 1);
+        if (f.sy == seam_row && !S.small()) return metal_at(Metal::steel, f, id, look, -1);
+        if (f.sy == seam_row + 1 && rivet_at(S, x, pitch)) return metal_at(Metal::steel, f, id, look, 1);
         return metal_at(Metal::steel, f, id, look);
     });
     // ---- the stack, on the smokebox: iron in riveted rings, or brick banded with stone as a hall's is; its bands and
-    // courses are level rings round it, the front halves of circles on the screen
+    // courses are level rings round it, the front halves of ellipses on the screen
     const double sfoot = q.dz;
     const int ring = S.px(14), sband = S.px(24), stone = S.px(4), scourse = S.px(4), sbrick = S.px(5), bond = S.px(2);
     const auto flue_skin = [=](const Surf& f) {
@@ -410,8 +432,8 @@ void draw_boiler(const Scale& S, Pic& p, const Building& b, const Look& look) {
     });
     const int ext = inlets(S, so, b, look);
     finish(so, 0, ext);
-    // ---- steam from the safety valve: behind what stands nearer than it (the stack, the valve itself)
-    steam(S, p, q.vx, q.cy - q.vtop - 1.0, look.frame, so, q.cy);
+    // ---- steam from the safety valve, a pixel over its top: behind what stands nearer than it (the stack, the valve itself)
+    steam(S, p, V3{q.vx, q.cy, q.vtop + 1.0}, look.frame, so);
 }
 
 int boiler_height(const Scale& S, const Building& b) {
@@ -423,18 +445,19 @@ bool always(const Building&, const Look&) { return true; }
 
 std::vector<Round> boiler_rounds(const Scale& S, const Building& b, int) {
     const BoilerPlan q = boiler_plan(S, b);
+    const Projection V = object_view(S, b);
     std::vector<Round> out;
-    Round w;
+    Round w;  // the hand wheel, facing the south: a circle
     w.what = Round::wheel;
-    w.x = q.wx, w.y = q.wy - q.wz, w.r = q.wr, w.spokes = 4, w.turn = 0, w.rim = S.pick(1.0, 1.0, 1.4), w.plain = false;
+    w.x = q.wx, w.y = V.row(V3{q.wx, q.wy, q.wz}), w.r = w.ry = q.wr, w.spokes = 4, w.turn = 0, w.rim = S.pick(1.0, 1.0, 1.4), w.plain = false;
     out.push_back(w);
-    Round stack;
+    Round stack;  // the top of the stack: a level ring, an ellipse
     stack.what = Round::top;
-    stack.x = q.sx, stack.y = q.cy - q.top, stack.r = q.crown, stack.plain = false;  // its flue: alone, it is no pair
+    stack.x = q.sx, stack.y = V.row(V3{q.sx, q.cy, q.top}), stack.r = q.crown, stack.ry = V.rows_back(q.crown), stack.plain = false;  // its flue: alone, it is no pair
     out.push_back(stack);
     Round dome;
     dome.what = Round::top;
-    dome.x = q.domex, dome.y = q.cy - (q.dz + q.R + S.d(1.5) + q.domeh), dome.r = q.domer, dome.plain = true;
+    dome.x = q.domex, dome.y = V.row(V3{q.domex, q.cy, q.dz + q.R + S.d(1.5) + q.domeh}), dome.r = q.domer, dome.ry = V.rows_back(q.domer), dome.plain = true;
     out.push_back(dome);
     return out;
 }
@@ -451,7 +474,7 @@ struct TankPlan {
 TankPlan tank_plan(const Scale& S, const Building& b) {
     TankPlan q;
     const int metres = std::clamp(b.storeys, 0, 2) + 2;
-    const int across = std::min(b.w, b.h);
+    const int across = std::min(b.w, 2 * b.h);  // the smaller side of its ground, in metres (a tile is two metres back)
     q.cx = S.T * b.w * 0.5;
     q.R = S.d(13.5 * across);
     q.cy = S.T * b.h - S.d(2.5) - S.d(4.0) - q.R;
@@ -477,7 +500,8 @@ void settle_tank(Building& b, FeatureRng& rng) {
 }
 
 void draw_tank(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p);
+    Solids so(p, view_of(S, b, look));
+    const Projection& V = so.view();
     const TankPlan q = tank_plan(S, b);
     const uint64_t id = b.seed;
     const uint8_t coat = coat_of(b.paint);
@@ -503,7 +527,7 @@ void draw_tank(const Scale& S, Pic& p, const Building& b, const Look& look) {
         so.rod(V3{q.cx + q.leg, y, z0}, V3{q.cx - q.leg, y, z1}, brace_r, iron);
         so.rod(V3{q.cx - q.leg, y, z1}, V3{q.cx + q.leg, y, z1}, brace_r, iron);  // a tie under the tank
     }
-    // ---- the tank: courses of plates, each a level ring round it (the front half of a circle on the screen), their
+    // ---- the tank: courses of plates, each a level ring round it (the front half of an ellipse on the screen), their
     // laps lit and riveted; seams up between two plates, every other course half a plate along
     const double course = S.d(16.0), plate = S.d(22.0), pitch = S.pick(3.0, 3.0, 4.0);
     const double floor_z = q.legs;
@@ -511,9 +535,10 @@ void draw_tank(const Scale& S, Pic& p, const Building& b, const Look& look) {
         if (f.face == Face::top) {
             if (look.snowy) return Paint{kSnow, 7};
             // the flat roof: plates, and a square hatch where the ladder comes up
+            // (its edge a pixel of the screen all round: a row of it at its front and back)
             const double hx = f.u, hy = f.v - (q.R - S.d(6.0));
             const double hs = S.d(3.5);
-            if (std::fabs(hx) <= hs && std::fabs(hy) <= hs) return std::fabs(hx) > hs - 1 || std::fabs(hy) > hs - 1 ? metal_at(Metal::iron, f, id, look, -2) : metal_at(Metal::iron, f, id, look, -1);
+            if (std::fabs(hx) <= hs && std::fabs(hy) <= hs) return std::fabs(hx) > hs - 1 || std::fabs(hy) > hs - V.run_of_rows(1) ? metal_at(Metal::iron, f, id, look, -2) : metal_at(Metal::iron, f, id, look, -1);
             if (!S.small() && floor_mod(cell(f.u + 256), cell(plate)) == 0) return paint_at(coat, Metal::iron, f, id, look, -1);
             return paint_at(coat, Metal::iron, f, id, look, -1);
         }
@@ -541,8 +566,8 @@ void draw_tank(const Scale& S, Pic& p, const Building& b, const Look& look) {
             if (look.snowy) return Paint{kSnow, f.band >= 7 ? 8 : 7};
             return paint_at(coat, Metal::iron, f, id, look, -1);
         });
-    // ---- the railing round its top: posts at the rim, a ring rail on them (a level circle, so a circle on the
-    // screen), and a middle rail where the tiles are large enough to show it
+    // ---- the railing round its top: posts at the rim, a ring rail on them (a level circle, so an ellipse on the screen,
+    // as wide all round), and a middle rail where the tiles are large enough to show it
     const double rr = q.R - S.d(1.0), top = q.wall + q.rail;
     const int posts = q.R > S.d(20.0) ? 12 : 8;
     for (int k = 0; k < posts; ++k) {
@@ -551,12 +576,11 @@ void draw_tank(const Scale& S, Pic& p, const Building& b, const Look& look) {
         so.cylinder(V3{q.cx + rr * s, q.cy + rr * c, q.wall}, rail_r, q.rail, iron);
     }
     const double rw = S.pick(1.0, 1.3, 1.6);
-    so.disc(V3{q.cx, q.cy, top}, rr + rw / 2, [=](const Surf& f) -> Paint {
+    level_ring(so, V3{q.cx, q.cy, top}, rr, rw, [=](const Surf& f) -> Paint {
         if (look.snowy) return Paint{kSnow, 7};
         return metal_at(Metal::iron, f, id, look, -1);
-    }, rr - rw / 2);
-    if (!S.small())
-        so.disc(V3{q.cx, q.cy, q.wall + q.rail * 0.5}, rr + rw / 2 - 0.3, [=](const Surf& f) { return metal_at(Metal::iron, f, id, look, -2); }, rr - rw / 2 + 0.3);
+    });
+    if (!S.small()) level_ring(so, V3{q.cx, q.cy, q.wall + q.rail * 0.5}, rr, rw - 0.6, [=](const Surf& f) { return metal_at(Metal::iron, f, id, look, -2); });
     // ---- the ladder up its south face, from the ground through the railing
     const double step = S.pick(4.0, 6.0, 8.0);
     for (const double x : {q.lx0, q.lx1}) so.rod(V3{x, q.ly, 0}, V3{x, q.ly, top + S.d(1.0)}, rail_r, iron);
@@ -572,9 +596,10 @@ int tank_height(const Scale& S, const Building& b) {
 
 std::vector<Round> tank_rounds(const Scale& S, const Building& b, int) {
     const TankPlan q = tank_plan(S, b);
+    const Projection V = object_view(S, b);
     Round top;
     top.what = Round::top;
-    top.x = q.cx, top.y = q.cy - q.wall, top.r = q.R, top.plain = true;  // the hatch is square, and by the ladder
+    top.x = q.cx, top.y = V.row(V3{q.cx, q.cy, q.wall}), top.r = q.R, top.ry = V.rows_back(q.R), top.plain = true;  // the hatch is square, and by the ladder
     return {top};
 }
 
@@ -602,8 +627,9 @@ EnginePlan engine_plan(const Scale& S, const Building& b, int frame) {
     q.east = b.shape != 1;
     const bool big = b.w >= 3;
     const double X = S.T * b.w, Y = S.T * b.h;
+    // (its bed 1.25 m deep: on a tile of two metres back it takes most of the ground, the wheel and the cylinder over it)
     q.by1 = Y - S.d(2.0);
-    q.by0 = q.by1 - S.d(b.h >= 2 ? 40.0 : 24.0);
+    q.by0 = q.by1 - S.d(40.0);
     q.bz = S.d(9.0);
     q.bx0 = S.d(2.0);
     q.bx1 = X - S.d(2.0);
@@ -644,7 +670,8 @@ void settle_engine(Building& b, FeatureRng& rng) {
 }
 
 void draw_engine(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    Solids so(p);
+    Solids so(p, view_of(S, b, look));
+    const Projection& V = so.view();
     const EnginePlan q = engine_plan(S, b, look.frame);
     const uint64_t id = b.seed;
     const uint8_t coat = coat_of(b.paint);
@@ -667,7 +694,7 @@ void draw_engine(const Scale& S, Pic& p, const Building& b, const Look& look) {
             return Paint{kStone, f.band - (top ? 1 : 0) - (hash3(id, floor_div(u + (c % 2) * block / 2, block), c) % 3 == 0 ? 1 : 0)};
         }
         if (!top && f.v > q.bz - S.d(2.0)) return metal_at(Metal::iron, f, id, look, 1);  // the moulded edge
-        if (top && f.v < S.d(2.0) && rivet_at(S, f.u, S.d(6.0))) return metal_at(Metal::iron, f, id, look, 2);
+        if (top && f.v < V.run_of_rows(S.d(2.0)) && rivet_at(S, f.u, S.d(6.0))) return metal_at(Metal::iron, f, id, look, 2);  // (along its back edge, two rows of the screen deep)
         if (!top && grimy(S, f.v, f.u, id, look)) return Paint{kGrime, 4};
         return metal_at(Metal::iron, f, id, look, -1);
     });
@@ -721,12 +748,13 @@ int engine_height(const Scale& S, const Building& b) {
 
 std::vector<Round> engine_rounds(const Scale& S, const Building& b, int frame) {
     const EnginePlan q = engine_plan(S, b, frame);
-    Round w;
+    const Projection V = object_view(S, b);
+    Round w;  // the flywheel, standing in a plane that faces the south: a circle
     w.what = Round::wheel;
-    w.x = q.wx, w.y = q.wy - q.wz, w.r = q.R, w.spokes = kEngineSpokes, w.turn = q.turn, w.rim = q.rim, w.plain = false;
-    Round pin;
+    w.x = q.wx, w.y = V.row(V3{q.wx, q.wy, q.wz}), w.r = w.ry = q.R, w.spokes = kEngineSpokes, w.turn = q.turn, w.rim = q.rim, w.plain = false;
+    Round pin;  // the end of the crank pin, facing the south
     pin.what = Round::end;
-    pin.x = q.pin_x, pin.y = q.py + S.d(1.5) - q.pin_z, pin.r = S.pick(1.0, 1.3, 1.7), pin.plain = true;
+    pin.x = q.pin_x, pin.y = V.row(V3{q.pin_x, q.py + S.d(1.5), q.pin_z}), pin.r = pin.ry = S.pick(1.0, 1.3, 1.7), pin.plain = true;
     return {w, pin};
 }
 
@@ -736,8 +764,11 @@ std::vector<Round> engine_rounds(const Scale& S, const Building& b, int frame) {
 
 const ObjectDef& boiler_def() {
     static const ObjectDef def = {
-        {"boiler", 3, 1, 2, 1, 4, 2, 112, "a boiler: a drum on a firebox of brick, a stack, meters, a valve, a safety valve that lets off steam"},
-        {{{"make", {"riveted", "lagged"}}, &Building::wall}, {{"stack", {"iron", "brick"}}, &Building::roof}, {{"fire", {"west", "east"}}, &Building::shape}},
+        {"boiler", 3, 1, 2, 1, 4, 1, 112, "a boiler: a drum on a firebox of brick, a stack, meters, a valve, a safety valve that lets off steam"},
+        {{{"make", {"riveted", "lagged"}}, &Building::wall},
+         {{"stack", {"iron", "brick"}}, &Building::roof},
+         {{"fire", {"west", "east"}}, &Building::shape},
+         {{"size", {"small", "large"}}, &Building::storeys}},
         settle_boiler,
         draw_boiler,
         boiler_height,
@@ -750,7 +781,7 @@ const ObjectDef& boiler_def() {
 
 const ObjectDef& tank_def() {
     static const ObjectDef def = {
-        {"tank", 2, 2, 1, 1, 3, 3, 144, "a tank on four braced legs, banded and riveted, a ladder up its front, a railing round its top"},
+        {"tank", 2, 1, 1, 1, 3, 2, 144, "a tank on four braced legs, banded and riveted, a ladder up its front, a railing round its top"},
         {{{"high", {"2", "3", "4"}}, &Building::storeys}, {{"roof", {"flat", "cone", "dome"}}, &Building::roof}, {{"paint", {"green", "blue", "red", "ochre"}}, &Building::paint}},
         settle_tank,
         draw_tank,
@@ -764,7 +795,7 @@ const ObjectDef& tank_def() {
 
 const ObjectDef& engine_def() {
     static const ObjectDef def = {
-        {"engine", 3, 1, 2, 1, 3, 2, 96, "a steam engine on a bed: a cylinder, its rods, and a flywheel of three spokes that turns"},
+        {"engine", 3, 1, 2, 1, 3, 1, 96, "a steam engine on a bed: a cylinder, its rods, and a flywheel of three spokes that turns"},
         {{{"bed", {"stone", "iron"}}, &Building::wall}, {{"wheel", {"east", "west"}}, &Building::shape}, {{"paint", {"green", "blue", "red", "ochre"}}, &Building::paint}},
         settle_engine,
         draw_engine,

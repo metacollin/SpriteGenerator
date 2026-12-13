@@ -605,7 +605,8 @@ StackPlan hall_stack(const Scale& S, int H, int Hf, int ridge, int x) {
 }
 
 void draw_stack(const Scale& S, Pic& p, const StackPlan& st, uint64_t seed, bool snowy, int roof_from, int roof_to) {
-    Solids so(p);
+    // (in the view of its hall, which still shows the ground in full: hall_view)
+    Solids so(p, hall_view());
     so.floor(st.roof_y0, st.roof_z0, st.roof_slope);
     const auto roof_at = [&](double y) { return st.roof_z0 + st.roof_slope * (y - st.roof_y0); };
     const double foot = roof_at(st.gy + st.crown), neck = st.top - st.crown_h;
