@@ -111,6 +111,13 @@ add_library(spritetiles STATIC
   cpp/src/tiles/details_side.cpp
   cpp/src/tiles/details_top.cpp
   cpp/src/tiles/details_trees.cpp
+  # plants as records (see flora.hpp)
+  cpp/src/tiles/flora.cpp
+  cpp/src/tiles/flora_builtin.cpp
+  cpp/src/tiles/flora_draw.cpp
+  cpp/src/tiles/flora_generated.cpp
+  cpp/src/tiles/flora_grow.cpp
+  cpp/src/tiles/flora_sample.cpp
   cpp/src/tiles/draw.cpp
   cpp/src/tiles/engine.cpp
   cpp/src/tiles/lab.cpp
@@ -150,6 +157,7 @@ target_link_libraries(spritetiles PUBLIC spritegen)
 
 add_executable(tilegen cpp/tools/tilegen_main.cpp cpp/tools/tilegen_export.cpp cpp/tools/tilegen_lines.cpp cpp/tools/tilegen_objects.cpp
                cpp/tools/tilegen_archetypes.cpp)
+target_sources(tilegen PRIVATE cpp/tools/tilegen_flora.cpp)  # plants as records
 target_link_libraries(tilegen PRIVATE spritetiles)
 
 if(SPRITEGEN_BUILD_TESTS)
@@ -237,6 +245,12 @@ if(SPRITEGEN_BUILD_TESTS)
                 volumes_plans volumes_draw volumes_symmetry volumes_lights volumes_view volumes_maps
                 archetypes_format archetypes_mix archetypes_custom archetypes_rules archetypes_generated archetypes_loose
                 golden_tiles)
+    add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
+  endforeach()
+  # plants as records (see flora.hpp)
+  target_sources(spritegen_tests PRIVATE cpp/tests/test_tiles_flora.cpp cpp/tests/test_tiles_flora_kinds.cpp cpp/tests/test_tiles_flora_maps.cpp
+                 cpp/tests/test_tiles_flora_generated.cpp)
+  foreach(suite flora_records flora_whole flora_kinds flora_maps flora_generated)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
 

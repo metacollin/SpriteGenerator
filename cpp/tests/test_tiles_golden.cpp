@@ -32,6 +32,11 @@
 //   generated/..., loose/...          biomes from a seed: the inks of five generated biomes, and the village baked in
 //                                     one; the loose mode: the inks of three looks at freedom 0.5 and 1 (their loose
 //                                     biomes in their loose styles), and the village baked at freedom 1
+//   flora/...                         plants as records (see flora.hpp): the built-in records and the sample as
+//                                     text; every built-in species (its eight individuals, top-down at 32 and at 16
+//                                     pixels and from the side, with foot and room); three plants from seeds (record
+//                                     and pictures); the woods baked in the biome of the sample, which grows
+//                                     species of its own
 // Every row but the styled ones is made in the classic style (style 0), so that
 // a round of styles shows that it left the classic look alone.
 #include <cinttypes>
@@ -44,6 +49,7 @@
 #include "spritegen/rng.hpp"
 #include "spritegen/tiles.hpp"
 #include "spritegen/tiles/archetypes.hpp"
+#include "spritegen/tiles/flora.hpp"
 
 using namespace spritegen;
 using namespace spritegen::tiles;
@@ -165,6 +171,45 @@ uint64_t baked_hash(const Baked& b) {
     h = add(h, baked_tmx(b, "map"));
     for (std::size_t l = 0; l < b.layers.size(); ++l) h = add(add(h, baked_tsx(b, l, "map")), b.layers[l].sheet);
     return add(h, b.things);
+}
+
+// ---- plants as records (see flora.hpp)
+void flora_rows(Rows& out) {
+    const Tint tint{0, 1, 0};
+    // the pictures of a species: its eight individuals top-down on bare ground at 32 and at 16 pixels, and from the
+    // side in the turf, each with its foot and the room it takes
+    const auto pictures = [&](uint64_t h, const PlantRecord& p) {
+        const struct {
+            View view;
+            int tile;
+            uint8_t dress;
+        } kShown[] = {{View::top, 32, kOnBare}, {View::top, 16, kOnBare}, {View::side, 32, kOnGrass}};
+        for (const auto& shown : kShown)
+            for (int i = 0; i < kIndividuals; ++i) {
+                const PlantPicture q = draw_plant(p, tint, 1, i, shown.view, shown.tile, shown.dress);
+                h = add(add(add(add(h, q.image), q.foot_x), q.foot_y), q.radius);
+            }
+        return h;
+    };
+    out.push_back({"flora/text/builtin", add(kStart, std::string(flora_text()))});
+    out.push_back({"flora/text/sample", add(kStart, std::string(flora_sample_text()))});
+    for (const PlantRecord& p : builtin_plants()) out.push_back({"flora/plant/" + p.name, pictures(kStart, p)});
+    for (const uint64_t seed : {8, 15, 21}) {
+        const PlantRecord& p = generated_plant(seed);
+        out.push_back({"flora/generated/" + p.name, pictures(add(kStart, write_record(p)), p)});
+    }
+    Records sample;
+    std::string error;
+    const bool ok = read_records(flora_sample_text(), sample, error);
+    CHECK(ok, "the sample of plants does not read: %s", error.c_str());
+    MapSpec woods;
+    if (ok && sample_map("woods", 1, woods)) {
+        woods.style = 0;
+        woods.biome = "strange";
+        const bool carried = carry_records(woods, sample, error) && check_map(woods, error);
+        CHECK(carried, "the woods in strange: %s", error.c_str());
+        if (carried) out.push_back({"flora/baked/woods/strange", baked_hash(bake(woods))});
+    }
 }
 
 Rows compute_rows() {
@@ -701,6 +746,7 @@ Rows compute_rows() {
             out.push_back({"loose/baked/village/freedom1", baked_hash(bake(loose))});
         }
     }
+    flora_rows(out);
     return out;
 }
 

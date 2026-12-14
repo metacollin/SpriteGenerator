@@ -14,6 +14,7 @@
 #include <system_error>
 
 #include "archetypes_internal.hpp"
+#include "flora_read.hpp"
 #include "spritegen/detmath.hpp"
 #include "spritegen/tiles/core.hpp"
 #include "spritegen/tiles/details.hpp"
@@ -271,7 +272,7 @@ Registry& registry() {
 
 // ------------------------------------------------------------ the reader --
 
-const char* const kBiomeKeys = "note, like, world, sky, plenty, snowfall, lamps, end, or a stuff";
+const char* const kBiomeKeys = "note, like, world, sky, plenty, grows, snowfall, lamps, end, or a stuff";
 
 }  // namespace
 
@@ -339,6 +340,8 @@ std::string write_record(const BiomeRecord& r) {
     }
     if (r.snow) s += "snowfall on\n";
     if (r.lamps) s += "lamps lit\n";
+    // the plants it grows (their records are written before it: see write_records)
+    for (const Grows& g : r.grows) s += "grows " + g.plant + (g.share != 1 ? " " + number_text(g.share) : "") + "\n";
     return s + "end\n";
 }
 
@@ -357,6 +360,19 @@ std::string write_record(const AxisRecord& r) { return "define axis " + r.name +
 
 std::string write_records(const Records& r) {
     std::string s;
+    // the plants first: a biome that grows one of them reads it as defined; with those that only a biome carries
+    {
+        std::vector<const PlantRecord*> plants;
+        const auto take = [&](const PlantRecord& p) {
+            for (const PlantRecord* have : plants)
+                if (have->name == p.name) return;
+            plants.push_back(&p);
+        };
+        for (const PlantRecord& p : r.plants) take(p);
+        for (const BiomeRecord& b : r.biomes)
+            for (const PlantRecord& p : b.plants) take(p);
+        for (const PlantRecord* p : plants) s += (s.empty() ? "" : "\n") + write_record(*p);
+    }
     for (const BiomeRecord& b : r.biomes) s += (s.empty() ? "" : "\n") + write_record(b);
     for (const ArchetypeRecord& a : r.archetypes) s += (s.empty() ? "" : "\n") + write_record(a);
     if (!r.axes.empty()) s += s.empty() ? "" : "\n";
@@ -385,6 +401,21 @@ struct RecordReader::Impl {
         error = "line " + std::to_string(line) + ": " + why;
         return false;
     }
+
+    // ---- plants (see flora.hpp): a record of a plant is open apart from the others, and its lines are read by
+    // flora.cpp
+    bool plant_open = false;
+    PlantRecord plant;
+    flora_detail::PlantLines plant_said;
+    std::map<std::string, int> plant_at;
+    const PlantRecord* known_plant(std::string_view name) const {
+        if (const PlantRecord* r = out.plant(name)) return r;
+        if (known)
+            if (const PlantRecord* r = known->plant(name)) return r;
+        return find_plant_record(name);
+    }
+    bool plant_line(int line, std::string_view text, const std::vector<std::string_view>& w, std::string& error);
+    bool grows_line(int line, const std::vector<std::string_view>& w, std::string& error);
 
     // A record that the text may refer to by name: its own, those known, the built-in ones, those of the generator.
     const BiomeRecord* known_biome(std::string_view name) const {
@@ -485,7 +516,7 @@ struct RecordReader::Impl {
             if (add) out.axes.push_back(x);
             return true;
         }
-        return fail(line, "'" + std::string(w[1]) + "' is not a kind of record: define biome, define archetype or define axis", error);
+        return fail(line, "'" + std::string(w[1]) + "' is not a kind of record: define biome, define archetype, define axis or define plant", error);
     }
 
     bool number(int line, const std::vector<std::string_view>& w, std::size_t at, const std::string& what, double& v, std::string& error) const {
@@ -594,7 +625,8 @@ struct RecordReader::Impl {
         while (first < w.size() && read_double(w[first], scratch) == Number::bad) ++first;
         const std::string kind = joined(w, 1, first);
         if (kind.empty() || first >= w.size()) return fail(line, "plenty says a kind of thing and how many times as much of it: plenty mushrooms 2.5, or plenty leaves 4 450 with drifts 450 wider", error);
-        if (kind_index(kind) < 0) return fail(line, "no kind of thing called '" + kind + "' (there are: " + list_of(detail_kinds()) + ")", error);
+        if (kind_index(kind) < 0 && !known_plant(kind))
+            return fail(line, "no kind of thing called '" + kind + "' (there are: " + list_of(detail_kinds()) + "; and the plants: " + flora_detail::plant_list() + ", generated-N, and your own)", error);
         Habit h;
         h.kind = kind;
         if (!number(line, w, first, "plenty of " + kind, h.times, error)) return false;
@@ -653,6 +685,8 @@ struct RecordReader::Impl {
             if (w.size() != 2 || (w[1] != "on" && w[1] != "off")) return fail(line, "snowfall on, or snowfall off: whether snow lies on roofs, walls, objects and poles", error);
             if (!say("whether snow lies", line, error)) return false;
             biome.snow = w[1] == "on";
+        } else if (key == "grows") {
+            if (!grows_line(line, w, error)) return false;
         } else if (key == "lamps") {
             if (w.size() != 2 || (w[1] != "lit" && w[1] != "out")) return fail(line, "lamps lit, or lamps out: whether windows, lamps and screens are lit, as at dusk", error);
             if (!say("whether its lamps are lit", line, error)) return false;
@@ -724,6 +758,8 @@ struct RecordReader::Impl {
         const std::string_view text = trimmed(raw);
         if (text.empty() || text[0] == '#') return true;
         const std::vector<std::string_view> w = words_of(text);
+        // (a plant: see flora.hpp)
+        if (plant_open || (kind == kNone && w[0] == "define" && w.size() >= 2 && w[1] == "plant")) return plant_line(number, text, w, error);
         if (w[0] == "define") {
             if (kind != kNone)
                 return fail(number, "the " + std::string(kind == kBiome ? "biome '" + biome.name : "archetype '" + archetype.name) + "' (line " + std::to_string(start) +
@@ -740,6 +776,7 @@ struct RecordReader::Impl {
     }
 
     bool finish(std::string& error) {
+        if (plant_open) return fail(start, "the plant '" + plant.name + "' has no end: a record ends with a line that says `end`", error);
         if (kind != kNone)
             return fail(start, "the " + std::string(kind == kBiome ? "biome '" + biome.name : "archetype '" + archetype.name) + "' has no end: a record ends with a line that says `end`",
                         error);
@@ -750,11 +787,84 @@ struct RecordReader::Impl {
     }
 };
 
+// A line of a plant record: its define, its `like`, its `end`, or one of the lines that flora.cpp reads.
+bool RecordReader::Impl::plant_line(int line, std::string_view text, const std::vector<std::string_view>& w, std::string& error) {
+    if (w[0] == "define") {
+        if (plant_open) return fail(line, "the plant '" + plant.name + "' (line " + std::to_string(start) + ") has no end: a record ends with a line that says `end`", error);
+        const std::string name = joined(w, 2, w.size());
+        if (!good_name(name, true)) return fail(line, "'" + name + "' is not a name for a plant: small letters, digits, - and _, single spaces between words", error);
+        plant = PlantRecord{};
+        plant.name = name;
+        plant_said = {};
+        plant_open = true;
+        start = line;
+        own = 0;
+        return true;
+    }
+    if (w[0] == "end") {
+        if (w.size() != 1) return fail(line, "`end` stands alone on its line", error);
+        plant_open = false;
+        const std::string fault = plant_fault(plant);
+        if (!fault.empty()) return fail(start, "the plant '" + plant.name + "': " + fault, error);
+        bool add = true;
+        uint64_t seed = 0;
+        const bool numbered = plant.name != "generated" && generated_seed(plant.name, 0, seed);
+        if (!generators(plant, numbered ? &generated_plant(seed) : nullptr, "plant", add, error)) return false;
+        if (add && !may_join(plant, "plant", out.plants, known ? &known->plants : nullptr, &builtin_plants(), plant_at, start, add, error)) return false;
+        if (add) out.plants.push_back(plant);
+        return true;
+    }
+    if (w[0] == "like") {
+        if (own > 0) return fail(line, "`like` comes first in a record, right after its define: it starts the record as a copy, which the lines after it change", error);
+        const std::string_view name = trimmed(text.substr(text.find("like") + 4));
+        const PlantRecord* r = known_plant(name);
+        if (!r) return fail(line, "like " + std::string(name) + ": there is no plant called '" + std::string(name) + "'", error);
+        const std::string me = plant.name;
+        plant = *r;
+        plant.name = me;
+        ++own;
+        return true;
+    }
+    std::string why;
+    if (!flora_detail::plant_line(plant, plant_said, line, text, why)) return fail(line, why, error);
+    ++own;
+    return true;
+}
+
+// `grows NAME [SHARE]` in a biome: a plant that is known by now, and how many times as many of it as its record says.
+bool RecordReader::Impl::grows_line(int line, const std::vector<std::string_view>& w, std::string& error) {
+    std::size_t first = 1;
+    double scratch = 0;
+    while (first < w.size() && read_double(w[first], scratch) == Number::bad) ++first;
+    const std::string name = joined(w, 1, first);
+    if (name.empty() || first + 1 < w.size()) return fail(line, "grows says a plant, and its share if that is not 1: grows parasol, or grows spire 0.5 (grows NAME 0: none of it)", error);
+    const PlantRecord* p = known_plant(name);
+    if (!p)
+        return fail(line, "grows " + name + ": there is no plant called '" + name + "' (a plant of your own is defined before the biome that grows it; the built-in ones: " +
+                              flora_detail::plant_list() + "; and generated-N, the plant that seed N makes)",
+                    error);
+    Grows g{name, 1};
+    if (first < w.size()) {
+        if (!number(line, w, first, "the share of " + name, g.share, error)) return false;
+        if (g.share < 0 || g.share > 16) return fail(line, "the share of " + name + " " + number_text(g.share) + ": from 0 (none of it) to 16", error);
+    }
+    if (!say("that it grows " + name, line, error)) return false;
+    // (a line of its own takes the place of what `like` brought of that plant)
+    biome.grows.erase(std::remove_if(biome.grows.begin(), biome.grows.end(), [&](const Grows& o) { return o.plant == name; }), biome.grows.end());
+    biome.plants.erase(std::remove_if(biome.plants.begin(), biome.plants.end(), [&](const PlantRecord& o) { return o.name == name; }), biome.plants.end());
+    if (g.share > 0) {
+        biome.grows.push_back(g);
+        if (flora_detail::carried(*p)) biome.plants.push_back(*p);
+    }
+    return true;
+}
+
 RecordReader::RecordReader(const Records* known) : impl_(new Impl) { impl_->known = known; }
 RecordReader::~RecordReader() { delete impl_; }
 bool RecordReader::line(int number, std::string_view text, std::string& error) { return impl_->line(number, text, error); }
-bool RecordReader::open() const { return impl_->kind != Impl::kNone; }
+bool RecordReader::open() const { return impl_->kind != Impl::kNone || impl_->plant_open; }
 std::string RecordReader::open_record() const {
+    if (impl_->plant_open) return "the plant '" + impl_->plant.name + "' (line " + std::to_string(impl_->start) + ")";
     if (impl_->kind == Impl::kNone) return "";
     return (impl_->kind == Impl::kBiome ? "the biome '" + impl_->biome.name : "the archetype '" + impl_->archetype.name) + "' (line " + std::to_string(impl_->start) + ")";
 }
@@ -801,6 +911,7 @@ bool merge_records(Records& into, const Records& more, std::string& error) {
         }
         return true;
     };
+    if (!merge(into.plants, more.plants, "plant")) return false;
     return merge(into.biomes, more.biomes, "biome") && merge(into.archetypes, more.archetypes, "archetype") && merge(into.axes, more.axes, "axis");
 }
 
@@ -858,7 +969,8 @@ bool generated_seed(std::string_view name, uint64_t own, uint64_t& seed) {
 
 int register_biome(const BiomeRecord& r) {
     Registry& reg = registry();
-    const std::string text = write_record(r);
+    std::string text = write_record(r);
+    for (const PlantRecord& p : r.plants) text += write_record(p);  // (a biome is its plants too)
     const std::lock_guard<std::mutex> hold(reg.lock);
     const auto it = reg.by_text.find(text);
     if (it != reg.by_text.end()) return it->second;

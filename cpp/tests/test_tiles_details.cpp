@@ -550,8 +550,10 @@ TEST_SUITE(details_scatter) {
             none.density = 0.0, less.density = 0.5, more.density = 2.0, below.density = -1.0;
             const std::size_t fewer = set.scatter(grounds, sc.stack, seed, less).size(), twice = set.scatter(grounds, sc.stack, seed, more).size();
             CHECK(set.scatter(grounds, sc.stack, seed, none).empty() && set.scatter(grounds, sc.stack, seed, below).empty(), "%s: things at density 0", sc.name);
-            CHECK(fewer < placed.size() && placed.size() < twice, "%s seed %d: %zu things at density 0.5, %zu at 1, %zu at 2", sc.name, static_cast<int>(seed), fewer,
-                  placed.size(), twice);
+            // (A forest that is full holds no more: its plants keep their distances, and of twice as many candidates the
+            // broad ones take the room of several narrow ones. There, about as many.)
+            CHECK(fewer < placed.size() && (sc.wooded ? placed.size() * 19 <= twice * 20 : placed.size() < twice), "%s seed %d: %zu things at density 0.5, %zu at 1, %zu at 2", sc.name,
+                  static_cast<int>(seed), fewer, placed.size(), twice);
             const std::vector<Placed> dense = set.scatter(grounds, sc.stack, seed, more);
             CHECK(crowded(set, dense) == 0 && hidden(set, dense) == 0, "%s seed %d: at density 2, %ld pairs of things stand in each other's room and %ld hide another", sc.name,
                   static_cast<int>(seed), crowded(set, dense), hidden(set, dense));

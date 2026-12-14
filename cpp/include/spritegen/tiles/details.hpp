@@ -2,9 +2,11 @@
 //
 // Natural things that stand or lie on the terrain: boulders, tall grass,
 // flowers, lily pads, reeds, puddles, fallen leaves, and what has height:
-// trees, pines, dead trees, bushes; in side view vines, roots, hanging moss,
-// mushrooms, the same trees on the turf, and dripstone in the rock of a
-// cave. They are not part of the tiles. Each is a picture of its own with
+// the plants that the biome grows (see flora.hpp: a plant is a record, a
+// skeleton that bears parts; a biome that says nothing of its plants grows
+// trees, pines, dead trees and bushes); in side view vines, roots, hanging
+// moss, mushrooms, the same plants on the turf, and dripstone in the rock of
+// a cave. They are not part of the tiles. Each is a picture of its own with
 // alpha, to be drawn over the map wherever it is put, so that it may stand
 // across the border of two tiles:
 //
@@ -17,10 +19,10 @@
 //   * its shadow falls down and to the right, like every shadow of the
 //     terrain, in two steps of a dark colour with alpha;
 //   * what stands in grass has blades of it before its foot;
-//   * a crown is built of clusters of leaves, each of one flat tone, the lit
+//   * a mass of leaves is built of clusters, each of one flat tone, the lit
 //     ones over the shaded: no shading runs smoothly over it. Eden growth
-//     on a coarse grid lays the clusters out; the boughs of a dead tree are
-//     grown by diffusion-limited aggregation.
+//     on a coarse grid lays the clusters out; wild limbs (those of a dead
+//     tree) are grown by diffusion-limited aggregation.
 //
 // Where the things go is decided by the ground of every pixel (see
 // Tiler::grounds): each kind has its habitat (reeds stand in the water along
@@ -32,20 +34,23 @@
 // place depends on the ground within a few tiles of it and on nothing else:
 // a map that grows keeps what it has.
 //
-// Trees stand in groves on a lawn, and thick on the floor of a forest (the
-// ground of the material "forest": see woods_grounds in terrain.hpp), which
-// is how a map says where its woods are. In side view a tree grows under the
-// open sky alone: it looks up 192 pixels from its foot, or to the top of the
-// map, and stands only where all of that is air; so there is none in a
-// doorway or in a cave. Dripstone hangs from ceilings of rock and stands on
-// floors of it.
+// Plants stand in groves on a lawn, and those whose record says so stand
+// thick on the floor of a forest (the ground of the material "forest": see
+// woods_grounds in terrain.hpp), which is how a map says where its woods
+// are. Every species has a field of drifts of its own, by its name, so that
+// where its groves lie does not depend on what else the biome grows. In
+// side view a tree grows under the open sky alone: it looks up 192 pixels
+// from its foot, or to the top of the map, and stands only where all of
+// that is air; so there is none in a doorway or in a cave. Dripstone hangs
+// from ceilings of rock and stands on floors of it.
 //
 // How much there is of each kind belongs to the biome (see Tint): an autumn
 // has leaves all over the lawn and the paving, a frost has no mushrooms and
-// few flowers, a swamp has more of what likes the wet. So with the trees:
+// few flowers, a swamp has more of what likes the wet. So with the plants:
 // pines on the pine coast, dead trees in a frost and a swamp and nothing
-// else in the ashlands, no pines in a savanna. The two worlds that the
-// biomes are painted over have of everything as it was tuned.
+// else in the ashlands, no pines in a savanna; and a biome of one's own
+// grows the species it names (`grows`, see archetypes.hpp). The two worlds
+// that the biomes are painted over have of everything as it was tuned.
 #pragma once
 
 #include <cstdint>
@@ -77,7 +82,7 @@ enum class Hold : uint8_t {
 
 // One thing of the detail layer.
 struct Detail {
-    std::string kind;  // "boulder", "tall grass", ...
+    std::string kind;  // "boulder", "tall grass", ...; a plant: the name of its species
     // Alpha is 0 where there is nothing, partial along the smoothed outline
     // and in the shadow.
     Image image;
@@ -143,9 +148,12 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-// Every kind of thing the detail layer knows, in both views, each once:
-// those of the top-down view, then those of the side view alone. A biome
-// says how much there is of each (see Habit in archetypes.hpp).
+// Every kind of thing the detail layer knows whatever the biome grows, in
+// both views, each once: those of the top-down view, then those of the side
+// view alone (the four known plants among them). A biome says how much
+// there is of each (see Habit in archetypes.hpp). The other plants are kinds
+// by their names: the built-in species (builtin_plants in flora.hpp), those
+// of a seed (generated-N) and those of one's own.
 const std::vector<std::string>& detail_kinds();
 
 // Draws `src` over `dst` with its top-left corner at (x, y), mixing where it

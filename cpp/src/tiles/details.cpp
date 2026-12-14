@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "details_internal.hpp"
+#include "flora_internal.hpp"
 #include "materials_internal.hpp"
 #include "spritegen/detmath.hpp"
 #include "spritegen/tiles/core.hpp"
@@ -180,14 +181,27 @@ struct DetailSet::Impl {
     Scale S;
     std::vector<detail::Made> made;
     std::vector<Detail> details;
+    // The plants that the biome of the set grows, and the table of its kinds: the small kinds of the view, then one
+    // kind to a species (whose rule points into its record here).
+    std::vector<FloraEntry> flora;
+    std::vector<detail::KindRule> rules;
+    std::vector<double> share;  // of each kind: how much of it the biome grows (1 for the small kinds)
 };
 
-DetailSet::DetailSet(View view, const Tint& tint, uint64_t seed, int tile) : impl_(new Impl{view, tint, seed, Scale{tile}, {}, {}}) {
+DetailSet::DetailSet(View view, const Tint& tint, uint64_t seed, int tile) : impl_(new Impl{view, tint, seed, Scale{tile}, {}, {}, {}, {}, {}}) {
     const Inks inks = detail::inks(view, tint);
     if (view == View::top)
         detail::make_top(impl_->made, inks, tint, seed, impl_->S, building_detail::standing_view(0.0));
     else detail::make_side(impl_->made, inks, tint, seed, impl_->S);
-    const std::vector<detail::KindRule>& rules = view == View::top ? detail::kinds_top() : detail::kinds_side();
+    impl_->rules = view == View::top ? detail::kinds_top() : detail::kinds_side();
+    impl_->share.assign(impl_->rules.size(), 1.0);
+    impl_->flora = flora_of(tint);
+    detail::make_flora(impl_->made, inks, tint, seed, impl_->S, view, impl_->flora, static_cast<int>(impl_->rules.size()));
+    for (const FloraEntry& f : impl_->flora) {
+        impl_->rules.push_back(detail::flora_rule(f.plant, view));
+        impl_->share.push_back(f.share);
+    }
+    const std::vector<detail::KindRule>& rules = impl_->rules;
     for (detail::Made& m : impl_->made) {
         m.detail.hold = static_cast<Hold>(rules[static_cast<std::size_t>(m.kind)].hangs);
         impl_->details.push_back(m.detail);
@@ -204,10 +218,13 @@ const std::vector<Detail>& DetailSet::details() const { return impl_->details; }
 
 const std::vector<std::string>& detail_kinds() {
     static const std::vector<std::string> all = [] {
+        // the small kinds top-down, the four known plants (see known_plants in flora.hpp), the small kinds of the side
+        // view alone
         std::vector<std::string> out;
-        for (const std::vector<detail::KindRule>* rules : {&detail::kinds_top(), &detail::kinds_side()})
-            for (const detail::KindRule& r : *rules)
-                if (std::find(out.begin(), out.end(), r.name) == out.end()) out.push_back(r.name);
+        for (const detail::KindRule& r : detail::kinds_top()) out.push_back(r.name);
+        for (const std::string& plant : known_plants()) out.push_back(plant);
+        for (const detail::KindRule& r : detail::kinds_side())
+            if (std::find(out.begin(), out.end(), r.name) == out.end()) out.push_back(r.name);
         return out;
     }();
     return all;
@@ -270,14 +287,17 @@ int share(const KindRule& rule, int low, uint64_t seed, int wx, int wy, int P) {
 
 // How many more of a kind a style wants, by the family of things it is of:
 // trees and bushes, boulders and stones, tall grass and flowers, dry grass,
-// reeds and lily pads. (The others: as many as the biome has.)
-double style_times(const Style& st, std::string_view kind) {
-    // (the mix of the trees: pines and bushes against broadleaved trees, about as many in all)
-    if (kind == "pine") return st.conifers == 1.0 ? st.trees : st.trees * detmath::exp2(0.6 * detmath::log2(st.conifers));
-    if (kind == "bush") return st.bushes == 1.0 ? st.trees : st.trees * detmath::exp2(0.6 * detmath::log2(st.bushes));
-    if (kind == "tree" && (st.conifers != 1.0 || st.bushes != 1.0))
+// reeds and lily pads. (The others: as many as the biome has.) A plant is
+// weighed by what it is, not by its name: a shrub with the bushes, a bearer
+// of tiers with the conifers, the others with the trees.
+double style_times(const Style& st, const KindRule& rule) {
+    const std::string_view kind = rule.name;
+    // (the mix of the trees: conifers and bushes against the trees that bear masses of leaves, about as many in all)
+    if (rule.family == 2) return st.conifers == 1.0 ? st.trees : st.trees * detmath::exp2(0.6 * detmath::log2(st.conifers));
+    if (rule.family == 3) return st.bushes == 1.0 ? st.trees : st.trees * detmath::exp2(0.6 * detmath::log2(st.bushes));
+    if (rule.family == 1 && (st.conifers != 1.0 || st.bushes != 1.0))
         return st.trees * detmath::exp2(-0.45 * detmath::log2(st.conifers) - 0.45 * detmath::log2(st.bushes));
-    if (kind == "tree" || kind == "bare tree") return st.trees;
+    if (rule.family != 0) return st.trees;
     if (kind == "boulder" || kind == "stone") return st.rocks;
     if (kind == "tall grass" || kind == "flowers" || kind == "tuft") return st.grasses;
     if (kind == "dry grass") return st.dry_grass;
@@ -368,7 +388,7 @@ std::vector<Placed> in_order(std::vector<Candidate> kept) {
 std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Ground>& stack, uint64_t seed, const ScatterOptions& o) const {
     const std::vector<Made>& made = impl_->made;
     const bool top = impl_->view == View::top;
-    const std::vector<KindRule>& rules = top ? detail::kinds_top() : detail::kinds_side();
+    const std::vector<KindRule>& rules = impl_->rules;
     const int w = grounds.w, h = grounds.h;
     if (w == 0 || h == 0 || made.empty() || o.density <= 0.0) return {};
     // the things of each kind and dress
@@ -398,8 +418,9 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
     const Style& style = style_of(impl_->tint);
     std::vector<int> per_mille(rules.size()), low(rules.size()), thick_mille(rules.size());
     for (std::size_t k = 0; k < rules.size(); ++k) {
-        const Plenty plenty = plenty_of(impl_->tint, rules[k].name);
-        const double times = style_times(style, rules[k].name);
+        Plenty plenty = plenty_of(impl_->tint, rules[k].name);
+        plenty.times *= impl_->share[k];  // (a plant: its share of what the biome grows)
+        const double times = style_times(style, rules[k]);
         // (a kind whose drifts are full already, tall grass, stays as it is: more of it would only fill their edges)
         const double thicker = times == 1.0 || rules[k].drift < 0 ? times
                                : (times > 1.0 && rules[k].per_mille * plenty.times >= 600 ? 1.0 : detmath::exp2(0.5 * detmath::log2(times)));

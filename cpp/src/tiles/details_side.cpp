@@ -563,11 +563,7 @@ const std::vector<KindRule>& kinds_side() {
         // dripstone: in the parts of a cave where the water comes through
         {"stalactite", "rock", 0, 0, 520, 14, 380, 6, 1},
         {"stalagmite", "rock", 0, 0, 420, 14, 380, 9, 0},
-        // trees: where there is level ground for the foot and the open sky above (last in the table, as top-down)
-        {"tree", "soil", 0, 0, 340, 9, 520, 13, 0, "", true},
-        {"pine", "soil", 0, 0, 90, 10, 680, 13, 0, "", true},
-        {"bare tree", "soil deep", 0, 0, 30, 11, 780, 13, 0, "", true},
-        {"bush", "soil", 0, 0, 160, 12, 660, 10, 0},
+        // (the plants come after these: where there is level ground for the foot and, for a tree, the open sky above)
     };
     return rules;
 }
@@ -652,7 +648,6 @@ void make_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint6
         const int more = r.below(3);
         add(S, out, stalagmite(S, r.fork(1), w, len, kDrip[i % 3], more), inks, tint, "stalagmite", kStalagmite, bare, w / 2 + 1 + (more ? w / 3 : 0), false);
     }
-    make_trees_side(out, inks, tint, base, S);
 }
 
 }  // namespace spritegen::tiles::detail

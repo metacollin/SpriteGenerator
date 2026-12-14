@@ -110,18 +110,17 @@ void add(const Scale& S, std::vector<Made>& out, const Sprite& s, const Inks& in
 // The kinds of each view, in the order of kinds_top() / kinds_side(): that
 // of the lottery for a place. What is tall comes last: a place is a small
 // thing first, and only then a tree.
-enum TopKind { kBoulder, kStone, kTallGrass, kDryGrass, kFlowers, kLilyPads, kReeds, kPuddle, kLeaves, kMushrooms, kTree, kPine, kBareTree, kBush };
-enum SideKind { kTuft, kSideFlowers, kToadstools, kSideStone, kVine, kRoots, kHangingMoss, kCreeper, kStalactite, kStalagmite, kSideTree, kSidePine, kSideBareTree, kSideBush };
+// (The plants come after these: one kind to a species that the biome of the set grows. See flora.hpp.)
+enum TopKind { kBoulder, kStone, kTallGrass, kDryGrass, kFlowers, kLilyPads, kReeds, kPuddle, kLeaves, kMushrooms, kTopKinds };
+enum SideKind { kTuft, kSideFlowers, kToadstools, kSideStone, kVine, kRoots, kHangingMoss, kCreeper, kStalactite, kStalagmite, kSideKinds };
 
 // The things of each view. `kind` numbers index kinds_top() / kinds_side().
 // They are drawn for tiles of S.T pixels: sizes are tuned for 32 and scaled;
 // top-down, in the view V.
 void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed, const Scale& S, const Projection& V);
 void make_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64_t seed, const Scale& S);
-// ... and the tall ones among them: trees and bushes (details_trees.cpp).
-void make_trees_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S, const Projection& V);
-void make_trees_snow(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S, const Projection& V);  // those that stand in the snow
-void make_trees_side(std::vector<Made>& out, const Inks& inks, const Tint& tint, FeatureRng base, const Scale& S);
+// (The tall ones, trees and bushes and whatever else a biome grows, are made from their records: make_flora in
+// flora_internal.hpp.)
 
 // Blades of grass before the foot of a thing that stands in it: each rises
 // from the ground just below the thing and covers a pixel or two of it (one
@@ -151,7 +150,11 @@ struct KindRule {
     // Side view: it grows under the open sky alone: not in a doorway, not
     // under an overhang. (Trees.)
     bool sky = false;
+    // A plant: what it is, by which a style has more or fewer of it: 1 a tree that bears masses of leaves, 2 one
+    // that bears tiers, 3 a shrub, 4 a tree that bears nothing. (0: no plant.)
+    int family = 0;
 };
+// The small kinds of each view: those every set has, before its plants.
 const std::vector<KindRule>& kinds_top();
 const std::vector<KindRule>& kinds_side();
 

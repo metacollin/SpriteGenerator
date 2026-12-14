@@ -740,14 +740,10 @@ const std::vector<KindRule>& kinds_top() {
         {"puddle", "dirt", 10, 0, 25, 6, 720, 8},
         {"leaves", "grass cobble planks forest mosaic glazed ashlar", 6, 0, 60, 7, 780, 1},
         {"mushrooms", "grass forest", 5, 0, 60, 8, 800, 2},
-        // Trees stand in groves, and thick on the floor of a forest; where one stands, nothing small stands behind it.
-        // The three kinds of them are of one order: where they mix, each gets room by its numbers. They come last
-        // in this table: a candidate is a small thing first, as it was before there were trees, and how many trees
-        // a biome has does not move its flowers.
-        {"tree", "grass forest", 8, 0, 260, 9, 780, 13, 0, "forest"},
-        {"pine", "grass forest snow", 8, 0, 60, 10, 820, 13, 0, "forest"},
-        {"bare tree", "grass cracked forest snow", 8, 0, 25, 11, 840, 13, 0, "forest"},
-        {"bush", "grass forest", 6, 0, 90, 12, 780, 10, 0, "forest"},
+        // (The plants come after these, one kind to a species: see flora_rule. Trees stand in groves, and thick on the
+        // floor of a forest; where one stands, nothing small stands behind it. They are of one order: where they mix,
+        // each gets room by its numbers. They come last in the table of a set: a candidate is a small thing first, as
+        // it was before there were trees, and how many trees a biome has does not move its flowers.)
     };
     return rules;
 }
@@ -833,9 +829,9 @@ void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64
         const int count = 1 + r.below(3);
         add(S, out, mushrooms(S, r.fork(1), count, i % 2 ? kCattail : kCapRed), inks, tint, "mushrooms", kMushrooms, grassy | bare, px(3 + count), false);
     }
-    make_trees_top(out, inks, tint, base, S, V);
     // In the snow: the same rocks with snow on them. (They come last: the
-    // things above keep their places in the set.)
+    // things above keep their places in the set. The plants of the set come
+    // after them: see make_flora.)
     for (int i = 0; i < 8; ++i) {
         FeatureRng r = base.fork(100 + static_cast<uint64_t>(i));
         const bool big = i >= 5;
@@ -852,7 +848,6 @@ void make_top(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint64
         const int height = 1 + r.below(px(2));
         add(S, out, boulder(S, r.fork(1), w, d, height, 1, kStones[(i + 2) % 6], false, false, style, true), inks, tint, "stone", kStone, snowy, w / 2 + 1, false);
     }
-    make_trees_snow(out, inks, tint, base, S, V);
 }
 
 }  // namespace spritegen::tiles::detail

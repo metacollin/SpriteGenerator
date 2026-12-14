@@ -379,6 +379,10 @@ bool carry_records(MapSpec& spec, const Records& known, std::string& error) {
     Records more;
     if (find_biome(spec.biome) < 0)
         if (const BiomeRecord* r = known.biome(spec.biome)) more.biomes.push_back(*r);
+    // ... and the plants of its own that the biome grows (see flora.hpp)
+    for (const BiomeRecord& b : more.biomes)
+        for (const PlantRecord& p : b.plants)
+            if (!more.plant(p.name)) more.plants.push_back(p);
     // the archetypes of its mix, and those its own axes name
     std::vector<std::string> named;
     for (const MixPart& p : spec.mix.parts) named.push_back(p.archetype);

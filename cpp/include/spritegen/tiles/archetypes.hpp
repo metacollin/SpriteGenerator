@@ -37,6 +37,7 @@
 #include <string_view>
 #include <vector>
 
+#include "spritegen/tiles/flora.hpp"
 #include "spritegen/tiles/materials.hpp"
 #include "spritegen/tiles/style.hpp"
 
@@ -119,6 +120,13 @@ struct Habit {
     bool operator==(const Habit&) const = default;
 };
 
+// A species that a biome grows, and its share.
+struct Grows {
+    std::string plant;
+    double share = 1;
+    bool operator==(const Grows&) const = default;
+};
+
 struct BiomeRecord {
     std::string name, note;
     int world = 0;  // 0 temperate, 1 pine coast
@@ -129,6 +137,12 @@ struct BiomeRecord {
     std::vector<Habit> plenty;
     bool snow = false;   // `snowfall on`: snow lies on roofs, walls, objects and poles
     bool lamps = false;  // `lamps lit`: windows, lamps and screens are lit, as at dusk
+    // The plants it grows (see flora.hpp), `grows NAME [SHARE]`: each with its share (so many times as many of it as
+    // its own record says). A biome that names none grows the four known kinds: tree, pine, bare tree, bush. The
+    // records of those that are of one's own travel with the biome (`plants`), so that it is complete in itself; a
+    // built-in species and a generated one are known everywhere by their names.
+    std::vector<Grows> grows;
+    std::vector<PlantRecord> plants;
     bool operator==(const BiomeRecord&) const = default;
 };
 
@@ -154,7 +168,9 @@ struct Records {
     std::vector<BiomeRecord> biomes;
     std::vector<ArchetypeRecord> archetypes;
     std::vector<AxisRecord> axes;
-    bool empty() const { return biomes.empty() && archetypes.empty() && axes.empty(); }
+    std::vector<PlantRecord> plants;  // species of one's own: `define plant NAME ... end` (see flora.hpp)
+    bool empty() const { return biomes.empty() && archetypes.empty() && axes.empty() && plants.empty(); }
+    const PlantRecord* plant(std::string_view name) const;
     // by name; null if there is none
     const BiomeRecord* biome(std::string_view name) const;
     const ArchetypeRecord* archetype(std::string_view name) const;

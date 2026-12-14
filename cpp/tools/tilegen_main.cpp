@@ -61,6 +61,12 @@
 //                                 or one record, --check FILE reads a file;
 //                                 --generate A-B draws the biomes that seeds
 //                                 A to B make, --freedom the loose mode
+//   tilegen flora [--out DIR]     plants as records: every species known,
+//                                 eight individuals each, top-down and from
+//                                 the side; --generate A-B draws the plants
+//                                 that seeds A to B make; --print [NAME]
+//                                 writes the built-in species or one record,
+//                                 --check FILE reads a file
 //   tilegen gallery [--out DIR]   the pictures of the README (docs/tiles)
 //   tilegen hero [--out DIR]      the hero materials in full colour (32 px)
 //   tilegen lab [--out DIR]       the automata lab: every candidate rule at
@@ -140,6 +146,17 @@ void usage(FILE* f) {
                  "                              seeds from --seed on, in temperate and in autumn (freedom.png); the town and the\n"
                  "                              works at freedom 1 for four seeds (freedom_town_works.png)\n"
                  "             --threads N      how many pieces are drawn at once (as many as the machine has if left out)\n"
+                 "  flora    plants as records: every species known (built in, and of the files given with --archetypes), eight\n"
+                 "           individuals each, top-down and from the side, at 32 pixels and at 16 shown twice as large, in\n"
+                 "           temperate, autumn and the sample's amethyst, or in --biome NAME (flora_BIOME.png); and a piece of\n"
+                 "           the woods and of the village in a biome that grows species of its own (flora_places_BIOME.png)\n"
+                 "             --print          write the built-in species as they are in the source, with the note that\n"
+                 "                              explains every line of a record\n"
+                 "             --print NAME     write one species, built-in, of a file given or of the generator (generated-N)\n"
+                 "             --check FILE     read a file of records: list its plants and what its biomes grow, and say\n"
+                 "                              whether every individual stands in one piece; or the first error and its line\n"
+                 "             --generate A-B   the plants that the seeds A to B make (generated-A ...): three individuals each\n"
+                 "                              at 32 and 16 pixels, with their notes (flora_generated_A-B.png)\n"
                  "  gallery  the pictures of the README\n"
                  "commands for pictures to judge the look by:\n"
                  "  top      the top-down grounds at 32 px with rich matching: scenes, tiles, swatches;\n"
@@ -2265,6 +2282,7 @@ int main(int argc, char** argv) {
     else if (o.command == "bake") run_bake(o);
     else if (o.command == "gallery") run_gallery(o);
     else if (o.command == "archetypes") run_archetypes(o);
+    else if (o.command == "flora") run_flora(o);
     else if (o.command == "lines") run_lines(o);
     else if (o.command == "objects") run_objects(o);
     else if (o.command == "lab") run_lab(o);

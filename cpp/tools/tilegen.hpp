@@ -101,6 +101,16 @@ void run_lines(const Options& o);
 void run_objects(const Options& o);
 // tilegen_archetypes.cpp
 void run_archetypes(const Options& o);
+// tilegen_flora.cpp: plants as records
+void run_flora(const Options& o);
+// Eight individuals of every plant given, top-down and from the side, at 32 pixels and at 16 shown twice as large.
+spritegen::Image flora_sheet(const std::vector<spritegen::tiles::PlantRecord>& plants, const spritegen::tiles::Tint& tint, uint64_t seed, const std::string& title);
+// The plants given on a page of `columns`: three individuals each at 32 pixels and at 16 shown twice as large, name and note.
+spritegen::Image flora_page(const std::vector<spritegen::tiles::PlantRecord>& plants, const spritegen::tiles::Tint& tint, uint64_t seed, int columns, const std::string& title);
+// The generated plants of the seeds `from` to `to`: three individuals each at 32 pixels and at 16, name and note.
+spritegen::Image flora_generated_sheet(uint64_t from, uint64_t to, const spritegen::tiles::Tint& tint, uint64_t seed, int columns, int threads, const std::string& title);
+// A piece of a sample map (tiles x, y, w, h) in a biome of the records given, in the classic style.
+spritegen::Image flora_place(const spritegen::tiles::Records& records, const std::string& biome, const char* map, uint64_t seed, int tile, int x, int y, int w, int h);
 // A small map of a line on its ground, and the line drawn whole over it, for
 // tiles of `tile` pixels: what the pictures of lines show it on.
 spritegen::Image line_scene(const std::string& kind, int design, const spritegen::tiles::Tint& tint, int weather, int tile, uint64_t seed, int frame = 0);

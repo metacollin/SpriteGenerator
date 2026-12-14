@@ -115,6 +115,9 @@ BiomeRecord blend(const BiomeRecord& base, const BiomeRecord& target, double t) 
     }
     // the habits, in logarithms (none counts as a sixty-fourth, and what comes that low is none)
     out.plenty.clear();
+    // (the habits of plants that are no kind of every world, the species of a flora: as the base has them)
+    for (const Habit& h : base.plenty)
+        if (std::find(detail_kinds().begin(), detail_kinds().end(), h.kind) == detail_kinds().end()) out.plenty.push_back(h);
     for (const std::string& kind : detail_kinds()) {
         const Habit a = habit_of(base, kind), b = habit_of(target, kind);
         if (a == b && a.times == 1 && a.wider == 0) continue;
