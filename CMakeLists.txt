@@ -154,11 +154,22 @@ add_library(spritetiles STATIC
   cpp/src/tiles/terrain.cpp
 )
 target_link_libraries(spritetiles PUBLIC spritegen)
+# Things as records, and crafts (see craft.hpp).
+target_sources(spritetiles PRIVATE
+  cpp/src/tiles/craft.cpp
+  cpp/src/tiles/craft_builtin.cpp
+  cpp/src/tiles/craft_generated.cpp
+  cpp/src/tiles/craft_maps.cpp
+  cpp/src/tiles/craft_sample.cpp
+  cpp/src/tiles/objects_things.cpp
+)
 
 add_executable(tilegen cpp/tools/tilegen_main.cpp cpp/tools/tilegen_export.cpp cpp/tools/tilegen_lines.cpp cpp/tools/tilegen_objects.cpp
                cpp/tools/tilegen_archetypes.cpp)
 target_sources(tilegen PRIVATE cpp/tools/tilegen_flora.cpp)  # plants as records
 target_link_libraries(tilegen PRIVATE spritetiles)
+# Things as records, and crafts: `tilegen craft`.
+target_sources(tilegen PRIVATE cpp/tools/tilegen_craft.cpp)
 
 if(SPRITEGEN_BUILD_TESTS)
   enable_testing()
@@ -212,6 +223,7 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_tiles_archetypes_generated.cpp
     cpp/tests/test_tiles_archetypes_loose.cpp
     cpp/tests/test_tiles_golden.cpp
+    cpp/tests/test_tiles_craft.cpp
   )
   target_link_libraries(spritegen_tests PRIVATE spritegen spritetiles Threads::Threads)
   foreach(suite core golden classic_invariants detmath feature_rng model_identity model_relations genhooks model_reuse
@@ -244,6 +256,7 @@ if(SPRITEGEN_BUILD_TESTS)
                 houses_plans houses_symmetry houses_roofs houses_variety houses_dusk houses_maps houses_view houses_fronts houses_dormers
                 volumes_plans volumes_draw volumes_symmetry volumes_lights volumes_view volumes_maps
                 archetypes_format archetypes_mix archetypes_custom archetypes_rules archetypes_generated archetypes_loose
+                craft_records craft_whole craft_limits craft_generated craft_maps
                 golden_tiles)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()

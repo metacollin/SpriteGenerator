@@ -414,6 +414,7 @@ std::string baked_json(const Baked& b, const std::string& base) {
             const int v = object_choice(o, c.key);
             if (v >= 0 && v < static_cast<int>(c.values.size())) s += ", " + quoted(c.key) + ": " + quoted(c.values[static_cast<std::size_t>(v)]);
         }
+        if (o.thing >= 0) s += ", \"role\": " + quoted(thing_record(o.thing).role);  // (a thing of a record: see craft.hpp)
         s += ", \"seed\": " + std::to_string(o.seed) + "}" + (k + 1 < b.objects.size() ? ",\n" : "\n");
     }
     s += "  ],\n";
@@ -511,6 +512,7 @@ std::string baked_tmx(const Baked& b, const std::string& base) {
                 const int v = object_choice(o, c.key);
                 if (v >= 0 && v < static_cast<int>(c.values.size())) s += "    <property" + attr("name", c.key) + attr("value", c.values[static_cast<std::size_t>(v)]) + "/>\n";
             }
+            if (o.thing >= 0) s += "    <property" + attr("name", "role") + attr("value", thing_record(o.thing).role) + "/>\n";  // (a thing of a record)
             s += "    <property" + attr("name", "seed") + attr("value", std::to_string(o.seed)) + "/>\n";
             s += "   </properties>\n";
             s += "  </object>\n";

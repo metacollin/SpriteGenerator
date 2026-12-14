@@ -32,7 +32,9 @@ For every baked map in DIR (a <base>.json of kind "map"):
   * the objects lie on the map, no two on one tile and none on a tile that a
     building stands on (its "ground"), each of a size its kind may have (a
     tile of an object's ground is a metre across and two back: most kinds
-    stand on one row of tiles), and the map for Tiled lists them in an
+    stand on one row of tiles; a thing of a record, which the JSON lists with
+    its role, stands on one tile or on two side by side), and the map for
+    Tiled lists them in an
     object group, each with its kind, its rectangle in pixels and its choices;
   * every building has one door, the first of its openings, and its openings
     lie inside its rectangle; a house has a plan and parts that a house may
@@ -425,7 +427,8 @@ def check_map(ck, folder, name, meta):
     for o in objects:
         name = f"the {o['kind']} at {o['x']}, {o['y']}"
         ck.expect(o["w"] >= 1 and o["h"] >= 1 and 0 <= o["x"] and o["x"] + o["w"] <= W and 0 <= o["y"] and o["y"] + o["h"] <= H, f"{where}: {name} does not lie on the map")
-        (w0, w1), (h0, h1) = SIZES.get(o["kind"], ((0, -1), (0, -1)))
+        # (a thing of a record, which the JSON lists with its role, stands on 1 x 1 or 2 x 1 tiles)
+        (w0, w1), (h0, h1) = ((1, 2), (1, 1)) if "role" in o else SIZES.get(o["kind"], ((0, -1), (0, -1)))
         ck.expect(w0 <= o["w"] <= w1 and h0 <= o["h"] <= h1, f"{where}: {name} is {o['w']} x {o['h']} tiles, not a size its kind may have")
         for j in range(o["y"], o["y"] + o["h"]):
             for i in range(o["x"], o["x"] + o["w"]):

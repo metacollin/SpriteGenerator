@@ -38,6 +38,7 @@
 #include <vector>
 
 #include "spritegen/tiles/flora.hpp"
+#include "spritegen/tiles/craft.hpp"
 #include "spritegen/tiles/materials.hpp"
 #include "spritegen/tiles/style.hpp"
 
@@ -169,8 +170,13 @@ struct Records {
     std::vector<ArchetypeRecord> archetypes;
     std::vector<AxisRecord> axes;
     std::vector<PlantRecord> plants;  // species of one's own: `define plant NAME ... end` (see flora.hpp)
-    bool empty() const { return biomes.empty() && archetypes.empty() && axes.empty() && plants.empty(); }
     const PlantRecord* plant(std::string_view name) const;
+    // things and crafts (see craft.hpp): `define object NAME ... end`, `define craft NAME ... end`
+    std::vector<ObjectRecord> objects;
+    std::vector<CraftRecord> crafts;
+    const ObjectRecord* object(std::string_view name) const;
+    const CraftRecord* craft(std::string_view name) const;
+    bool empty() const { return biomes.empty() && archetypes.empty() && axes.empty() && plants.empty() && objects.empty() && crafts.empty(); }
     // by name; null if there is none
     const BiomeRecord* biome(std::string_view name) const;
     const ArchetypeRecord* archetype(std::string_view name) const;

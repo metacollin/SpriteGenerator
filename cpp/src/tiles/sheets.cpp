@@ -390,6 +390,7 @@ bool carry_records(MapSpec& spec, const Records& known, std::string& error) {
     for (const std::string& name : named)
         if (!builtin_records().archetype(name) && !spec.records.archetype(name) && !more.archetype(name))
             if (const ArchetypeRecord* r = known.archetype(name)) more.archetypes.push_back(*r);
+    carry_things(spec, known, more);  // (the things its objects name, and its craft: see craft.hpp)
     return merge_records(spec.records, more, error);
 }
 
@@ -453,9 +454,15 @@ bool check_map(const MapSpec& spec, std::string& error) {
         }
     }
     if (!spec.objects.empty() && spec.view != View::top) return fail("objects stand on top-down maps only");
-    for (std::size_t k = 0; k < spec.objects.size(); ++k) {
-        const Building& b = spec.objects[k];
+    {
         std::string why;
+        if (!check_map_craft(spec, why)) return fail(why);
+    }
+    for (std::size_t k = 0; k < spec.objects.size(); ++k) {
+        // (a thing of a record, or of the map's craft, is the object that is checked: see craft.hpp)
+        Building b;
+        std::string why;
+        if (!map_object(spec, spec.objects[k], b, why)) return fail(why);
         if (!check_object(b, spec.W, spec.H, why)) return fail(why);
         const std::vector<Box> mine = object_ground(b);
         const std::string name = "the " + b.kind + " at " + std::to_string(b.x) + ", " + std::to_string(b.y);
@@ -601,6 +608,8 @@ bool read_object(std::string_view text, Building& b, std::string& error) {
     b = Building{};
     b.kind = std::string(words[0]);
     const ObjectKind* kind = find_object_kind(b.kind);
+    // (a thing of a record, or of the map's craft: see craft.hpp; whether there is one is seen when the map is whole)
+    if (!kind && read_thing_object(text, b, error)) return error.empty();
     if (!kind) {
         std::string known;
         for (const ObjectKind& k : object_kinds()) known += (known.empty() ? "" : ", ") + std::string(k.name);
@@ -670,6 +679,7 @@ bool read_object(std::string_view text, Building& b, std::string& error) {
 std::string write_object(const Building& b) {
     std::string out = "object " + b.kind + " " + std::to_string(b.x) + " " + std::to_string(b.y);
     const ObjectKind* kind = find_object_kind(b.kind);
+    if (!kind) return write_thing_object(b);  // (a thing of a record, or of the map's craft)
     if (!kind || b.w != kind->w || b.h != kind->h) out += " " + std::to_string(b.w) + " " + std::to_string(b.h);
     for (const BuildingChoice& c : object_choices(b.kind)) {
         const int v = object_choice(b, c.key);
@@ -697,6 +707,7 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error, const Re
     // the map's own records, read by their reader
     RecordReader records(known);
     int biome_line = 0, style_line = 0;  // where the biome and the style are named
+    int craft_line = 0;                  // where the craft is named
     const auto fail_at = [&](int line, const std::string& why) {
         error = "line " + std::to_string(line) + ": " + why;
         return false;
@@ -723,7 +734,7 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error, const Re
         // a record of the map's own: from `define` to its `end`
         const std::string_view first = line.substr(0, line.find_first_of(" \t"));
         if (records.open()) {
-            static const char* const kMapKeys[] = {"view", "tile", "biome", "seed", "style", "freedom", "weather", "codes", "details", "layer", "lines", "building", "object", "poles"};
+            static const char* const kMapKeys[] = {"view", "tile", "biome", "seed", "style", "freedom", "weather", "codes", "details", "layer", "lines", "building", "object", "poles", "craft"};
             for (const char* k : kMapKeys)
                 if (first == k) return fail(records.open_record() + " has no end: a record ends with a line that says `end`");
         }
@@ -806,6 +817,10 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error, const Re
             char* stop = nullptr;
             spec.details = std::strtod(v.c_str(), &stop);
             if (v.empty() || *stop != '\0' || !(spec.details >= 0 && spec.details <= 4)) return fail("details go from 0 to 4");
+        } else if (key == "craft") {
+            // (the craft of its things: see craft.hpp; one of the map's own may be defined further on)
+            spec.craft = std::string(value);
+            craft_line = line_no;
         } else if (key == "building") {
             Building b;
             std::string why;
@@ -869,7 +884,7 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error, const Re
             spec.layers.push_back({std::string(value), {}});
             seen.push_back({line_no, 0, e->make().size()});
         } else {
-            return fail("'" + std::string(key) + "' is not something a map says (view, tile, biome, seed, style, freedom, weather, codes, details, layer, lines, building, object, poles, define)");
+            return fail("'" + std::string(key) + "' is not something a map says (view, tile, biome, seed, style, freedom, weather, codes, details, layer, lines, building, object, poles, craft, define)");
         }
     }
     // the map's records, and those of files that it names
@@ -909,10 +924,18 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error, const Re
         if (spec.view != View::top) return fail_at(building_line[k], "buildings stand on top-down maps only");
         if (!check_building(spec.buildings[k], spec.W, spec.H, why, spec.tile)) return fail_at(building_line[k], why);
     }
+    {
+        std::string why;
+        if (!check_map_craft(spec, why)) return fail_at(craft_line, why);
+    }
     for (std::size_t k = 0; k < spec.objects.size(); ++k) {
         std::string why;
         if (spec.view != View::top) return fail_at(object_line[k], "objects stand on top-down maps only");
-        if (!check_object(spec.objects[k], spec.W, spec.H, why)) return fail_at(object_line[k], why);
+        // (a thing of a record, or of the map's craft, is the object that is checked, and has the ground its record says)
+        Building placed;
+        if (!map_object(spec, spec.objects[k], placed, why)) return fail_at(object_line[k], why);
+        spec.objects[k].w = placed.w, spec.objects[k].h = placed.h;
+        if (!check_object(placed, spec.W, spec.H, why)) return fail_at(object_line[k], why);
     }
     for (std::size_t k = 0; k < spec.lines.size(); ++k) {
         if (lines_seen[k].rows != spec.H)
@@ -943,6 +966,7 @@ std::string write_map(const MapSpec& spec) {
     out += "weather " + std::to_string(spec.weather) + "\n";
     if (spec.codes > 0) out += "codes " + std::to_string(spec.codes) + "\n";
     out += "details " + shortest(spec.details) + "\n";
+    if (!spec.craft.empty()) out += "craft " + spec.craft + "\n";
     if (!spec.records.empty()) out += "\n# biomes, archetypes and axes of this map (see tilegen archetypes --print)\n" + write_records(spec.records);
     if (!spec.buildings.empty()) {
         out += "\n# buildings: kind, top left tile, width and height in tiles, and choices (see buildings.hpp)\n";
@@ -1060,7 +1084,7 @@ std::vector<Placed> things_of(const MapSpec& spec, const DetailSet& set, Tiler& 
     std::vector<Placed> placed = set.scatter(tiler.grounds(m), stack, spec.seed, so);
     std::vector<Box> keep_out = building_keep_out(spec.buildings, spec.seed, spec.tile);
     // the objects: every pixel they draw, in any frame, with their shadows
-    const std::vector<uint8_t> objects = object_keep_out(spec.objects, spec.W, spec.H, tint_of(spec), spec.seed, spec.weather, spec.tile, map_inlets(spec));
+    const std::vector<uint8_t> objects = object_keep_out(map_objects(spec), spec.W, spec.H, tint_of(spec), spec.seed, spec.weather, spec.tile, map_inlets(spec));
     const int wide = spec.W * spec.tile, high = spec.H * spec.tile;
     for (const MapLines& lines : spec.lines)
         for (int j = 0; j < spec.H; ++j)
@@ -1173,7 +1197,7 @@ Image render_map(const MapSpec& spec, int frame) {
         over(img, drawer.draw(line_grid(spec, k), frame));
     }
     if (!spec.buildings.empty() || !spec.objects.empty())
-        over(img, draw_standing(spec.buildings, spec.objects, spec.W, spec.H, tint, spec.seed, spec.weather, frame, spec.tile, map_inlets(spec)));
+        over(img, draw_standing(spec.buildings, map_objects(spec), spec.W, spec.H, tint, spec.seed, spec.weather, frame, spec.tile, map_inlets(spec)));
     if (!spec.poles.empty()) over(img, draw_poles(spec.poles, spec.W, spec.H, tint, spec.seed, spec.weather, spec.tile));
     if (set && stands_over(spec)) set->draw(img, placed);
     return img;
@@ -1384,15 +1408,16 @@ Baked bake(const MapSpec& spec) {
         b.layers.push_back(std::move(layer));
     }
     for (const Building& building : spec.buildings) b.buildings.push_back(settled(building, spec.seed));
-    for (const Building& object : spec.objects) b.objects.push_back(settled_object(object, spec.seed));
+    const std::vector<Building> objects = map_objects(spec);  // (the things of records among them placed: see craft.hpp)
+    for (const Building& object : objects) b.objects.push_back(settled_object(object, spec.seed));
     if (!spec.buildings.empty() || !spec.objects.empty()) {
         // What stands, the buildings and the objects, drawn whole in every
         // frame of their loop and cut into tiles. Places that look alike in
         // every frame share a tile; a place where nothing moves has one frame.
-        const int frames = standing_frames(spec.buildings, spec.objects, tint, spec.seed);
+        const int frames = standing_frames(spec.buildings, objects, tint, spec.seed);
         const std::vector<ObjectInlet> inlets = map_inlets(spec);
         std::vector<Image> pics;
-        for (int f = 0; f < frames; ++f) pics.push_back(draw_standing(spec.buildings, spec.objects, spec.W, spec.H, tint, spec.seed, spec.weather, f, spec.tile, inlets));
+        for (int f = 0; f < frames; ++f) pics.push_back(draw_standing(spec.buildings, objects, spec.W, spec.H, tint, spec.seed, spec.weather, f, spec.tile, inlets));
         b.layers.push_back(cut_whole(pics, spec.W, spec.H, T, "standing", b.frames));
     }
     if (!spec.poles.empty()) {

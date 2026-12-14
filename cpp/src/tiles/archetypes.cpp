@@ -377,6 +377,9 @@ std::string write_records(const Records& r) {
     for (const ArchetypeRecord& a : r.archetypes) s += (s.empty() ? "" : "\n") + write_record(a);
     if (!r.axes.empty()) s += s.empty() ? "" : "\n";
     for (const AxisRecord& x : r.axes) s += write_record(x);
+    // things and crafts (see craft.hpp)
+    for (const ObjectRecord& o : r.objects) s += (s.empty() ? "" : "\n") + write_record(o);
+    for (const CraftRecord& c : r.crafts) s += (s.empty() ? "" : "\n") + write_record(c);
     return s;
 }
 
@@ -396,6 +399,8 @@ struct RecordReader::Impl {
     ArchetypeRecord archetype;
     // where each record is defined, and the axes to check at the end
     std::map<std::string, int> biome_at, archetype_at, axis_at;
+    // things and crafts: their lines are read by a reader of their own (see craft.hpp)
+    CraftReader craft;
 
     bool fail(int line, const std::string& why, std::string& error) const {
         error = "line " + std::to_string(line) + ": " + why;
@@ -516,7 +521,9 @@ struct RecordReader::Impl {
             if (add) out.axes.push_back(x);
             return true;
         }
-        return fail(line, "'" + std::string(w[1]) + "' is not a kind of record: define biome, define archetype, define axis or define plant", error);
+        // things and crafts (see craft.hpp)
+        if (w[1] == "object" || w[1] == "craft") return craft.start(line, w, error);
+        return fail(line, "'" + std::string(w[1]) + "' is not a kind of record: define biome, define archetype, define axis, define plant, define object or define craft", error);
     }
 
     bool number(int line, const std::vector<std::string_view>& w, std::size_t at, const std::string& what, double& v, std::string& error) const {
@@ -758,6 +765,8 @@ struct RecordReader::Impl {
         const std::string_view text = trimmed(raw);
         if (text.empty() || text[0] == '#') return true;
         const std::vector<std::string_view> w = words_of(text);
+        // a thing or a craft that is open takes the line (see craft.hpp)
+        if (craft.open()) return craft.line(number, text, out, known, builtin, error);
         // (a plant: see flora.hpp)
         if (plant_open || (kind == kNone && w[0] == "define" && w.size() >= 2 && w[1] == "plant")) return plant_line(number, text, w, error);
         if (w[0] == "define") {
@@ -777,6 +786,10 @@ struct RecordReader::Impl {
 
     bool finish(std::string& error) {
         if (plant_open) return fail(start, "the plant '" + plant.name + "' has no end: a record ends with a line that says `end`", error);
+        if (craft.open()) {
+            error = craft.unfinished();
+            return false;
+        }
         if (kind != kNone)
             return fail(start, "the " + std::string(kind == kBiome ? "biome '" + biome.name : "archetype '" + archetype.name) + "' has no end: a record ends with a line that says `end`",
                         error);
@@ -862,9 +875,10 @@ bool RecordReader::Impl::grows_line(int line, const std::vector<std::string_view
 RecordReader::RecordReader(const Records* known) : impl_(new Impl) { impl_->known = known; }
 RecordReader::~RecordReader() { delete impl_; }
 bool RecordReader::line(int number, std::string_view text, std::string& error) { return impl_->line(number, text, error); }
-bool RecordReader::open() const { return impl_->kind != Impl::kNone || impl_->plant_open; }
+bool RecordReader::open() const { return impl_->kind != Impl::kNone || impl_->plant_open || impl_->craft.open(); }
 std::string RecordReader::open_record() const {
     if (impl_->plant_open) return "the plant '" + impl_->plant.name + "' (line " + std::to_string(impl_->start) + ")";
+    if (impl_->craft.open()) return impl_->craft.open_record();
     if (impl_->kind == Impl::kNone) return "";
     return (impl_->kind == Impl::kBiome ? "the biome '" + impl_->biome.name : "the archetype '" + impl_->archetype.name) + "' (line " + std::to_string(impl_->start) + ")";
 }
@@ -912,7 +926,8 @@ bool merge_records(Records& into, const Records& more, std::string& error) {
         return true;
     };
     if (!merge(into.plants, more.plants, "plant")) return false;
-    return merge(into.biomes, more.biomes, "biome") && merge(into.archetypes, more.archetypes, "archetype") && merge(into.axes, more.axes, "axis");
+    return merge(into.biomes, more.biomes, "biome") && merge(into.archetypes, more.archetypes, "archetype") && merge(into.axes, more.axes, "axis") &&
+           merge(into.objects, more.objects, "object") && merge(into.crafts, more.crafts, "craft");
 }
 
 const Records& builtin_records() {

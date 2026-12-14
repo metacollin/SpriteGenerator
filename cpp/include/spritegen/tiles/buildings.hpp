@@ -91,6 +91,11 @@ struct Building {
     int adds = -1;     // a house: how many more parts (0 to 3): a wing behind, an annex on a side, a porch, a turret
     // 0: the map's seed and the building's place choose
     uint64_t seed = 0;
+    // An object that is a thing of a record (see craft.hpp): the number the
+    // record is registered by (register_thing). -1: a hand-made kind. It is
+    // made from the object's name where the object is used, and is no part of
+    // what two objects are compared by.
+    int thing = -1;
     bool operator==(const Building& o) const;
 };
 

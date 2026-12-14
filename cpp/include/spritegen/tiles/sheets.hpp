@@ -231,6 +231,9 @@ struct MapSpec {
     // and poles with wires, drawn after what stands.
     std::vector<MapLines> lines;
     std::vector<PoleLine> poles;
+    // The craft of its things (see craft.hpp): the line `craft NAME`. An object whose kind is a role (`container`,
+    // `light 2`) is a thing of that craft's catalogue; one whose kind is the name of a thing is that thing.
+    std::string craft;
 };
 
 // Says what is wrong with a map, if anything is.

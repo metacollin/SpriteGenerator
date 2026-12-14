@@ -53,6 +53,11 @@
 //                                 sizes in four worlds; generated machines of
 //                                 the works and of the station over many
 //                                 seeds; the sample maps with objects; the loops
+//   tilegen craft [--out DIR]     things as records, and crafts: the built-in
+//                                 things, the catalogue of each craft at 32
+//                                 and 16 pixels by day and at dusk, the town
+//                                 and the village in each craft; --print
+//                                 [NAME], --check FILE, --generate A-B
 //   tilegen archetypes [--out DIR] the archetypes and mixes of styles on a
 //                                 piece of the village; every biome of the
 //                                 files given (--archetypes FILE) on pieces
@@ -131,6 +136,10 @@ void usage(FILE* f) {
                  "             --style S (classic, N: the style of seed N, or \"mix lush:0.6 tidy:0.4\"; a map may say so too),\n"
                  "             --freedom F (the loose mode: 0 to 1; or \"B S\", the biome's and the style's apart; a map may say so too),\n"
                  "             --seed N, --biome NAME: these go before what the map says\n"
+                 "             --craft NAME     the craft of its things (see craft): a scene's crates, barrels and goods become the\n"
+                 "                              craft's containers, its lamps its lights, its signs its markers, and a monument\n"
+                 "                              stands on an open place; a map of one's own is given the craft for its lines\n"
+                 "                              `object container X Y` (light, marker, monument). plain: as without\n"
                  "  set and bake name their files after what they make; --name BASE gives another name\n"
                  "  archetypes  the ten archetypes alone and mixes of them on a piece of the village (archetypes.png,\n"
                  "           mixes.png), and every biome of the files given with --archetypes on pieces of the coast,\n"
@@ -157,6 +166,18 @@ void usage(FILE* f) {
                  "                              whether every individual stands in one piece; or the first error and its line\n"
                  "             --generate A-B   the plants that the seeds A to B make (generated-A ...): three individuals each\n"
                  "                              at 32 and 16 pixels, with their notes (flora_generated_A-B.png)\n"
+                 "  craft    things as records, and crafts: the built-in things by their roles (craft_things.png), a sheet for\n"
+                 "           each craft with its catalogue of three containers, two lights, two markers and a monument at 32\n"
+                 "           and 16 pixels, by day (new and old) and at dusk (craft_NAME.png), the crafts side by side\n"
+                 "           (crafts.png), and a street of the town and the village in each craft (craft_town.png,\n"
+                 "           craft_village.png); the things and crafts of the files given with --archetypes too\n"
+                 "             --print          write the built-in things and crafts as they are in the source\n"
+                 "             --print NAME     write one thing, or one craft with its catalogue for --seed (generated-N: the\n"
+                 "                              craft that seed N makes), as text to paste\n"
+                 "             --check FILE     read a file of records: list its things and crafts, or say the first error\n"
+                 "                              and its line\n"
+                 "             --generate A-B   the crafts that the seeds A to B make, a row each with its catalogue\n"
+                 "                              (craft_generated_A-B.png)\n"
                  "  gallery  the pictures of the README\n"
                  "commands for pictures to judge the look by:\n"
                  "  top      the top-down grounds at 32 px with rich matching: scenes, tiles, swatches;\n"
@@ -196,7 +217,8 @@ void usage(FILE* f) {
                  "                 (generated alone: that of the seed); palettes, woods, built, machine, buildings: that one alone\n"
                  "  --archetypes FILE  biomes and archetypes of your own (see tilegen archetypes --print), for every command that\n"
                  "                 draws; may be given more than once. Their biomes join the built-in ones: --biome finds them,\n"
-                 "                 and palettes, woods, built, machine and buildings draw them too; a mix finds their archetypes\n");
+                 "                 and palettes, woods, built, machine and buildings draw them too; a mix finds their archetypes\n"
+                 "                 (things and crafts of your own too: see tilegen craft --print; a map places them by their names)\n");
 }
 
 }  // namespace
@@ -444,6 +466,7 @@ Options parse(int argc, char** argv) {
         }
         else if (a == "--scene") o.scene = value();
         else if (a == "--map") o.map = value();
+        else if (a == "--craft") o.craft = value();
         else if (a == "--details") {
             const std::string v = value();
             char* end = nullptr;
@@ -2285,6 +2308,7 @@ int main(int argc, char** argv) {
     else if (o.command == "flora") run_flora(o);
     else if (o.command == "lines") run_lines(o);
     else if (o.command == "objects") run_objects(o);
+    else if (o.command == "craft") run_craft(o);
     else if (o.command == "lab") run_lab(o);
     else if (o.command == "hero") run_hero(o);
     else if (o.command == "legacy") run_legacy(o);

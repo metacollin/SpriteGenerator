@@ -37,6 +37,9 @@
 //                                     pixels and from the side, with foot and room); three plants from seeds (record
 //                                     and pictures); the woods baked in the biome of the sample, which grows
 //                                     species of its own
+//   craft/...                         things as records, and crafts (see craft.hpp): every built-in thing drawn, the
+//                                     catalogue of every built-in craft and of three generated ones as text and
+//                                     drawn, the town and the village baked with a craft
 // Every row but the styled ones is made in the classic style (style 0), so that
 // a round of styles shows that it left the classic look alone.
 #include <cinttypes>
@@ -53,6 +56,9 @@
 
 using namespace spritegen;
 using namespace spritegen::tiles;
+
+// The rows for things as records, and crafts (see test_tiles_craft.cpp): craft/...
+std::vector<std::pair<std::string, uint64_t>> craft_golden_rows();
 
 namespace {
 
@@ -747,6 +753,8 @@ Rows compute_rows() {
         }
     }
     flora_rows(out);
+    // ---- things as records, and crafts: the rows of test_tiles_craft.cpp
+    for (const auto& row : craft_golden_rows()) out.push_back(row);
     return out;
 }
 

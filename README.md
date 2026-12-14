@@ -392,7 +392,9 @@ them. Buildings stand on the ground at the scale of the tiles (houses, town
 walls, the halls of works, the modules of a station), each designed whole
 from the rectangle a map gives it, and objects stand among them (crates,
 barrels, street lamps, signs, goods, boilers, tanks, engines, and machines
-generated whole from a seed). The plants are records in text, a skeleton that
+generated whole from a seed; and things that are records in text, stacks of
+volumes with a dress, of which a craft and a seed make a world's own
+containers, lights, markers and monuments). The plants are records in text, a skeleton that
 bears parts: fifty species are built in, a seed makes more, and you can write
 your own (see [Plants as records](#plants-as-records)). Tiles are 32 x 32 pixels in full colour, with anti-aliased
 edges where that helps; or 24 or 16 pixels, everything drawn again for that
@@ -441,6 +443,11 @@ mkdir out
 ./build/tilegen flora --out out
 ./build/tilegen flora --generate 1-40 --out out
 ./build/tilegen bake --scene woods --biome strange --archetypes docs/tiles/flora_sample.txt --out out
+# things as records, and crafts: the built-in ones; forty crafts from seeds; a town in one, a village in another
+./build/tilegen craft --out out
+./build/tilegen craft --generate 1-40 --out out
+./build/tilegen bake --scene town --craft "cut stone" --out out
+./build/tilegen bake --scene village --craft generated-9 --out out
 # rebuild every map from the written files, with code of its own
 python3 cpp/tests/verify/check_tiles.py out
 ./build/tilegen --help
@@ -455,7 +462,7 @@ Two kinds of output are meant for use in a game:
   on that map.
 
 The other commands (`top`, `side`, `more`, `dress`, `palettes`, `woods`,
-`built`, `machine`, `buildings`, `lines`, `objects`, `archetypes`, `flora`,
+`built`, `machine`, `buildings`, `lines`, `objects`, `craft`, `archetypes`, `flora`,
 `hero`, `lab`) write sheets to judge the look by.
 
 ### Tile sizes
@@ -2012,7 +2019,11 @@ Objects stand on a map among its buildings, at their scale: crates, barrels,
 street lamps, signs, goods piled up by a door; boilers, tanks, engines, and
 machines that are no particular machine, generated whole from a seed; and
 the plant of a station: consoles, racks of cabinets, antennas, coils, and
-machines in the look of a station. A map lists them after its keys:
+machines in the look of a station. These thirteen kinds are made by hand;
+besides them a thing may be a record in text, written by hand or made by a
+craft from a seed, and is then a kind of object as they are (see
+[Things as records, and crafts](#things-as-records-and-crafts)). A map lists
+its objects after its keys:
 
 ```
 object crate 4 7 stack 2
@@ -2027,7 +2038,8 @@ object coil 14 20
 object machine 17 20 2 1 make station
 ```
 
-that is the kind, the top left tile, the width and the height in tiles if
+that is the kind (or the name of a thing of a record, or its role in the
+map's craft), the top left tile, the width and the height in tiles if
 they are not the kind's own, then any of the kind's choices and `seed`. What
 a map leaves out, the seed chooses, in a fixed order and the same at every
 size of tile. The rectangle of an object is the ground it stands on: no
@@ -2293,6 +2305,290 @@ town, the mine, the station), and the loops of the lamps at dusk, of boilers
 letting off steam, of engines turning, of the lights of racks, of the light
 of antennas, of the arcs of coils and of the cores of machines of the
 station, by day and at dusk.
+
+### Things as records, and crafts
+
+The thirteen kinds above are made by hand, each by code of its own. A thing
+can also be a **record** in text: a stack of volumes with a dress. The code
+keeps a kit of volumes and dresses that are drawn well at every size of
+tile; the record says which of them, in what order and in what proportions.
+A **craft** is a second record: the way one world makes its things, its
+materials, its curves, how slender it builds, what feet and caps and
+ornament it uses, what its lights are. A craft and a seed write the records
+of a whole catalogue: that world's containers, lights, markers and
+monuments. Both records are read and written with those of biomes and
+archetypes (see Biomes and archetypes of your own): in a file given with
+`--archetypes`, or in a map between `define` and `end`.
+
+![The built-in things by their roles, at 32 pixels by day and at dusk, and at 16](docs/tiles/craft.png)
+
+#### A thing
+
+```
+define object urn
+note a turned jar of clay on a low foot: a round belly, a narrow neck and a lip; a band and a frieze of paint, two ears
+role container
+ground 1 1
+paints black white
+part drum wide 0.3 tall 0.06 of clay
+part turned wide 0.66 tall 0.64 foot 0.4 belly 0.45 neck 0.45 lip 0.5 hollow 0.7 of clay
+band at 0.28 tall 0.04 of paint
+frieze at 0.6 tall 0.12 rule 90 of trim
+lugs handle at 0.82 size 0.14 of clay
+end
+
+define object crook lamp
+note an iron post on a block of stone that bends over at its top; a lantern hangs from its end under a hood
+role light
+part block wide 0.3 tall 0.16 of stone
+part post wide 0.08 tall 2.3 of iron
+arm crook long 0.5 drop 0.1 rise 0.3 of iron
+hangs cap cone wide 0.36 tall 0.12 of iron
+hangs cage wide 0.24 tall 0.3 bars 4 of iron
+glow pane of lamp
+end
+```
+
+Sizes are in metres: a tile is a metre across and two back, so a record
+means the same on tiles of 16, 24 and 32 pixels, and a thing is built of
+solids in the view of what stands and drawn anew for each size, as the
+hand-made kinds are. The parts stand on one another on the upright axis
+through the middle of the ground, from the foot up. A line that dresses
+dresses the part before it; an arm is held out by the part before it, and
+what `hangs` after it hangs from its end, each under the last.
+
+| line | what it says |
+| --- | --- |
+| `note WORDS` | what it is, in words |
+| `like NAME` | the first line of a record that starts from another thing: its lines stay, and those that follow change its role, ground, paints and lean and add to its stack |
+| `role R` | `container`, `light`, `marker` or `monument` (a thing to look at): where scenes put it |
+| `ground W H` | the tiles it stands on: `1 1` (if the line is left out) or `2 1` |
+| `paints A B` | its paint and its trim, what `of paint`, `of trim` and cloth take: `green`, `blue`, `red`, `ochre`, `white`, `black`, `straw` |
+| `lean X` | the stack leans X metres to the east for each metre up (-0.6 to 0.6) |
+| `group KIND count N spread S fall F` | N (1 to 7) of the stack on the ground, in a `row`, a `ring` or a `cluster` (a spiral by the golden angle), S metres apart, each smaller than the first by up to the part F |
+| `part KIND FORM ... of MATERIAL` | the next part of the stack (see the table below); `aside X` steps it, and what stands on it, X metres to the east of the part below; `floats G` lets it hover G metres above that |
+| `arm KIND SIDE long L drop D rise R at F along A thick T of MATERIAL` | an arm from the part before it: `straight`, a `bracket` with a strut, or a `crook` that rises R above the part and bends over; L out from its side to the `east`, the `west` or `both`, at the part F up it (0 its foot, 1 its top); what hangs from it hangs D below its end, or at the part A along it |
+| `hangs KIND FORM ... of MATERIAL` | a part that hangs from the arm before it (or from the middle of the frame before it), each under the last |
+| `band at F tall H of MATERIAL` | a band round the part, at the part F up it: a hoop, a rim, a collar |
+| `studs at F every D of MATERIAL` | a row of studs round it |
+| `frieze at F tall H rule N cell C start S free of MATERIAL` | a band of cells of C metres, live or not by the elementary automaton N (0 to 255) |
+| `pattern rule N cell C start S free of MATERIAL` | cells of an automaton all over the part: a weave, a print, a carving |
+| `panel KIND rule N cell C start S free` | the front cut into cells of C metres: `panel` (fields set in), `louvres`, `hatch` (with a handle), `seam` (plates or stones side by side); with a rule, only the cells that live by it |
+| `glow KIND at F tall H wide W of LIGHT` | what glows: a `slot` or a `pane` on the front, a `band` round the part, the `whole` part, a `fire` on its top; the light is `lamp`, `bulb`, `cyan`, `amber`, `lime` or `crimson` |
+| `lugs KIND SIDE at F size S of MATERIAL` | a `lug`, a `handle` (an ear) or a `ring` on its sides: `both`, `east` or `west` |
+| `mark arrow SIDE`, `mark bars count N`, `mark glyph rule N cells K start S free`, each `of MATERIAL` | a mark on the front: an arrow to the `east` or the `west`, bars, or a glyph, a grid of K by K cells grown by an automaton; never letters |
+
+| part | forms | keys (metres, or parts of the whole) | what it is |
+| --- | --- | --- | --- |
+| `block` | | `wide`, `deep` (0: as deep as wide), `tall` | a box |
+| `slab` | `square`, `round` | `wide`, `deep`, `tall` | a thin wide box or disc: a lid, a brim, a step |
+| `drum` | | `wide`, `tall`, `hollow` | an upright cylinder; hollow: open above, the part of its width that is its mouth |
+| `turned` | | `wide`, `tall`, `foot`, `belly`, `neck`, `lip`, `waist`, `shoulder`, `hollow` | a solid of revolution: its foot and its neck as parts of its widest, how high its belly is, how far its lip flares out again, a waist, how sloping its shoulder is. The urn, the vase, the bottle, the bell, the bead and the boulder are values of this one curve |
+| `taper` | `cone`, `pyramid` | `wide`, `deep`, `top`, `tall`, `hollow` | the frustum of a cone or of a pyramid; `top` is its width above, and wider than below it is a hopper |
+| `cap` | `dome`, `cone`, `pyramid`, `finial`, `vault` | `wide`, `deep`, `tall`, `beads` | what closes a stack: a dome, a cone, a pyramid, a finial of turned beads, a vault (the lid of a chest) |
+| `post` | `round`, `square` | `wide`, `tall` | a thin rod or a square post |
+| `legs` | `splay`, `trestle` | `count`, `wide`, `top`, `tall`, `thick` | two to six rods that lean from `wide` apart at their feet to `top` apart above; or a trestle |
+| `cage` | `round`, `square` | `wide`, `tall`, `bars`, `thick` | thin rods round a middle that is empty, or glows (`glow pane`) |
+| `frame` | `beam`, `arch` | `wide`, `tall`, `thick` | two posts and a beam or an arch across; what hangs after it hangs from its middle |
+| `ring` | | `wide`, `thick`, `deep` | a ring that stands upright and faces the south |
+| `board` | | `wide`, `tall`, `deep` | a flat panel that faces the south and shows a mark |
+| `banner` | `straight`, `points`, `waves` | `wide`, `tall` | cloth that hangs, its lower edge straight or cut in points or in waves |
+
+A form, and any key at its usual value, may be left out;
+`tilegen craft --print NAME` writes a record in full, and a refusal lists
+the keys of a line with their ranges. The materials are `boards`, `staves`,
+`wicker` (a weave), `clay` (smooth, with a band of sheen), `stone`,
+`masonry` (in courses), `iron`, `plates` (of iron, riveted along their
+seams), `copper`, `brass`, `glass` (it shows the sky by day and glows at
+dusk if the record says so) and `cloth`; `paint` and `trim` are the thing's
+two paints, and a paint may be named itself (`of black`). Weather, frost,
+dusk, the shadow, the outline and the keep-out of the detail layer are those
+of the hand-made kinds.
+
+An automaton starts from the bits of `start`, laid from the middle of its
+row outward to both sides, so that the row is its own mirror image and stays
+so under a rule that treats left and right alike (90, 150); with `free` they
+are laid from the west on, and any of the 256 rules may be used either way. A
+row with every cell alive or none says nothing: the start is then one cell,
+and such a generation is followed by the start again, so that no frieze dies
+out or fills its field.
+
+**Nothing is refused for taste.** Any part may stand on any other, of any
+material, as wide and as tall as its keys allow; a thing may be lopsided,
+may have seven lights, a closed ring, a head ten times as wide as its post.
+A record is refused, with its line and the reason, for a word that there is
+not, a value out of its range, a thing taller than the highest a map can
+place (5 m), and for the **hard limits**, which are measured on what is
+drawn at 16, 24 and 32 pixels:
+
+* it draws something, and its foot stands on its ground;
+* it stays within the reach a map allows an object (160 pixels at 32), and
+  its shadow within the reach of buildings;
+* a part that neither `floats` nor hangs touches what carries it.
+
+Nothing is too thin: what would be thinner than a pixel is drawn a pixel
+wide. A part that floats keeps two pixels of air at the least, and paint of
+the colour of what it is painted on (red on clay, straw on wicker, black on
+iron) is cut into the part instead, two tones darker, so that a band or a
+frieze shows whatever the paints are. The reach of a thing follows from its
+height: 96 pixels at 32 for what stands up to some three and a half metres,
+more in steps of 16 for what is taller, 160 at the most.
+
+The built-in things, each a record that `tilegen craft --print` writes out
+(between them they use every kind of part, of arm and of dress):
+
+| role | things |
+| --- | --- |
+| containers | `urn`, `tall jar`, `chest` (a vaulted lid, panels, studs, rings), `basket` (a weave by rule 60), `tub`, `jar stand` (three in a row), `cupboard` (on a trestle, with hatches) |
+| lights | `brazier` (a bowl of fire on three legs), `crook lamp`, `lantern gate` (a lantern in a frame), `glow stone` (a shard of glass on a pedestal), `light pillar` (a slot of light), `beacon` (a band of light under a dome, louvres) |
+| markers | `milestone` (bars), `stele` (a glyph of rule 150), `totem` (blocks and drums with friezes), `cairn` (a cluster of boulders), `banner pole`, `hanging sign` (a board with an arrow on a bracket) |
+| monuments | `obelisk` on steps, `forms` (a bead, a block and a cone on a pedestal), `standing ring`, `hover stone` (a boulder that floats over its pedestal), `leaning stack`, `well` (a bucket in its frame), `bell arch`, `stone circle` (seven stones in a ring on two tiles) |
+
+#### A craft
+
+```
+define craft turned clay
+note squat pots of clay with bands and friezes of paint, in stands of two and three; fires in bowls; steles and totems
+materials clay 5 stone 1.5
+parts drum 2 turned 6 taper 1
+feet none 2 plinth 1 drum 2
+caps none 3 lid 2 finial 1
+containers jar 4 pile 1 tub 2
+lights fire 3 slot 1
+markers glyph 2 frieze 2 bare 1
+monuments spire 1 forms 2 head 1
+glows lamp 1
+layouts row 2 cluster 1
+lugs none 2 handle 3
+curve foot 0.45 belly 0.45 neck 0.5 lip 0.4 waist 0 shoulder 0.5
+slender 0.25
+size 0.5
+stack 1 3
+bands 1 3
+groups 1 3
+hollow 0.6
+frieze 90 on container marker
+paints ochre red
+end
+```
+
+Every line may be left out. A line of weights names what the craft takes,
+each with how often it takes it; what it does not name it does not take.
+
+| line | what it says |
+| --- | --- |
+| `materials` | what its things are made of (the twelve materials) |
+| `parts` | the kinds of part of its stacks |
+| `feet` | what its things stand on: `none`, `plinth`, `steps`, `legs`, `trestle`, `drum` |
+| `caps` | what closes them above: `none`, `lid`, `dome`, `cone`, `pyramid`, `finial`, `vault` |
+| `containers` | what its containers are: `jar` (a body on a foot under a lid), `stand` (a vessel on legs), `pile` (vessels on one another), `hung` (a vessel that hangs from an arm or in a frame), `tub` |
+| `lights` | what its lights are: `fire` (in a bowl), `cage` (a lantern that stands or hangs), `slot`, `band`, `pane` (a pillar with slots, bands or panes of light), `glass` (a form of glass that glows whole) |
+| `markers` | what its markers are: `board` (with a mark), `banner`, `glyph` (a stele), `frieze` (a totem), `bare` (a cairn, a pile, a standing stone) |
+| `monuments` | what its monuments are: `spire` (on steps), `forms` (on one another), `ring` (a standing ring or an arch), `hover` (a form that floats over its pedestal), `henge` (stones that stand together), `head` (a great head on a thin post), `gate` (with what hangs in it) |
+| `glows` | the colours of its lights |
+| `arms` | the arms its things hold out: `none`, `straight`, `bracket`, `crook` |
+| `layouts` | how its groups stand: `row`, `ring`, `cluster` |
+| `panels` | the fronts of its blocks: `none`, `panel`, `louvres`, `hatch`, `seam` |
+| `lugs` | what its things are held by: `none`, `lug`, `handle`, `ring` |
+| `curve foot F belly B neck N lip L waist W shoulder S` | the curve of what it turns (the keys of a turned part); each thing changes it a little |
+| `slender X` | 0 squat and as broad as its ground, 1 thin as a needle |
+| `size X` | 0 small, 1 as large as a map can place |
+| `stack A B` | the parts of a stack, from so many to so many (1 to 9) |
+| `bands A B`, `groups A B`, `lamps A B` | the bands of a thing (0 to 6), how many of a stack stand together (1 to 7), the lights of a light (1 to 7) |
+| `studs P`, `hollow P`, `pattern P`, `lit P` | how often (0 never, 1 always) a part has a row of studs, a round part is open above, a part has a pattern all over, a thing that is no light glows as well |
+| `frieze N free on ROLES` | the automaton of its friezes, glyphs and patterns, `free` if they do not start from a mirror image, and the roles whose things have a frieze |
+| `off lean X aside P floats P` | how far its stacks lean, how often a part steps aside, how often one floats |
+| `paints A B` | its paint and its trim |
+
+`catalogue(craft, seed)` makes the craft's things for a seed: three
+containers, two lights, two markers and a monument, each a record with a
+name (`turned clay container 1`) and a note in words, which
+`tilegen craft --print NAME` writes out, ready to change and to keep under a
+name of one's own. A thing takes its foot, its bodies and its cap by the
+craft's weights, its sizes by how slender and how large the craft builds,
+its dress by the craft's lines; then what its role asks for: a light glows,
+a marker shows a mark. The things of one role start from different kinds of
+part and different builds, so that they differ in build and not in size
+alone, and all show the family: the same curve, the same feet, the same
+ornament. The built-in crafts are `turned clay`, `cut stone`,
+`wicker and poles`, `iron and glass`, `copper and domes`, `cloth and beads`
+and `hover stones`; `plain` is the craft of the hand-made crates, barrels,
+lamps and signs, and has no catalogue.
+
+![The built-in crafts, a row each: what each makes](docs/tiles/crafts.png)
+
+`generated-N` is the craft that seed N makes (`generate_craft`), drawn from
+the whole space of the model: one to three materials out of the twelve, two
+to five kinds of part, any curve, from squat to needle-thin and from small
+to five metres, stacks of one part to nine, groups of up to seven, up to
+seven lights, any of the 256 automata, mirrored or not, leaning, stepping
+aside and floating or none of these. Nothing is drawn again for how it
+looks, be it odd, busy, bare or lopsided. Only the hard limits are measured:
+a thing that breaks one is mended (lower, narrower, a part set back on its
+axis or given a slab to stand on), and only if that does not help it is
+drawn again from a fork of its seed. Over the seeds 1 to 200 (1600 things)
+three things are mended and none is drawn again; every kind of part, of arm,
+of material, of dress and of light occurs with every role, and no build
+makes up more than a thirtieth of a role.
+
+![The crafts of the seeds 1 to 12, and what each makes](docs/tiles/craft_generated.png)
+
+#### In maps and scenes
+
+```
+craft turned clay
+object urn 4 7
+object generated-7 light 2 9 3
+object container 6 7
+object light 2 12 7 seed 5
+object monument 15 9
+```
+
+A thing of a record is a kind of object: a map places it by its name (a
+built-in thing, one of the map's own records or of the files given, or a
+thing of a generated craft by the name its catalogue gives it), with
+`seed` as for the other kinds; it stands on the ground its record says. A
+line `craft NAME` names the craft of a map, one to a map. Then
+`object container X Y`, `object light X Y`, `object marker X Y` and
+`object monument X Y` place a thing of that role from the craft's catalogue
+for the map's seed (for seed N, if the craft is `generated-N`): which one,
+the object's seed chooses, or a number says (`object container 2 X Y`). With
+`craft plain` a container is a crate or a barrel, a light a lamp and a
+marker a sign. A map that is written out carries the records it needs, and
+keeps its lines as they were said. The JSON lists a thing with its name as
+its kind and its `role`; the map for Tiled has the role as a property.
+
+The sample maps take `--craft NAME`
+(`tilegen bake --scene town --craft "cut stone"`): then the craft's
+containers stand where crates, barrels and goods stood, its lights where
+lamps stood, its markers where signs stood; the town also has a container or
+two on its quay between two lights and a monument on the court of its
+square, the village a monument on its square with a light at two corners,
+containers by its huts and a marker by the road. No light stands before a
+door, nothing on a road or a line, and the detail layer keeps off what a
+thing draws. Without a craft, and with `plain`, every scene is as it was, to
+the bit. The works have containers where their goods lay; the station has
+none of these things and stays as it is. With `--map FILE`, `--craft` names
+the craft of the map.
+
+![One street of the town in four crafts](docs/tiles/craft_town.png)
+
+`tilegen craft` writes a sheet of the built-in things (and of those of the
+files given) by their roles, a sheet for each craft with its catalogue at 32
+pixels and at 16 shown twice as large, by day when new and when old and at
+dusk, the crafts side by side, and a street of the town and the village in
+each craft at 32 and at 16 pixels. `--generate A-B` writes a contact sheet
+of the crafts of the seeds A to B, a row each, and says how many of their
+things were mended or drawn again; `--print` writes the built-in records,
+`--print NAME` a thing or a craft (a generated craft with its catalogue);
+`--check FILE` reads a file of records and lists what it holds, or says
+where it is wrong.
+[`docs/tiles/craft_sample.txt`](docs/tiles/craft_sample.txt) is a file with
+two things and a craft of one's own. In C++, `tiles/craft.hpp` has the
+records (`ObjectRecord`, `CraftRecord`, `thing_lines()`, `craft_lines()`),
+`draw_thing`, `thing_faults` (the hard limits), `catalogue`,
+`generate_craft`, `register_thing` and `thing_object` (a thing as an object
+that `draw_standing` draws), and what maps use (`map_objects`, `use_craft`).
 
 ### Static sets
 
@@ -2817,6 +3113,51 @@ that share it.
   a mix's, five generated biomes' and six loose looks'), of the sample maps,
   the things, the plants (each built-in species, three from seeds, the woods
   baked in the sample's biome), the lines, the poles, the objects and the written files. gcc and clang give the same hashes. The look
+* `craft_records` reads every built-in thing and craft back from its text (the
+  same record, the same picture, the same catalogue), checks that the built-in
+  things use between them every kind of part, of arm and of dress and every
+  material, checks `like`, and refuses thirty-one broken records each on its
+  line with its reason: unknown words, values out of their ranges, a thing of
+  6 m, a first part that floats, a part that hangs from nothing, the names of
+  the generator, of the hand-made kinds and of the roles. `craft_whole` draws
+  every built-in thing and the catalogue of every built-in craft at 16, 24 and
+  32 pixels, by day when new and when old and at dusk: the hard limits hold,
+  twice gives the same, frame 8 is frame 0, a fire moves (by day too, when
+  only its flames do), and a thing is as many tiles high and wide at every
+  size within a quarter of a tile. `craft_limits` checks that the hard limits
+  catch what they must, each on a record made to break it (a part set aside of
+  what should carry it, a thing whose parts float six metres aside, legs wider
+  than their ground, a thing without parts), that what is near them is kept
+  (the same part if it floats, a part that overhangs, the legs on two tiles),
+  and that nothing else is refused: two lights, seven lights, a closed ring, a
+  lone pair of round parts, a lopsided stack, a head on a needle, a stack of
+  nine, a part on a cap, a post of two centimetres (drawn a pixel wide) all
+  read and draw. `craft_generated` checks for the seeds 1 to 200 that every
+  thing holds the hard limits, that hardly a thing is mended and close to none
+  drawn again, that a seed always gives the same craft and catalogue, the same
+  with every compiler (the text of twelve against a hash), that a catalogue
+  printed and read back draws the same and that the generator's names take no
+  other record, and that the space is covered: every kind of part, arm,
+  material, dress and light with every role; stacks of one part and of nine,
+  one light and seven, groups of one to seven; needles of three metres, things
+  as broad as their ground, heads four times as wide as their post; mirrored
+  things and lopsided ones; no build more than a tenth of a role, and no two
+  neighbouring seeds with the same builds. `craft_maps` reads a map with
+  `craft`, `define object`, `define craft`, things by their names and by their
+  roles back from its text, draws it the same, bakes it to the map drawn whole
+  at 32 and at 16 pixels with the things in the JSON and the map for Tiled,
+  checks that the detail layer keeps off what the things draw, refuses eleven
+  broken maps each on its line, and checks the scenes: without a craft and
+  with `plain` each is the map it was; with a craft no crate, barrel, pile of
+  goods, lamp or sign is left, nothing stands on a line or a road, no light or
+  container before a door, the containers by the huts of the village are not
+  all one thing of the catalogue, and the town and the village read back and
+  draw the same.
+* `golden_tiles` holds hashes of the inks of every biome (the sample's too,
+  a mix's, five generated biomes' and six loose looks'), of the sample maps,
+  the things, the lines, the poles, the objects, the things of records, the
+  catalogues of the built-in crafts and of three generated ones, a town and
+  a village baked in a craft, and the written files. gcc and clang give the same hashes. The look
   is still worked on, so a round of look work writes this table anew and says
   why.
 * `cpp/tests/verify/check_tiles.py DIR` reads the PNG, JSON, `.tsx` and

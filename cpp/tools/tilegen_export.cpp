@@ -365,6 +365,12 @@ void run_bake(const Options& o) {
         std::replace(f.begin(), f.end(), ' ', '-');
         base += "_freedom" + f;
     }
+    if (!o.craft.empty()) {
+        // (the craft of its things: see craft.hpp; `plain` leaves a scene as it is)
+        std::string why;
+        if (!use_craft(spec, o.scene, o.craft, &o.records, why)) fail(why);
+        if (!spec.craft.empty()) base += "_" + file_name(spec.craft);
+    }
     if (!o.name.empty()) base = o.name;
     std::string error;
     // (what the options name of the files' records goes with the map)
@@ -868,6 +874,8 @@ void run_gallery(const Options& o) {
         save_text(dir + "flora_sample.txt", flora_sample_text());
         std::printf("%-22s             %s\n", "flora_sample.txt", "the records of strange_woods.png: three plants of one's own and a biome that grows them");
     }
+    // Things as records, and crafts: see tilegen_craft.cpp.
+    craft_gallery(o);
 }
 
 }  // namespace tilegen_tool

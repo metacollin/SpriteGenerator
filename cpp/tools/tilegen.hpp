@@ -44,6 +44,8 @@ struct Options {
     std::string map;          // bake: a map as a text file
     double details = -1;      // -1: not given
     int tile = 0;             // set and bake: pixels to a tile (16, 24, 32); 0: not given
+    // bake: the craft of the things of a scene or a map (--craft NAME); empty: not given
+    std::string craft;
 };
 
 // A biome the tool draws: its number (see register_biome) and what it is.
@@ -111,6 +113,14 @@ spritegen::Image flora_page(const std::vector<spritegen::tiles::PlantRecord>& pl
 spritegen::Image flora_generated_sheet(uint64_t from, uint64_t to, const spritegen::tiles::Tint& tint, uint64_t seed, int columns, int threads, const std::string& title);
 // A piece of a sample map (tiles x, y, w, h) in a biome of the records given, in the classic style.
 spritegen::Image flora_place(const spritegen::tiles::Records& records, const std::string& biome, const char* map, uint64_t seed, int tile, int x, int y, int w, int h);
+// tilegen_craft.cpp: things as records, and crafts; and the sheets of them that the gallery keeps
+void run_craft(const Options& o);
+spritegen::Image craft_things_sheet(const Options& o, bool all);
+spritegen::Image crafts_sheet(const Options& o, bool page);
+spritegen::Image craft_generated_sheet(const Options& o, uint64_t from, uint64_t to, bool page);
+spritegen::Image craft_town_sheet(const Options& o, const std::vector<std::string>& crafts, bool both);
+spritegen::Image craft_village_sheet(const Options& o, const std::vector<std::string>& crafts, bool both);
+void craft_gallery(const Options& o);
 // A small map of a line on its ground, and the line drawn whole over it, for
 // tiles of `tile` pixels: what the pictures of lines show it on.
 spritegen::Image line_scene(const std::string& kind, int design, const spritegen::tiles::Tint& tint, int weather, int tile, uint64_t seed, int frame = 0);

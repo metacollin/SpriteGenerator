@@ -204,7 +204,7 @@ int inlets(const Scale& S, Solids& so, const Building& b, const Look& look) {
 }
 
 Image drawn_object(const Scale& S, const Building& s, const Tint& tint, const Inks& inks, int weather, int frame, const std::vector<Inlet>& inlets) {
-    const ObjectDef* d = object_def(s.kind);
+    const ObjectDef* d = def_of(s);
     Pic p(S.T * s.w, S.T * s.h, S.px(d->info.reach));
     Look look = look_of(tint, weather, frame, s.seed);
     look.tile = S.T;
@@ -214,7 +214,7 @@ Image drawn_object(const Scale& S, const Building& s, const Tint& tint, const In
 }
 
 std::vector<Round> round_things(const Scale& S, const Building& s, int frame) {
-    const ObjectDef* d = object_def(s.kind);
+    const ObjectDef* d = def_of(s);
     if (!d || !d->rounds) return {};
     return d->rounds(S, s, ((frame % kSmokeFrames) + kSmokeFrames) % kSmokeFrames);
 }
@@ -259,7 +259,7 @@ const std::vector<BuildingChoice>& object_choices(std::string_view kind) {
 }
 
 int* object_choice(Building& b, std::string_view key) {
-    const ObjectDef* d = object_def(b.kind);
+    const ObjectDef* d = def_of(b);
     if (!d) return nullptr;
     for (const ObjectDef::Choice& c : d->choices)
         if (key == c.choice.key) return &(b.*c.field);
@@ -273,7 +273,7 @@ int object_choice(const Building& b, std::string_view key) {
 }
 
 bool check_object(const Building& b, int W, int H, std::string& error) {
-    const ObjectDef* d = object_def(b.kind);
+    const ObjectDef* d = def_of(b);
     if (!d) {
         error = "no kind of object called '" + b.kind + "' (there are: " + kind_names() + ")";
         return false;
@@ -315,7 +315,7 @@ bool check_object(const Building& b, int W, int H, std::string& error) {
 Building settled_object(const Building& b, uint64_t map_seed) {
     Building s = b;
     if (s.seed == 0) s.seed = mix64(map_seed ^ mix64(salt("object") + static_cast<uint64_t>(b.x) * 0x10001ull + static_cast<uint64_t>(b.y) * 0x1000193ull)) | 1;
-    const ObjectDef* d = object_def(s.kind);
+    const ObjectDef* d = def_of(s);
     if (!d) return s;
     FeatureRng rng(s.seed, salt(s.kind + "_choices"));
     d->settle(s, rng);
@@ -324,7 +324,7 @@ Building settled_object(const Building& b, uint64_t map_seed) {
 
 Image draw_object(const Building& b, const Tint& tint, uint64_t map_seed, int weather, int frame, int tile) {
     const Building s = settled_object(b, map_seed);
-    if (!object_def(s.kind)) return Image{};
+    if (!def_of(s)) return Image{};
     return drawn_object(scale_of(tile), s, tint, building_inks(tint), weather, frame);
 }
 
@@ -340,7 +340,7 @@ bool object_takes_pipes(std::string_view kind) { return object_takes_line(kind, 
 
 bool object_moves(const Building& b, const Tint& tint, uint64_t map_seed) {
     const Building s = settled_object(b, map_seed);
-    const ObjectDef* d = object_def(s.kind);
+    const ObjectDef* d = def_of(s);
     return d && d->moves(s, look_of(tint, 0, 0, s.seed));
 }
 
@@ -381,7 +381,7 @@ Image draw_standing(const std::vector<Building>& buildings, const std::vector<Bu
     for (const Building& b : buildings)
         if (kind_of(b.kind)) all.push_back({settled(b, map_seed), false});
     for (const Building& b : objects)
-        if (object_def(b.kind)) all.push_back({settled_object(b, map_seed), true});
+        if (def_of(b)) all.push_back({settled_object(b, map_seed), true});
     std::vector<std::size_t> order(all.size());
     for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
     std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
@@ -397,7 +397,7 @@ Image draw_standing(const std::vector<Building>& buildings, const std::vector<Bu
     for (const std::size_t i : order) {
         const Stand& s = all[i];
         if (s.object) {
-            const int object_margin = S.px(object_def(s.b.kind)->info.reach);
+            const int object_margin = S.px(def_of(s.b)->info.reach);
             // the lines that run on into it: where each meets its rectangle, in its own pixels
             std::vector<Inlet> its;
             for (const ObjectInlet& in : inlets) {

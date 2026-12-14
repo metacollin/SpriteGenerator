@@ -109,6 +109,10 @@ const ObjectDef& antenna_def();
 const ObjectDef& coil_def();
 // The kind of object of that name; null if there is none.
 const ObjectDef* object_def(std::string_view name);
+// A thing of a record, by the number it is registered by (see craft.hpp and objects_things.cpp); null if there is none.
+const ObjectDef* thing_def(int number);
+// The kind of an object: the thing of a record it names by its number, or else the hand-made kind of its name.
+inline const ObjectDef* def_of(const Building& b) { return b.thing >= 0 ? thing_def(b.thing) : object_def(b.kind); }
 // A settled object drawn alone for tiles of S.T pixels, on a picture of its
 // rectangle with its kind's reach around it, with the inlets of the lines that
 // run on into it.
