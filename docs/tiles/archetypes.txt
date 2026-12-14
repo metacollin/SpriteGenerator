@@ -12,6 +12,12 @@
 # biome's may have single spaces). A record of your own may not take the
 # name of one of these; two records of one name must be the same.
 #
+# A name that starts with `generated` is the generator's: generated-N is the
+# biome, and the archetype, that seed N makes by abstract rules (see the
+# README: "Biomes and archetypes from a seed, and the loose mode").
+# `tilegen archetypes --print generated-N` writes them; a record of your own
+# may start `like generated-N` and change what it likes.
+#
 # ---------------------------------------------------------------- biomes --
 #
 # define biome NAME ... end
