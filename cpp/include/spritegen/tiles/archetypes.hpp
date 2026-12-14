@@ -61,6 +61,11 @@ int find_world(std::string_view name);
 // lawn's for grass, the cobbles' for stone, the rugs' red for dye). What a
 // stuff line of a biome says of hues turns around it (see StuffShift).
 double stuff_hue(int world, int stuff);
+// ... and in lightness (OKLab, 0 to 1) and chroma: the middle tone of the
+// same ramp (fallen leaves: the middle of their three ramps). A biome that
+// wants the middle of a stuff at lightness L says `light plus` L less this.
+double stuff_light(int world, int stuff);
+double stuff_chroma(int world, int stuff);
 
 // --------------------------------------------------------------- records --
 
@@ -232,8 +237,8 @@ const Records& builtin_records();
 // The sample records of docs/tiles/archetypes_sample.txt.
 const char* sample_text();
 
-// A record by name, in `own` (if any) or else among the built-in ones; null
-// if there is none.
+// A record by name, in `own` (if any) or else among the built-in ones, or
+// one of the generator (`generated-N`: see below); null if there is none.
 const BiomeRecord* find_biome_record(std::string_view name, const Records* own = nullptr);
 const ArchetypeRecord* find_archetype_record(std::string_view name, const Records* own = nullptr);
 
@@ -286,5 +291,132 @@ bool make_mix(const StyleMix& m, const Records* own, Style& out, std::string& er
 // The number for Tint::style of the style of a mix, registered (see
 // register_style).
 bool mix_style(const StyleMix& m, const Records* own, int64_t& style, std::string& error);
+
+// ------------------------------------------------------- from a seed ----
+//
+// A seed makes a biome by abstract rules rather than from a real place, so
+// that it may have no equal on earth:
+//
+//   * a scheme of colour harmony and a key hue: analogous (the key and its
+//     neighbours 30 degrees either way), complementary (the key and its
+//     opposite), split-complementary (the key and the two neighbours of its
+//     opposite), a triad (three hues 120 degrees apart) or a square (four, 90
+//     apart). Every family of stuffs takes a hue of the scheme: the greens
+//     (grass, moss, leaf) the key; the soil (earth, sand, fallen leaves,
+//     straw), the water (and ice), wood, brick, the metals and the sky
+//     others; stone stays nearly grey, tinted toward one of them; the
+//     accents (flowers, the caps of toadstools, dye) are set against the
+//     greens;
+//   * a plan of lightness that keeps the grounds that meet apart (one of a
+//     few orders: sand light, grass in the middle, earth darker, the water
+//     darker still or between the grass and the sand; or a dark lawn on pale
+//     earth), with calm masses and strong accents; each stuff then gets the
+//     shift that brings its middle there and keeps its own differences (the
+//     sunlit grass stays lighter than the grass in shade);
+//   * habits: more of a few kinds of things, fewer of a few others, calm as a
+//     whole; snow on the roofs now and then where the world is cold and
+//     light, lit lamps where the sky is dark;
+//   * a note in words, from the colours as they are drawn: "violet grass,
+//     teal earth, amber water, gold flowers, blue crowns".
+//
+// It is legible by construction, and checked anyway: the rules of
+// legibility.hpp are measured on its inks in the classic style and in the
+// style of its seed. What fails is repaired by moving lightness apart (and
+// chroma, for the accents and the masses); if that is not enough it is drawn
+// again from a fork of the seed. All of it is deterministic.
+//
+// The generated biome of seed N is named `generated-N`; the generator alone
+// may use that name (a record of one's own of that name is refused, unless it
+// is that very record, as `--print` writes it). A map says `biome
+// generated-42`, or `biome generated` for the generated biome of its own
+// seed. The world it is painted over comes from the seed too.
+//
+// An archetype from a seed, `generated-N`, is a lean of style: a few knobs
+// turned strongly, toward the wide limits of the loose mode (below), and a few
+// more a little. It can be mixed (`style mix generated-7:1 tidy:0.5`) and
+// printed.
+
+constexpr int kSchemes = 5;
+// "analogous", "complementary", "split-complementary", "triad", "square"
+const char* scheme_name(int scheme);
+
+// "generated-42"
+std::string generated_name(uint64_t seed);
+// Is the name taken by the generator: "generated", or one that starts with
+// "generated-"?
+bool generator_name(std::string_view name);
+// The seed of a name of the generator: N for `generated-N` (a whole number),
+// `own` (a map's own seed) for "generated" alone. False for any other name.
+bool generated_seed(std::string_view name, uint64_t own, uint64_t& seed);
+
+// What the generator made of a seed, and how.
+struct GeneratedBiome {
+    BiomeRecord record;
+    int scheme = 0;      // see scheme_name
+    double key_hue = 0;  // degrees
+    int repairs = 0;     // rounds of repair the draw that was kept needed
+    int draws = 1;       // draws made (1: the first one was kept)
+    bool legible = true; // false if no draw passed every rule (then the one that came nearest is kept)
+};
+// The biome of a seed: over the world that the seed chooses, or over `world`
+// (0 or 1) if one is given. Made anew each time (see generated_biome).
+GeneratedBiome generate_biome(uint64_t seed, int world = -1);
+// The record of `generated-N`, made once and kept: the reference stays good.
+const BiomeRecord& generated_biome(uint64_t seed);
+// ... with how it was made (its scheme, and the repairs and draws it took).
+const GeneratedBiome& generated_biome_info(uint64_t seed);
+// The scheme of `generated-N`, in words: "triad, key hue 212".
+std::string generated_scheme(uint64_t seed);
+// The archetype of a seed, `generated-N`, made once and kept.
+const ArchetypeRecord& generated_archetype(uint64_t seed);
+
+// ------------------------------------------------------ the loose mode ----
+//
+// Freedom loosens a map's biome, its style, or both, from 0 (today's look,
+// bit for bit) to 1 (the rules of legibility alone). A map says `freedom 0.5`
+// for both, or `freedom 0.25 0.75` for the biome and the style apart; on the
+// command line `--freedom 0.5` or `--freedom "0.25 0.75"`.
+//
+//   * The biome at freedom B blends toward the generated biome of the map's
+//     seed painted over the same world, by B: every field of every stuff
+//     shift (the hues the short way round, `from` included), the habits in
+//     logarithms, and the sky; snowfall and lamps are the nearer end's. At B =
+//     1 it is that generated biome: only the rules remain of the biome it
+//     was. The blend is repaired by the rules as a generated biome is (in the
+//     classic style and in the map's), registered, and named after how it was
+//     made: "autumn, freedom 0.5, seed 42". With a loose style, a biome at
+//     freedom 0 stays as it is, unless the loose style makes it break a rule:
+//     then it is repaired as well.
+//   * The style at freedom S (see loose_style in style.hpp) is the seed's
+//     style blended as before, plus the seed's generated archetype at weight
+//     S; every knob's range widens toward its wide limits (in logarithms for
+//     a knob that scales), and the seed's own moves grow, as S grows.
+//
+// Freedom works with every biome (built in, generated or of one's own) and
+// with the style of a seed; with a mix, or the classic style, it loosens the
+// biome alone.
+
+struct Freedom {
+    double biome = 0, style = 0;  // each 0 to 1
+    bool none() const { return biome == 0 && style == 0; }
+    bool operator==(const Freedom&) const = default;
+};
+// "0.5" (both), or "0.25 0.75" (the biome, then the style). False, and why,
+// if it is not one or two numbers from 0 to 1.
+bool read_freedom(std::string_view text, Freedom& out, std::string& error);
+// "0.5" if both are alike, else "0.25 0.75"
+std::string write_freedom(const Freedom& f);
+
+// The biome `base` at freedom `freedom` (0 to 1) for a map of seed `seed`
+// whose tiles are drawn in style `style` (as Tint::style has it), repaired by
+// the rules in the classic style and in that one. At freedom 0 it is `base`
+// itself, unless it breaks a rule there (in a loose style, say): then it is
+// `base` repaired.
+// `rounds` and `draws` (if any) say how many rounds of repair the blend that was
+// kept took, and how many blends were drawn (1: the first was kept).
+BiomeRecord loose_biome(const BiomeRecord& base, uint64_t seed, double freedom, int64_t style = -1, int* rounds = nullptr, int* draws = nullptr);
+// The number of that biome for Tint::biome, registered and kept: the same
+// arguments give the same number without making it again.
+int loose_biome_number(const BiomeRecord& base, uint64_t seed, double freedom, int64_t style = -1);
 
 }  // namespace spritegen::tiles

@@ -4,8 +4,10 @@
 //
 // Every writer puts one thing on a line, so that what is written is easy to
 // read and to compare.
+#include <charconv>
 #include <cstdio>
 #include <string>
+#include <system_error>
 
 #include "spritegen/sheet.hpp"
 #include "spritegen/tiles/sheets.hpp"
@@ -31,6 +33,13 @@ std::string style_line(uint64_t seed, int64_t style) {
 }
 
 std::string num(long long v) { return std::to_string(v); }
+
+// The shortest text that reads back as the same double (a freedom: 0.5).
+std::string shortest_number(double v) {
+    char buf[64];
+    const auto [end, ec] = std::to_chars(buf, buf + sizeof buf, v == 0 ? 0.0 : v);
+    return ec == std::errc() ? std::string(buf, end) : std::string("0");
+}
 
 // "[1, 2, 3]"
 template <class List>
@@ -312,6 +321,8 @@ std::string baked_json(const Baked& b, const std::string& base) {
     s += "  \"seed\": " + std::to_string(b.seed) + ",\n";
     // (a map in the classic style says nothing of it, as maps did before there were styles; a mix is said as the map says it)
     s += b.mix.empty() ? style_line(b.seed, b.style) : "  \"style\": " + quoted(write_mix(b.mix)) + ",\n";
+    // (a map without freedom says nothing of it, as maps did before there was a loose mode)
+    if (!b.freedom.none()) s += "  \"freedom\": {\"biome\": " + shortest_number(b.freedom.biome) + ", \"style\": " + shortest_number(b.freedom.style) + "},\n";
     s += "  \"weather\": " + num(b.weather) + ",\n";
     s += "  \"codes\": " + num(b.codes) + ",\n";
     s += "  \"corners\": \"NW, NE, SW, SE\",\n";

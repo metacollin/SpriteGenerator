@@ -29,6 +29,9 @@
 //   custom/..., mixed/...             biomes of one's own (see archetypes.hpp): the inks of every biome of the
 //                                     sample records, and the village baked in one of them; a style mixed by hand:
 //                                     its inks, and a baked map in it
+//   generated/..., loose/...          biomes from a seed: the inks of five generated biomes, and the village baked in
+//                                     one; the loose mode: the inks of three looks at freedom 0.5 and 1 (their loose
+//                                     biomes in their loose styles), and the village baked at freedom 1
 // Every row but the styled ones is made in the classic style (style 0), so that
 // a round of styles shows that it left the classic look alone.
 #include <cinttypes>
@@ -662,6 +665,41 @@ Rows compute_rows() {
         const bool read = read_map(kMixedPond, spec, error);
         CHECK(read, "the mixed pond does not read: %s", error.c_str());
         if (read) out.push_back({"mixed/baked/pond", baked_hash(bake(spec))});
+    }
+    // ---- biomes from a seed: the inks of five generated biomes, the village baked in one; the loose mode: the inks of
+    // three looks at freedom 0.5 and 1, the village baked at freedom 1
+    {
+        const auto inks_of = [](const Tint& t) {
+            uint64_t h = kStart;
+            for (const Material& m : materials())
+                for (const Ramp& ramp : m.inks(t).ramps)
+                    for (const uint32_t tone : ramp) h = add(h, static_cast<long long>(tone));
+            return h;
+        };
+        for (uint64_t seed = 1; seed <= 5; ++seed) out.push_back({"generated/inks/" + generated_name(seed), inks_of(Tint{register_biome(generated_biome(seed)), 1, 0})});
+        MapSpec village;
+        if (sample_map("village", 1, village)) {
+            village.style = 0;
+            village.biome = "generated-7";
+            out.push_back({"generated/baked/village/generated-7", baked_hash(bake(village))});
+        }
+        const struct {
+            const char* biome;
+            uint64_t seed;
+        } kLooks[] = {{"temperate", 2}, {"autumn", 3}, {"twilight", 4}};
+        for (const auto& look : kLooks)
+            for (const double f : {0.5, 1.0}) {
+                MapSpec spec;
+                spec.biome = look.biome;
+                spec.seed = look.seed;
+                spec.freedom = Freedom{f, f};
+                out.push_back({std::string("loose/inks/") + look.biome + "/s" + std::to_string(look.seed) + "/freedom" + write_freedom(spec.freedom), inks_of(tint_of(spec))});
+            }
+        MapSpec loose;
+        if (sample_map("village", 1, loose)) {
+            loose.freedom = Freedom{1, 1};
+            out.push_back({"loose/baked/village/freedom1", baked_hash(bake(loose))});
+        }
     }
     return out;
 }

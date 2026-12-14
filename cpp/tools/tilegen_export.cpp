@@ -201,7 +201,7 @@ void run_set(const Options& o) {
     g.codes = o.codes > 0 ? o.codes : 1;
     const std::string biome = o.biome.empty() ? "temperate" : o.biome;
     const int T = g.T;
-    const Tint tint{biome_number(o, biome), o.seed, style_value(o)};
+    const Tint tint = tool_tint(o, biome);
     Tiler tiler(stack, g, tint, o.seed);
 
     SetOptions so;
@@ -227,6 +227,11 @@ void run_set(const Options& o) {
     if (g.codes > 1) base += "_c" + std::to_string(g.codes);
     if (g.T != 32) base += "_t" + std::to_string(g.T);
     base += style_suffix(o);
+    if (o.freedom_given) {
+        std::string f = write_freedom(o.freedom);
+        std::replace(f.begin(), f.end(), ' ', '-');
+        base += "_freedom" + f;
+    }
     if (!o.name.empty()) base = o.name;
     const std::string dir = o.out + "/";
 
@@ -354,6 +359,12 @@ void run_bake(const Options& o) {
         spec.mix = StyleMix{};
     }
     base += style_suffix(o);
+    if (o.freedom_given) {
+        spec.freedom = o.freedom;
+        std::string f = write_freedom(o.freedom);
+        std::replace(f.begin(), f.end(), ' ', '-');
+        base += "_freedom" + f;
+    }
     if (!o.name.empty()) base = o.name;
     std::string error;
     // (what the options name of the files' records goes with the map)
@@ -364,9 +375,10 @@ void run_bake(const Options& o) {
     const std::string dir = o.out + "/";
     std::vector<std::string> files = write_baked(b, dir, base);
     const Tint tint = tint_of(spec);
-    std::printf("%s: %d x %d tiles of %d pixels, %s, biome %s, seed %llu, style %s, weather %d, %d codes; ", base.c_str(), b.W, b.H, b.T,
+    std::printf("%s: %d x %d tiles of %d pixels, %s, biome %s, seed %llu, style %s, %sweather %d, %d codes; ", base.c_str(), b.W, b.H, b.T,
                 b.view == View::top ? "top-down" : "side view", b.biome.c_str(), static_cast<unsigned long long>(b.seed),
-                tint.style < -1 ? style_name(style_of(tint)).c_str() : (std::to_string(style_number(tint)) + " (" + style_name(style_of(tint)) + ")").c_str(), b.weather, b.codes);
+                tint.style < -1 ? style_name(style_of(tint)).c_str() : (std::to_string(style_number(tint)) + " (" + style_name(style_of(tint)) + ")").c_str(),
+                b.freedom.none() ? "" : ("freedom " + write_freedom(b.freedom) + " (" + biome_of(tint).name + "), ").c_str(), b.weather, b.codes);
     if (b.frames > 1) std::printf("a loop of %d frames\n", b.frames);
     else std::printf("nothing moves\n");
     for (const BakedLayer& layer : b.layers) {
@@ -795,6 +807,51 @@ void run_gallery(const Options& o) {
         std::printf("%-22s             %s\n", "archetypes_sample.txt", "the records of custom.png: biomes and an archetype of one's own");
         save_text(dir + "archetypes.txt", builtin_text());
         std::printf("%-22s             %s\n", "archetypes.txt", "the built-in biomes, archetypes and axes, as tilegen archetypes --print writes them");
+    }
+    // Biomes from a seed: twelve generated biomes on a piece of the village; and the loose mode: the village at
+    // freedom 0, 0.5 and 1 for four seeds. (Drawn on several threads: the same pictures whatever their number.)
+    {
+        struct Piece {
+            MapSpec spec;
+            std::vector<std::string> caption;
+        };
+        std::vector<Piece> generated, loose;
+        for (uint64_t k = 1; k <= 12; ++k) {
+            Piece p{sample("village", seed, "temperate"), {}};
+            p.spec.biome = generated_name(k);
+            p.caption = {p.spec.biome + ": " + generated_scheme(k)};
+            const std::string& note = generated_biome(k).note;
+            // (the note in two lines, broken after the comma nearest its middle)
+            std::size_t cut = note.find(", ", note.size() / 2 - std::min<std::size_t>(note.size() / 2, 8));
+            if (cut == std::string::npos) cut = note.size();
+            p.caption.push_back(note.substr(0, std::min(cut + 1, note.size())));
+            if (cut + 2 < note.size()) p.caption.push_back(note.substr(cut + 2));
+            generated.push_back(p);
+        }
+        for (uint64_t k = 1; k <= 4; ++k)
+            for (const double f : {0.0, 0.5, 1.0}) {
+                MapSpec spec;
+                if (!sample_map("village", k, spec)) fail("no sample map called village");
+                spec.freedom = Freedom{f, f};
+                const Tint tint = tint_of(spec);
+                std::string first = "seed " + std::to_string(k) + ", freedom " + write_freedom(spec.freedom);
+                const std::string biome = f == 0 ? "temperate, as it is" : (f == 1 ? generated_name(k) + " over temperate" : "temperate toward " + generated_name(k));
+                loose.push_back({spec, {first, "style: " + style_name(style_of(tint)), biome}});
+            }
+        std::vector<Image> pictures(generated.size() + loose.size());
+        parallel_for(static_cast<int>(pictures.size()), o.threads, [&](int k) {
+            const MapSpec& spec = static_cast<std::size_t>(k) < generated.size() ? generated[static_cast<std::size_t>(k)].spec : loose[static_cast<std::size_t>(k) - generated.size()].spec;
+            pictures[static_cast<std::size_t>(k)] = crop(render_map(spec), 3 * 32, 3 * 32, 8 * 32, 6 * 32);
+        });
+        std::vector<SheetItem> items;
+        for (std::size_t k = 0; k < generated.size(); ++k) items.push_back({pictures[k], generated[k].caption, 0});
+        page.columns = 3;
+        report("generated.png", make_sheet("Biomes from a seed: twelve generated biomes on a piece of the village, at 32 pixels", items, page),
+               "the generated biomes of the seeds 1 to 12 on a piece of the village, with their notes");
+        items.clear();
+        for (std::size_t k = 0; k < loose.size(); ++k) items.push_back({pictures[generated.size() + k], loose[k].caption, 0});
+        report("loose.png", make_sheet("The loose mode: the village at freedom 0, 0.5 and 1, for four seeds", items, page),
+               "a piece of the village at freedom 0, 0.5 and 1, for the seeds 1 to 4");
     }
 }
 

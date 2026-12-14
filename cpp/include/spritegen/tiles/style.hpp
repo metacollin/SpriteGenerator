@@ -151,22 +151,49 @@ struct KnobInfo {
     bool times;        // scales, or adds
     double lo, hi;     // its range
     double jitter;     // how far a seed moves it on its own: so much either way (for one that scales: of its logarithm to base 2)
+    // Its wide limits: how far its range widens at freedom 1 (see
+    // loose_style). Chosen so that the rules of legibility can still hold:
+    // the chroma of the masses and of the flowers widens little, the knobs
+    // of character much.
+    double wide_lo, wide_hi;
 };
 const std::array<KnobInfo, kKnobs>& knob_info();
 int find_knob(std::string_view name);  // -1 if there is none of that name
 using Knobs = std::array<double, kKnobs>;
 // Every knob at rest.
 Knobs rest_knobs();
+// The range of a knob at a freedom (0 to 1): its own range at 0, widened
+// toward its wide limits (in logarithms for a knob that scales), reaching
+// them at 1.
+void knob_range(int knob, double freedom, double& lo, double& hi);
 // The style that knobs say (each within its range: see knob_info()). The
 // things of the detail layer are kept calm: a style may want more of some
 // families and fewer of others, but not more of all of them together (the
 // mean of their logarithms is kept at most at that of 0.88; no family goes
 // below its range). The colours of a family are its own knobs with those
-// for every family, within the ranges of all families together.
-Style style_from_knobs(const Knobs& k);
+// for every family, within the ranges of all families together. At a
+// freedom above 0 the ranges are those of knob_range, and the ranges of all
+// families together widen alike.
+Style style_from_knobs(const Knobs& k, double freedom = 0);
 
 // The style of seed `number`; that of 0 is the classic style.
 Style make_style(uint64_t number);
+// The style of seed `number` at a freedom above 0 and at most 1: its blend of
+// archetypes as make_style has it, plus the seed's generated archetype
+// (generated_archetype in archetypes.hpp) at weight `freedom`; the seed's own
+// moves grow to three times as far at freedom 1, and every knob keeps within
+// its range at that freedom (knob_range). Made says so in words that read
+// back: "style 7 freedom 0.5". At freedom 0 it is make_style(number); for
+// the classic style (number 0) it is the classic style.
+Style loose_style(uint64_t number, double freedom);
+// "style 7 freedom 0.5"; and read back: false if the text is not that.
+std::string loose_words(uint64_t number, double freedom);
+bool read_loose_words(std::string_view text, uint64_t& number, double& freedom);
+// The knobs of the style of seed `number` (above 0) at a freedom from 0 to 1,
+// each within its range at that freedom (see knob_range), before
+// style_from_knobs keeps the things calm: what make_style and loose_style
+// make their styles of.
+Knobs style_knobs(uint64_t number, double freedom = 0);
 // The classic style: every knob at rest.
 const Style& classic_style();
 // The style that a tint asks for (see Tint::style). Each is made once and

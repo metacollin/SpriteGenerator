@@ -38,6 +38,19 @@ const double kStuffHue[2][kStuffs] = {
     {153, 146, 218, 205, 42, 78, 62, 46, 78, 25, 350, 59, 38, 58, 265, 162, 222, 208, 215, 40},   // pine coast
 };
 
+// ... and in lightness and chroma: the middle tone of the same ramps (fallen
+// leaves: the middle of their three ramps, gold, rust and brown). See
+// stuff_light; archetypes_generated checks the table against the materials.
+const double kStuffLight[2][kStuffs] = {
+    //  grass  moss  water white earth sand  stone  wood straw brick bloom litter dye  glow  gloom  leaf  snow  ice  metal rust
+    {0.660, 0.570, 0.620, 0.930, 0.560, 0.840, 0.665, 0.640, 0.740, 0.560, 0.700, 0.627, 0.500, 0.700, 0.285, 0.510, 0.915, 0.800, 0.600, 0.640},  // temperate
+    {0.610, 0.540, 0.560, 0.930, 0.500, 0.800, 0.640, 0.550, 0.660, 0.500, 0.700, 0.627, 0.560, 0.715, 0.260, 0.480, 0.905, 0.790, 0.600, 0.640},  // pine coast
+};
+const double kStuffChroma[2][kStuffs] = {
+    {0.150, 0.125, 0.115, 0.030, 0.075, 0.075, 0.018, 0.095, 0.095, 0.120, 0.150, 0.123, 0.135, 0.185, 0.022, 0.130, 0.012, 0.052, 0.014, 0.115},  // temperate
+    {0.115, 0.095, 0.100, 0.030, 0.060, 0.065, 0.030, 0.085, 0.060, 0.100, 0.150, 0.123, 0.110, 0.180, 0.022, 0.105, 0.014, 0.046, 0.014, 0.115},  // pine coast
+};
+
 const char* const kWorlds[2] = {"temperate", "pine coast"};
 
 // ------------------------------------------------------------- numbers --
@@ -281,6 +294,8 @@ int find_world(std::string_view name) {
 }
 
 double stuff_hue(int world, int stuff) { return kStuffHue[std::clamp(world, 0, 1)][std::clamp(stuff, 0, kStuffs - 1)]; }
+double stuff_light(int world, int stuff) { return kStuffLight[std::clamp(world, 0, 1)][std::clamp(stuff, 0, kStuffs - 1)]; }
+double stuff_chroma(int world, int stuff) { return kStuffChroma[std::clamp(world, 0, 1)][std::clamp(stuff, 0, kStuffs - 1)]; }
 
 uint32_t SkyColour::rgba() const {
     if (lch) return tiles::lch(L, C, H);
@@ -371,18 +386,32 @@ struct RecordReader::Impl {
         return false;
     }
 
-    // A record that the text may refer to by name: its own, those known, the built-in ones.
+    // A record that the text may refer to by name: its own, those known, the built-in ones, those of the generator.
     const BiomeRecord* known_biome(std::string_view name) const {
         if (const BiomeRecord* r = out.biome(name)) return r;
         if (known)
             if (const BiomeRecord* r = known->biome(name)) return r;
-        return builtin ? nullptr : builtin_records().biome(name);
+        return builtin ? nullptr : find_biome_record(name);
     }
     const ArchetypeRecord* known_archetype(std::string_view name) const {
         if (const ArchetypeRecord* r = out.archetype(name)) return r;
         if (known)
             if (const ArchetypeRecord* r = known->archetype(name)) return r;
-        return builtin ? nullptr : builtin_records().archetype(name);
+        return builtin ? nullptr : find_archetype_record(name);
+    }
+
+    // A record that takes a name of the generator: false, and why, unless it is the generator's own record of
+    // that name (as --print writes it), which adds nothing.
+    template <class R>
+    bool generators(const R& r, const R* own, const std::string& kind_name, bool& add, std::string& error) const {
+        if (!generator_name(r.name)) return true;
+        if (own && *own == r) {
+            add = false;
+            return true;
+        }
+        return fail(start, "'" + r.name + "' is a name of the generator (generated-N is the " + kind_name + " that seed N makes): " + an(kind_name) +
+                               " of your own needs a name of its own",
+                    error);
     }
 
     // Says (once) what a line of the record says; false if it has said so already.
@@ -664,6 +693,7 @@ struct RecordReader::Impl {
 
     bool end_record(std::string& error) {
         bool add = true;
+        uint64_t seed = 0;
         if (kind == kBiome) {
             if (!world_set) return fail(start, "the biome '" + biome.name + "' says no world: `world temperate` or `world pine coast`", error);
             if (!sky_set) {
@@ -673,11 +703,16 @@ struct RecordReader::Impl {
                 biome.sky_high = w->sky_high;
                 biome.sky_low = w->sky_low;
             }
-            if (!may_join(biome, "biome", out.biomes, known ? &known->biomes : nullptr, builtin ? nullptr : &builtin_records().biomes, biome_at, start, add, error)) return false;
+            const bool numbered = !builtin && biome.name != "generated" && generated_seed(biome.name, 0, seed);
+            if (!builtin && !generators(biome, numbered ? &generated_biome(seed) : nullptr, "biome", add, error)) return false;
+            if (add && !may_join(biome, "biome", out.biomes, known ? &known->biomes : nullptr, builtin ? nullptr : &builtin_records().biomes, biome_at, start, add, error))
+                return false;
             if (add) out.biomes.push_back(biome);
         } else {
-            if (!may_join(archetype, "archetype", out.archetypes, known ? &known->archetypes : nullptr, builtin ? nullptr : &builtin_records().archetypes, archetype_at, start, add,
-                          error))
+            const bool numbered = !builtin && archetype.name != "generated" && generated_seed(archetype.name, 0, seed);
+            if (!builtin && !generators(archetype, numbered ? &generated_archetype(seed) : nullptr, "archetype", add, error)) return false;
+            if (add && !may_join(archetype, "archetype", out.archetypes, known ? &known->archetypes : nullptr, builtin ? nullptr : &builtin_records().archetypes, archetype_at,
+                                 start, add, error))
                 return false;
             if (add) out.archetypes.push_back(archetype);
         }
@@ -786,13 +821,37 @@ const Records& builtin_records() {
 const BiomeRecord* find_biome_record(std::string_view name, const Records* own) {
     if (own)
         if (const BiomeRecord* r = own->biome(name)) return r;
+    uint64_t seed = 0;
+    if (name != "generated" && generated_seed(name, 0, seed)) return &generated_biome(seed);
     return builtin_records().biome(name);
 }
 
 const ArchetypeRecord* find_archetype_record(std::string_view name, const Records* own) {
     if (own)
         if (const ArchetypeRecord* r = own->archetype(name)) return r;
+    uint64_t seed = 0;
+    if (name != "generated" && generated_seed(name, 0, seed)) return &generated_archetype(seed);
     return builtin_records().archetype(name);
+}
+
+std::string generated_name(uint64_t seed) { return "generated-" + std::to_string(seed); }
+
+bool generator_name(std::string_view name) { return name == "generated" || name.substr(0, 10) == "generated-"; }
+
+bool generated_seed(std::string_view name, uint64_t own, uint64_t& seed) {
+    if (name == "generated") {
+        seed = own;
+        return true;
+    }
+    if (name.substr(0, 10) != "generated-") return false;
+    const std::string_view digits = name.substr(10);
+    // (a whole number as it is written: no sign, no zero in front)
+    if (digits.empty() || digits.size() > 20 || digits.find_first_not_of("0123456789") != std::string_view::npos || (digits.size() > 1 && digits[0] == '0')) return false;
+    uint64_t n = 0;
+    const auto [end, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), n);
+    if (ec != std::errc() || end != digits.data() + digits.size()) return false;
+    seed = n;
+    return true;
 }
 
 // ---------------------------------------------------------- the registry --
@@ -822,8 +881,12 @@ int biome_count() {
 
 namespace {
 
-// The entry of a number beyond the built-in ones, or null; and the built-in number a number counts as otherwise.
+// The biome on trial on this thread, if any (see TrialBiome).
+thread_local const BiomeEntry* t_trial = nullptr;
+
+// The entry of a number beyond the built-in ones (or on trial), or null; and the built-in number a number counts as otherwise.
 const BiomeEntry* custom_entry(int number, int& builtin) {
+    if (number == kTrialBiome && t_trial) return t_trial;
     Registry& reg = registry();
     const int count = static_cast<int>(reg.builtin.size());
     if (number < count) {
@@ -840,6 +903,23 @@ const BiomeEntry* custom_entry(int number, int& builtin) {
 }
 
 }  // namespace
+
+struct TrialBiome::Impl {
+    BiomeEntry entry;
+    const BiomeEntry* before = nullptr;
+};
+
+TrialBiome::TrialBiome(const BiomeRecord& r) : impl_(new Impl) {
+    impl_->entry.record = r;
+    compile(impl_->entry);
+    impl_->before = t_trial;
+    t_trial = &impl_->entry;
+}
+
+TrialBiome::~TrialBiome() {
+    t_trial = impl_->before;
+    delete impl_;
+}
 
 const BiomeRecord& biome_record(int number) {
     int builtin = 0;

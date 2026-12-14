@@ -58,7 +58,9 @@
 //                                 files given (--archetypes FILE) on pieces
 //                                 of the coast, the village and the town;
 //                                 --print [NAME] writes the built-in records
-//                                 or one record, --check FILE reads a file
+//                                 or one record, --check FILE reads a file;
+//                                 --generate A-B draws the biomes that seeds
+//                                 A to B make, --freedom the loose mode
 //   tilegen gallery [--out DIR]   the pictures of the README (docs/tiles)
 //   tilegen hero [--out DIR]      the hero materials in full colour (32 px)
 //   tilegen lab [--out DIR]       the automata lab: every candidate rule at
@@ -66,6 +68,7 @@
 //   tilegen legacy [--out DIR]    the first look prototype (16 px): scenes,
 //                                 material swatches and raw corner sets
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -74,6 +77,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "spritegen/gif.hpp"
@@ -103,6 +107,8 @@ void usage(FILE* f) {
                  "             --tile N         pixels to a tile: 16, 24 or 32 (the default); all is drawn for that size\n"
                  "             --style S        classic, or a number N: the style of seed N (the seed's own if left out), or a\n"
                  "                              mix by hand in quotes: \"mix lush:0.6 tidy:0.4\" (weights above 0, at most 2)\n"
+                 "             --freedom F      the loose mode: the biome and the style loosened, from 0 (as they are) to 1;\n"
+                 "                              \"0.25 0.75\" for the biome's and the style's apart\n"
                  "           or, with --lines KIND instead of --stack, a static set of a line (fence, railing, wall, pipe,\n"
                  "           conduit, rails): its 16 shapes and its fittings, a JSON with each cell's shape and variant,\n"
                  "           and a Tiled tileset with an edge set to draw lines with; --design NAME for another design\n"
@@ -117,14 +123,23 @@ void usage(FILE* f) {
                  "             --weather N, --codes N, --details X (how much of the detail layer; 0: none),\n"
                  "             --tile N (16, 24 or 32 pixels to a tile; a map may say so too),\n"
                  "             --style S (classic, N: the style of seed N, or \"mix lush:0.6 tidy:0.4\"; a map may say so too),\n"
+                 "             --freedom F (the loose mode: 0 to 1; or \"B S\", the biome's and the style's apart; a map may say so too),\n"
                  "             --seed N, --biome NAME: these go before what the map says\n"
                  "  set and bake name their files after what they make; --name BASE gives another name\n"
                  "  archetypes  the ten archetypes alone and mixes of them on a piece of the village (archetypes.png,\n"
                  "           mixes.png), and every biome of the files given with --archetypes on pieces of the coast,\n"
                  "           the village and the town at 32 and 16 pixels\n"
                  "             --print          write the built-in biomes, archetypes and axes as they are in the source\n"
-                 "             --print NAME     write one record, built-in or of a file given, as text to paste\n"
-                 "             --check FILE     read a file of records: list them, or say the first error and its line\n"
+                 "             --print NAME     write one record, built-in, of a file given or of the generator (generated-N),\n"
+                 "                              as text to paste\n"
+                 "             --check FILE     read a file of records: list them, and the rules of legibility a biome breaks;\n"
+                 "                              or say the first error and its line\n"
+                 "             --generate A-B   the biomes that the seeds A to B make (generated-A ...), on a piece of the village\n"
+                 "                              at 32 and 16 pixels, with their schemes and notes (generated_A-B.png)\n"
+                 "             --freedom        the loose mode: a piece of the village at freedom 0, 0.25, 0.5, 0.75 and 1 for six\n"
+                 "                              seeds from --seed on, in temperate and in autumn (freedom.png); the town and the\n"
+                 "                              works at freedom 1 for four seeds (freedom_town_works.png)\n"
+                 "             --threads N      how many pieces are drawn at once (as many as the machine has if left out)\n"
                  "  gallery  the pictures of the README\n"
                  "commands for pictures to judge the look by:\n"
                  "  top      the top-down grounds at 32 px with rich matching: scenes, tiles, swatches;\n"
@@ -160,8 +175,8 @@ void usage(FILE* f) {
                  "  --seed N       another seed, other tiles (1 if left out)\n"
                  "  --codes N      top, side, more, dress, palettes, woods, built, machine, buildings: values a corner code can take (1\n"
                  "                 to 16; 1 gives classic sets)\n"
-                 "  --biome NAME   the palette (a name in quotes if it has a space); palettes, woods, built, machine, buildings: that\n"
-                 "                 one alone\n"
+                 "  --biome NAME   the palette (a name in quotes if it has a space), or generated-N: the biome that seed N makes\n"
+                 "                 (generated alone: that of the seed); palettes, woods, built, machine, buildings: that one alone\n"
                  "  --archetypes FILE  biomes and archetypes of your own (see tilegen archetypes --print), for every command that\n"
                  "                 draws; may be given more than once. Their biomes join the built-in ones: --biome finds them,\n"
                  "                 and palettes, woods, built, machine and buildings draw them too; a mix finds their archetypes\n");
@@ -253,14 +268,37 @@ std::vector<ToolBiome> every_biome(const Options& o) {
         const Tint tint{number, 1};
         if (number >= 0) out.push_back({number, &biome_of(tint)});
     }
+    // a biome of the generator, if one is asked for by name
+    uint64_t seed = 0;
+    if (!o.biome.empty() && generated_seed(o.biome, o.seed, seed)) {
+        const int number = register_biome(generated_biome(seed));
+        if (number >= 0) out.push_back({number, &biome_of(Tint{number, 1})});
+    }
     return out;
 }
 
 int biome_number(const Options& o, const std::string& name) {
     const int b = find_biome(name);
     if (b >= 0) return b;
-    const BiomeRecord* r = o.records.biome(name);
-    return r ? register_biome(*r) : -1;
+    if (const BiomeRecord* r = o.records.biome(name)) return register_biome(*r);
+    uint64_t seed = 0;
+    return generated_seed(name, o.seed, seed) ? register_biome(generated_biome(seed)) : -1;
+}
+
+void parallel_for(int n, int threads, const std::function<void(int)>& work) {
+    if (threads <= 0) threads = static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));
+    threads = std::min(threads, n);
+    if (threads <= 1) {
+        for (int k = 0; k < n; ++k) work(k);
+        return;
+    }
+    std::atomic<int> next{0};
+    std::vector<std::thread> pool;
+    for (int t = 0; t < threads; ++t)
+        pool.emplace_back([&] {
+            for (int k = next++; k < n; k = next++) work(k);
+        });
+    for (std::thread& t : pool) t.join();
 }
 
 int64_t style_value(const Options& o) {
@@ -269,6 +307,21 @@ int64_t style_value(const Options& o) {
     std::string why;
     if (!mix_style(o.mix, &o.records, style, why)) die("--style: " + why);
     return style;
+}
+
+Tint tool_tint(const Options& o, const std::string& biome) {
+    MapSpec spec;
+    spec.seed = o.seed;
+    spec.style = o.style;
+    spec.mix = o.mix;
+    spec.records = o.records;
+    spec.freedom = o.freedom;
+    spec.biome = biome;
+    const int number = biome_number(o, biome);
+    if (number >= 0 && find_biome(biome) < 0) set_biome(spec, number);
+    Tint t = tint_of(spec);
+    if (spec.freedom.none() && number >= 0) t.biome = number;
+    return t;
 }
 
 std::string style_suffix(const Options& o) {
@@ -287,7 +340,7 @@ std::string style_suffix(const Options& o) {
 void set_biome(MapSpec& spec, int number) {
     const Tint tint{number, 1};
     spec.biome = biome_of(tint).name;
-    if (find_biome(spec.biome) < 0 && !spec.records.biome(spec.biome)) spec.records.biomes.push_back(biome_record(number));
+    if (find_biome(spec.biome) < 0 && !generator_name(spec.biome) && !spec.records.biome(spec.biome)) spec.records.biomes.push_back(biome_record(number));
 }
 
 }  // namespace tilegen_tool
@@ -332,6 +385,32 @@ Options parse(int argc, char** argv) {
             o.mix = StyleMix{};
         }
         else if (a == "--archetypes") o.archetypes.push_back(value());
+        else if (a == "--freedom") {
+            // a freedom for set and bake; alone (or before another option), the sheets of the loose mode for archetypes
+            std::string why;
+            Freedom f;
+            if (i + 1 < argc && argv[i + 1][0] != '-' && read_freedom(argv[i + 1], f, why)) {
+                o.freedom = f;
+                o.freedom_given = true;
+                ++i;
+            } else if (i + 1 < argc && argv[i + 1][0] != '-' && std::string(argv[i + 1]).find_first_of("0123456789") == 0) {
+                die("--freedom: " + why);
+            }
+            o.freedom_sheet = true;
+        }
+        else if (a == "--generate") {
+            const std::string v = value();
+            const std::size_t dash = v.find('-');
+            char* end = nullptr;
+            const unsigned long long from = std::strtoull(v.c_str(), &end, 10);
+            const unsigned long long to = dash == std::string::npos ? from : std::strtoull(v.c_str() + dash + 1, nullptr, 10);
+            if (v.empty() || v[0] < '0' || v[0] > '9' || (dash == std::string::npos ? *end != 0 : end != v.c_str() + dash) || to < from || from == 0 || to - from >= 1000 ||
+                (dash != std::string::npos && v.find_first_not_of("0123456789", dash + 1) != std::string::npos))
+                die("--generate takes the seeds of the generated biomes to draw, A-B (1-40), at most a thousand of them, from 1 on");
+            o.generate_from = from;
+            o.generate_to = to;
+        }
+        else if (a == "--threads") o.threads = number(1, 256);
         else if (a == "--check") o.check = value();
         else if (a == "--print") o.print = i + 1 < argc && argv[i + 1][0] != '-' ? value() : "*";
         else if (a == "--name") o.name = value();
@@ -373,6 +452,8 @@ Options parse(int argc, char** argv) {
         if (!read_records(text, records, why, &o.records)) fail(file + ": " + why);
         if (!merge_records(o.records, records, why)) fail(file + ": " + why);
     }
+    // `--biome generated`: the generated biome of the map's seed for bake, of --seed for the others
+    if (o.biome == "generated" && o.command != "bake") o.biome = generated_name(o.seed);
     if (!o.biome.empty() && biome_number(o, o.biome) < 0) {
         std::string known;
         for (const ToolBiome& b : every_biome(o)) known += (known.empty() ? "" : ", ") + std::string(b.biome->name);

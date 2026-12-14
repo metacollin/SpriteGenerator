@@ -10,6 +10,11 @@
 namespace spritegen::tiles {
 
 Ramp make_ramp(double L, double C, double hue_deg, double contrast, double drift) {
+    if (contrast < 0) {
+        Ramp over = make_ramp(L, C, hue_deg, -contrast, drift);
+        std::reverse(over.begin(), over.end());
+        return over;
+    }
     // lightness steps, chroma factors and hue shifts (degrees: toward blue-violet
     // in the shadows, toward yellow in the lights) of the nine tones
     static const double dL[kTones] = {-0.36, -0.27, -0.19, -0.12, -0.06, 0.0, 0.055, 0.11, 0.165};

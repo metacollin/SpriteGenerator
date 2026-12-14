@@ -310,15 +310,34 @@ Image LineSet::sheet() const {
 
 // ========================================================== maps as text ==
 
+const BiomeRecord* map_biome_record(const MapSpec& spec) {
+    const int builtin = find_biome(spec.biome);
+    if (builtin >= 0) return &builtin_records().biomes[static_cast<std::size_t>(builtin)];
+    if (const BiomeRecord* r = spec.records.biome(spec.biome)) return r;
+    uint64_t seed = 0;
+    if (generated_seed(spec.biome, spec.seed, seed)) return &generated_biome(seed);
+    return nullptr;
+}
+
 Tint tint_of(const MapSpec& spec) {
     Tint t{std::max(0, find_biome(spec.biome)), spec.seed, spec.style};
-    if (find_biome(spec.biome) < 0)
-        if (const BiomeRecord* r = spec.records.biome(spec.biome)) t.biome = std::max(0, register_biome(*r));
+    const BiomeRecord* record = map_biome_record(spec);
+    if (find_biome(spec.biome) < 0 && record) t.biome = std::max(0, register_biome(*record));
     if (!spec.mix.empty()) {
         int64_t style = -1;
         std::string why;
         if (mix_style(spec.mix, &spec.records, style, why)) t.style = style;
     }
+    bool loosened = false;
+    if (spec.mix.empty() && spec.freedom.style > 0) {
+        // the loose style of the seed whose style the map has (the classic style stays classic)
+        const uint64_t number = style_number(Tint{0, spec.seed, spec.style});
+        if (number != 0) t.style = register_style(loose_style(number, spec.freedom.style));
+        loosened = number != 0;
+    }
+    // the loose biome, repaired for the style the map is drawn in; with a loose style alone, the biome as it is,
+    // unless that style makes it break a rule
+    if ((spec.freedom.biome > 0 || loosened) && record) t.biome = std::max(0, loose_biome_number(*record, spec.seed, spec.freedom.biome, t.style));
     return t;
 }
 
@@ -351,7 +370,7 @@ std::string no_biome(const std::string& name, const Records& records) {
     std::string known;
     for (const Biome& b : builtin_biomes()) known += (known.empty() ? "" : ", ") + std::string(b.name);
     for (const BiomeRecord& b : records.biomes) known += ", " + b.name;
-    return "no biome called '" + name + "' (there are: " + known + ")";
+    return "no biome called '" + name + "' (there are: " + known + "; and generated-N, the biome that seed N makes, or generated, that of the map's seed)";
 }
 
 }  // namespace
@@ -384,8 +403,9 @@ bool check_map(const MapSpec& spec, std::string& error) {
         std::string why;
         if (!spec.records.empty() && !read_records(write_records(spec.records), again, why)) return fail("the map's records: " + why);
     }
-    if (find_biome(spec.biome) < 0 && !spec.records.biome(spec.biome)) return fail(no_biome(spec.biome, spec.records));
+    if (!map_biome_record(spec)) return fail(no_biome(spec.biome, spec.records));
     if (spec.style < -1) return fail("a style is classic (0), a number above 0, or the seed's (-1)");
+    if (!(spec.freedom.biome >= 0 && spec.freedom.biome <= 1 && spec.freedom.style >= 0 && spec.freedom.style <= 1)) return fail("freedom goes from 0 to 1");
     if (!spec.mix.empty()) {
         StyleMix again;
         Knobs knobs{};
@@ -699,7 +719,7 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error, const Re
         // a record of the map's own: from `define` to its `end`
         const std::string_view first = line.substr(0, line.find_first_of(" \t"));
         if (records.open()) {
-            static const char* const kMapKeys[] = {"view", "tile", "biome", "seed", "style", "weather", "codes", "details", "layer", "lines", "building", "object", "poles"};
+            static const char* const kMapKeys[] = {"view", "tile", "biome", "seed", "style", "freedom", "weather", "codes", "details", "layer", "lines", "building", "object", "poles"};
             for (const char* k : kMapKeys)
                 if (first == k) return fail(records.open_record() + " has no end: a record ends with a line that says `end`");
         }
@@ -765,6 +785,9 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error, const Re
                 spec.style = -1;
             } else
                 return fail("the style is classic, a whole number above 0 (the style of that seed), or a mix of archetypes: style mix lush:0.6 tidy:0.4");
+        } else if (key == "freedom") {
+            std::string why;
+            if (!read_freedom(value, spec.freedom, why)) return fail(why);
         } else if (key == "tile") {
             if (!read_number(value, number) || !is_tile_size(static_cast<int>(number))) return fail("tiles are 16, 24 or 32 pixels");
             spec.tile = static_cast<int>(number);
@@ -842,7 +865,7 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error, const Re
             spec.layers.push_back({std::string(value), {}});
             seen.push_back({line_no, 0, e->make().size()});
         } else {
-            return fail("'" + std::string(key) + "' is not something a map says (view, tile, biome, seed, style, weather, codes, details, layer, lines, building, object, poles, define)");
+            return fail("'" + std::string(key) + "' is not something a map says (view, tile, biome, seed, style, freedom, weather, codes, details, layer, lines, building, object, poles, define)");
         }
     }
     // the map's records, and those of files that it names
@@ -852,7 +875,7 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error, const Re
         std::string why;
         if (!carry_records(spec, *known, why)) return fail_at(biome_line ? biome_line : style_line, why);
     }
-    if (find_biome(spec.biome) < 0 && !spec.records.biome(spec.biome)) return fail_at(biome_line, no_biome(spec.biome, spec.records));
+    if (!map_biome_record(spec)) return fail_at(biome_line, no_biome(spec.biome, spec.records));
     if (!spec.mix.empty()) {
         Knobs knobs{};
         std::string why;
@@ -912,6 +935,7 @@ std::string write_map(const MapSpec& spec) {
     if (!spec.mix.empty()) out += "style " + write_mix(spec.mix) + "\n";
     else if (spec.style == 0) out += "style classic\n";
     else if (spec.style > 0) out += "style " + std::to_string(spec.style) + "\n";
+    if (!spec.freedom.none()) out += "freedom " + write_freedom(spec.freedom) + "\n";
     out += "weather " + std::to_string(spec.weather) + "\n";
     if (spec.codes > 0) out += "codes " + std::to_string(spec.codes) + "\n";
     out += "details " + shortest(spec.details) + "\n";
@@ -1221,6 +1245,7 @@ Baked bake(const MapSpec& spec) {
     b.seed = spec.seed;
     b.style = spec.style;
     b.mix = spec.mix;
+    b.freedom = spec.freedom;
     b.weather = spec.weather;
     const Staging g = staging_of(spec);
     b.T = g.T;

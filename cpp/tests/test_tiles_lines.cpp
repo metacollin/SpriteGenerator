@@ -66,7 +66,11 @@ LineGrid random_line(int W, int H, uint64_t seed, const LineKind& kind) {
         for (int t = from; t < from + len; ++t) across ? set(t, at) : set(at, t);
     }
     // a few tiles by themselves, so that every shape comes up, and a crossing
-    for (int k = 0; k < W * H / 6; ++k) set(r.below(W), r.below(H));
+    for (int k = 0; k < W * H / 6; ++k) {
+        // (each draw a statement of its own: the arguments of a call may be evaluated in either order)
+        const int i = r.below(W);
+        set(i, r.below(H));
+    }
     const int cx = 1 + r.below(W - 2), cy = 1 + r.below(H - 2);
     set(cx, cy), set(cx - 1, cy), set(cx + 1, cy), set(cx, cy - 1), set(cx, cy + 1);
     for (int j = 0; j < H; ++j)

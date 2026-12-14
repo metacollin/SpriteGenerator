@@ -13,6 +13,9 @@
 # fork of the same stream in one such expression are flagged as well.
 # Ordered constructs are fine: separate statements, top-level commas
 # (declarators, the comma operator), braced initializer lists, && || and ?:.
+# What they order is their own pieces: an expression of && || or ?: that is
+# an operand or an argument counts as one draw toward what is around it, so
+# "(r.chance(0.5) ? a : b) + r.range(0, 1)" is flagged.
 # A statement can be exempted with a trailing comment "// lint-rng: ok".
 set -euo pipefail
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
@@ -73,9 +76,10 @@ def statements(code):
     yield start_line, line, code[start:]
 
 
-def split_ordered(text):
+def split_ordered(text, commas=True, deep=True, ordered=True):
     """Splits a statement into pieces whose evaluation order is defined
-    relative to each other: top-level commas, &&, ||, ? and :."""
+    relative to each other: &&, ||, ? and : (if `ordered`; at any depth if
+    `deep`, else outside every bracket) and top-level commas (if `commas`)."""
     pieces, depth, cur = [], 0, []
     i = 0
     while i < len(text):
@@ -83,18 +87,72 @@ def split_ordered(text):
         if c in "([":
             depth += 1
         elif c in ")]":
-            depth -= 1
+            depth = max(0, depth - 1)
         two = text[i:i + 2]
-        if two in ("&&", "||"):
-            pieces.append("".join(cur)); cur = []; i += 2; continue
-        if c == "?" or (c == ":" and two != "::" and text[i - 1:i + 1] != "::"):
-            pieces.append("".join(cur)); cur = []; i += 1; continue
-        if c == "," and depth == 0:
+        if ordered and (deep or depth == 0):
+            if two in ("&&", "||"):
+                pieces.append("".join(cur)); cur = []; i += 2; continue
+            if c == "?" or (c == ":" and two != "::" and text[i - 1:i + 1] != "::"):
+                pieces.append("".join(cur)); cur = []; i += 1; continue
+        if c == "," and depth == 0 and commas:
             pieces.append("".join(cur)); cur = []; i += 1; continue
         cur.append(c)
         i += 1
     pieces.append("".join(cur))
     return pieces
+
+
+def bracketed(piece):
+    """A piece without what its outermost brackets hold, and what they hold:
+    "f(a, g(b)) + c[d]" gives "f() + c[]" and ["a, g(b)", "d"]."""
+    outside, inners, depth, cur = [], [], 0, []
+    for c in piece:
+        if c in "([":
+            if depth == 0:
+                outside.append(c)
+                cur = []
+            else:
+                cur.append(c)
+            depth += 1
+        elif c in ")]":
+            if depth == 0:
+                outside.append(c)  # (a statement cut inside brackets, as the head of a for)
+                continue
+            depth -= 1
+            if depth == 0:
+                inners.append("".join(cur))
+                outside.append(c)
+            else:
+                cur.append(c)
+        else:
+            (outside if depth == 0 else cur).append(c)
+    if depth > 0:
+        inners.append("".join(cur))
+    return "".join(outside), inners
+
+
+def unordered(text, count, top=True):
+    """The most draws of `text` whose order C++ leaves open.
+
+    The parts of a statement between its top-level commas (declarators, the
+    comma operator) are evaluated in order, and so are the pieces of an
+    expression between &&, ||, ? and :, so together such pieces count as one
+    draw toward what is around them. Within a piece nothing is ordered: its
+    own draws, and what its brackets hold, the arguments of a call among
+    them. "(r.chance(0.5) ? a : b) + r.range(0, 1)" has two, and so has
+    "f(c ? r.range(0, 1) : 0, r.range(0, 1))"."""
+    parts = split_ordered(text, commas=True, deep=False, ordered=False)
+    counts = []
+    for part in parts:
+        worst = total = 0
+        for piece in split_ordered(part, commas=False, deep=False):
+            outside, inners = bracketed(piece)
+            draws = count(outside) + sum(unordered(inner, count, top=False) for inner in inners)
+            worst = max(worst, draws)
+            total += draws
+        counts.append(max(worst, min(1, total)))
+    # the parts of a statement come in order; the arguments in brackets do not
+    return max(counts) if top else sum(counts)
 
 
 def main(files):
@@ -117,16 +175,18 @@ def main(files):
                 continue
             if re.match(r"\s*(?:auto|const auto)\s+\w+\s*=\s*\[", text):
                 continue  # a lambda definition itself
+            def count(piece):
+                return len(re.findall(DRAW_METHODS, piece)) + (len(helper_re.findall(piece)) if helper_re else 0)
+
+            draws = unordered(text, count)
+            if draws > 1:
+                snippet = " ".join(text.split())[:110]
+                print(f"{path}:{first}: {draws} random draws in one unordered expression: {snippet}")
+                bad += 1
+                continue
             for piece in split_ordered(text):
-                draws = len(re.findall(DRAW_METHODS, piece))
-                if helper_re:
-                    draws += len(helper_re.findall(piece))
-                if draws > 1:
-                    snippet = " ".join(piece.split())[:110]
-                    print(f"{path}:{first}: {draws} random draws in one unordered expression: {snippet}")
-                    bad += 1
                 both = set(re.findall(DRAWN_FROM, piece)) & set(re.findall(FORKED, piece))
-                if both and draws <= 1:
+                if both:
                     snippet = " ".join(piece.split())[:110]
                     print(f"{path}:{first}: {', '.join(sorted(both))} is drawn from and forked in one unordered expression: {snippet}")
                     bad += 1

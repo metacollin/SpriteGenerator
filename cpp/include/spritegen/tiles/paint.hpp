@@ -24,7 +24,9 @@ constexpr int kMidTone = 5;  // the tone a ramp is built around
 typedef std::array<uint32_t, kTones> Ramp;
 
 // A ramp around the colour (L, C, hue in degrees) at tone 5.
-//   contrast  scales the lightness steps
+//   contrast  scales the lightness steps (below 0: the ramp turned over, from
+//             light to dark, which nothing draws but a record made by hand to
+//             break the rules of legibility)
 //   drift     scales the hue shift (0: every tone has the same hue)
 Ramp make_ramp(double L, double C, double hue_deg, double contrast = 1.0, double drift = 1.0);
 

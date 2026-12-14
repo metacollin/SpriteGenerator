@@ -1,7 +1,8 @@
 // tilegen archetypes: the records of biomes, archetypes and axes (see
 // archetypes.hpp), printed and checked; the archetypes and mixes of them on a
 // piece of the village; the biomes of the files given on pieces of the coast,
-// the village and the town.
+// the village and the town; biomes from seeds (--generate A-B) and the loose
+// mode (--freedom).
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -26,9 +27,14 @@ std::string file_text(const std::string& path) {
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
-// The record(s) of a name, built-in or of the files given, as text.
-void print_record(const Options& o, const std::string& name) {
+// The record(s) of a name, built-in, of the files given or of the generator, as text.
+void print_record(const Options& o, const std::string& asked) {
+    const std::string name = asked == "generated" ? generated_name(o.seed) : asked;
     std::string out;
+    uint64_t seed = 0;
+    if (generated_seed(name, o.seed, seed))
+        out += "# The biome and the archetype that seed " + std::to_string(seed) + " makes (" + generated_scheme(seed) +
+               "). To keep a copy that you change,\n# give it a name of your own: generated-N is the generator's.\n\n";
     if (const BiomeRecord* r = find_biome_record(name, &o.records)) out += write_record(*r);
     if (const ArchetypeRecord* r = find_archetype_record(name, &o.records)) out += (out.empty() ? "" : "\n") + write_record(*r);
     const AxisRecord* x = o.records.axis(name);
@@ -51,6 +57,10 @@ void check_file(const Options& o, const std::string& path) {
         for (const StuffShift& sh : b.shift) stuffs += !sh.none();
         std::printf("  biome %s, over %s: %d stuff%s turned, %zu habit%s%s%s%s%s\n", b.name.c_str(), world_name(b.world), stuffs, stuffs == 1 ? "" : "s", b.plenty.size(),
                     s_if(b.plenty.size()), b.snow ? ", snowfall" : "", b.lamps ? ", lamps lit" : "", b.note.empty() ? "" : ": ", b.note.c_str());
+        // the rules of legibility, in the classic style
+        const std::vector<RuleCheck> fails = rule_failures(Tint{register_biome(b), o.seed, 0});
+        if (fails.empty()) std::printf("    legible: it keeps every rule of legibility\n");
+        for (const RuleCheck& c : fails) std::printf("    breaks %s\n", c.text().c_str());
     }
     for (const ArchetypeRecord& a : records.archetypes)
         std::printf("  archetype %s: %zu knob%s%s%s\n", a.name.c_str(), a.turns.size(), s_if(a.turns.size()), a.note.empty() ? "" : ": ", a.note.c_str());
@@ -60,6 +70,150 @@ void check_file(const Options& o, const std::string& path) {
 std::string file_name(std::string name) {
     std::replace(name.begin(), name.end(), ' ', '_');
     return name;
+}
+
+// A note in lines of about `width` characters, broken after commas.
+std::vector<std::string> lines_of(const std::string& note, std::size_t width) {
+    std::vector<std::string> out;
+    std::string line;
+    for (std::size_t pos = 0; pos < note.size();) {
+        std::size_t comma = note.find(", ", pos);
+        const std::string part = note.substr(pos, comma == std::string::npos ? std::string::npos : comma + 1 - pos);
+        if (!line.empty() && line.size() + 1 + part.size() > width) {
+            out.push_back(line);
+            line.clear();
+        }
+        line += (line.empty() ? "" : " ") + part;
+        pos = comma == std::string::npos ? note.size() : comma + 2;
+    }
+    if (!line.empty()) out.push_back(line);
+    return out;
+}
+
+// A piece of a sample map to draw: the map as it is to be drawn, and the tiles to crop.
+struct Cut {
+    MapSpec spec;
+    int x = 0, y = 0, w = 0, h = 0;  // tiles
+};
+
+// Draws the pieces, on as many threads as asked: the same pictures whatever their number.
+std::vector<Image> draw_cuts(const std::vector<Cut>& cuts, int threads) {
+    std::vector<Image> out(cuts.size());
+    parallel_for(static_cast<int>(cuts.size()), threads, [&](int k) {
+        const Cut& c = cuts[static_cast<std::size_t>(k)];
+        const int T = c.spec.tile;
+        out[static_cast<std::size_t>(k)] = crop(render_map(c.spec), c.x * T, c.y * T, c.w * T, c.h * T);
+    });
+    return out;
+}
+
+// The generated biomes of the seeds asked for, on a piece of the village at 32 pixels and at 16 (shown twice as large).
+void generated_sheet(const Options& o) {
+    std::vector<Cut> cuts;
+    std::vector<uint64_t> seeds;
+    for (uint64_t seed = o.generate_from; seed <= o.generate_to; ++seed) seeds.push_back(seed);
+    // (the biomes first, on as many threads: drawing them asks for them)
+    parallel_for(static_cast<int>(seeds.size()), o.threads, [&](int k) { generated_biome(seeds[static_cast<std::size_t>(k)]); });
+    for (const uint64_t seed : seeds)
+        for (const int T : {32, 16}) {
+            Cut c;
+            if (!sample_map("village", o.seed, c.spec)) fail("no sample map called village");
+            c.spec.biome = generated_name(seed);
+            c.spec.style = 0;
+            c.spec.tile = T;
+            c.x = 3, c.y = 3, c.w = 8, c.h = 6;
+            std::string why;
+            if (!check_map(c.spec, why)) fail("the village in " + c.spec.biome + ": " + why);
+            cuts.push_back(c);
+        }
+    const std::vector<Image> pictures = draw_cuts(cuts, o.threads);
+    std::vector<SheetItem> items;
+    for (std::size_t k = 0; k < seeds.size(); ++k) {
+        const BiomeRecord& r = generated_biome(seeds[k]);
+        std::vector<std::string> caption = {r.name + ": " + generated_scheme(seeds[k]) + ", over " + world_name(r.world)};
+        for (const std::string& line : lines_of(r.note, 44)) caption.push_back(line);
+        items.push_back({pictures[2 * k], caption, 1});
+        items.push_back({pictures[2 * k + 1], {"16 pixels, shown twice as large"}, 2});
+    }
+    SheetOptions so;
+    so.zoom = 1;
+    so.gap = 10;
+    so.text_scale = 1;
+    so.columns = 4;
+    const std::string file = "generated_" + std::to_string(o.generate_from) + "-" + std::to_string(o.generate_to) + ".png";
+    save(o.out + "/" + file,
+         make_sheet("Generated biomes, seeds " + std::to_string(o.generate_from) + " to " + std::to_string(o.generate_to) + ": a piece of the village at 32 and at 16 pixels, in the classic style",
+                    items, so));
+    std::printf("%s  %zu generated biomes on a piece of the village at 32 and at 16 pixels (the village of seed %llu, in the classic style)\n", file.c_str(), seeds.size(),
+                static_cast<unsigned long long>(o.seed));
+    for (const uint64_t seed : seeds) {
+        const GeneratedBiome& g = generated_biome_info(seed);
+        std::printf("  %s: %s, over %s; %s%s\n", g.record.name.c_str(), generated_scheme(seed).c_str(), world_name(g.record.world), g.record.note.c_str(),
+                    g.draws > 1 ? (", drawn " + std::to_string(g.draws) + " times").c_str() : (g.repairs > 0 ? (", repaired in " + std::to_string(g.repairs) + " rounds").c_str() : ""));
+    }
+}
+
+// The loose mode: a piece of the village at five freedoms for six seeds, in temperate and in autumn; the town and the
+// works at freedom 1 for four seeds.
+void freedom_sheets(const Options& o) {
+    const double kFreedoms[] = {0, 0.25, 0.5, 0.75, 1};
+    std::vector<Cut> cuts;
+    std::vector<std::string> rows;
+    for (const char* biome : {"temperate", "autumn"})
+        for (uint64_t k = 0; k < 6; ++k) {
+            const uint64_t seed = o.seed + k;
+            rows.push_back(std::string(biome) + ", seed " + std::to_string(seed));
+            for (const double f : kFreedoms) {
+                Cut c;
+                if (!sample_map("village", seed, c.spec)) fail("no sample map called village");
+                c.spec.biome = biome;
+                c.spec.freedom = Freedom{f, f};
+                c.x = 3, c.y = 3, c.w = 8, c.h = 6;
+                cuts.push_back(c);
+            }
+        }
+    std::vector<Image> pictures = draw_cuts(cuts, o.threads);
+    std::vector<SheetItem> items;
+    for (std::size_t k = 0; k < cuts.size(); ++k) {
+        const MapSpec& spec = cuts[k].spec;
+        std::vector<std::string> caption = {k % 5 == 0 ? rows[k / 5] + ": freedom 0" : "freedom " + write_freedom(spec.freedom)};
+        const Tint tint = tint_of(spec);
+        caption.push_back(style_name(style_of(tint)));
+        items.push_back({pictures[k], caption, 1});
+    }
+    SheetOptions so;
+    so.zoom = 1;
+    so.gap = 10;
+    so.text_scale = 1;
+    so.columns = 5;
+    save(o.out + "/freedom.png",
+         make_sheet("The loose mode: a piece of the village at freedom 0, 0.25, 0.5, 0.75 and 1 (biome and style), six seeds, in temperate and in autumn", items, so));
+    std::printf("freedom.png  a piece of the village at freedom 0, 0.25, 0.5, 0.75 and 1, for the seeds %llu to %llu, from temperate and from autumn\n",
+                static_cast<unsigned long long>(o.seed), static_cast<unsigned long long>(o.seed + 5));
+
+    // the town and the works at freedom 1: buildings, objects and lines in strange worlds
+    cuts.clear();
+    for (uint64_t k = 0; k < 4; ++k)
+        for (const char* map : {"town", "works"}) {
+            Cut c;
+            if (!sample_map(map, o.seed + k, c.spec)) fail(std::string("no sample map called ") + map);
+            c.spec.freedom = Freedom{1, 1};
+            if (std::string(map) == "town") c.x = 17, c.y = 6, c.w = 12, c.h = 9;
+            else c.x = 0, c.y = 8, c.w = 16, c.h = 14;  // (the fronts of the halls, the yard with its plant and pipes, the canal)
+            cuts.push_back(c);
+        }
+    pictures = draw_cuts(cuts, o.threads);
+    items.clear();
+    for (std::size_t k = 0; k < cuts.size(); ++k) {
+        const Tint tint = tint_of(cuts[k].spec);
+        std::vector<std::string> caption = {std::string(cuts[k].spec.layers[0].stack) + ", seed " + std::to_string(cuts[k].spec.seed) + ", freedom 1: " + style_name(style_of(tint))};
+        for (const std::string& line : lines_of(biome_record(tint.biome).note, 70)) caption.push_back(line);
+        items.push_back({pictures[k], caption, 1});
+    }
+    so.columns = 2;
+    save(o.out + "/freedom_town_works.png", make_sheet("The town and the works at freedom 1: buildings, objects and lines in strange worlds", items, so));
+    std::printf("freedom_town_works.png  the town and the works at freedom 1, for the seeds %llu to %llu\n", static_cast<unsigned long long>(o.seed),
+                static_cast<unsigned long long>(o.seed + 3));
 }
 
 }  // namespace
@@ -75,6 +229,11 @@ void run_archetypes(const Options& o) {
     }
     if (!o.check.empty()) {
         check_file(o, o.check);
+        return;
+    }
+    if (o.generate_from > 0 || o.freedom_sheet) {
+        if (o.generate_from > 0) generated_sheet(o);
+        if (o.freedom_sheet) freedom_sheets(o);
         return;
     }
     const uint64_t seed = o.seed;

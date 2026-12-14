@@ -97,6 +97,8 @@ target_link_libraries(spritegen-cli PRIVATE spritegen Threads::Threads)
 add_library(spritetiles STATIC
   cpp/src/tiles/archetypes.cpp
   cpp/src/tiles/archetypes_builtin.cpp
+  cpp/src/tiles/archetypes_generated.cpp
+  cpp/src/tiles/archetypes_loose.cpp
   cpp/src/tiles/archetypes_sample.cpp
   cpp/src/tiles/automata.cpp
   cpp/src/tiles/buildings.cpp
@@ -113,6 +115,7 @@ add_library(spritetiles STATIC
   cpp/src/tiles/engine.cpp
   cpp/src/tiles/lab.cpp
   cpp/src/tiles/lab_studies.cpp
+  cpp/src/tiles/legibility.cpp
   cpp/src/tiles/layout.cpp
   cpp/src/tiles/lines.cpp
   cpp/src/tiles/lines_flat.cpp
@@ -197,6 +200,9 @@ if(SPRITEGEN_BUILD_TESTS)
     cpp/tests/test_tiles_volumes.cpp
     cpp/tests/test_tiles_archetypes.cpp
     cpp/tests/test_tiles_archetypes_custom.cpp
+    cpp/tests/test_tiles_archetypes_rules.cpp
+    cpp/tests/test_tiles_archetypes_generated.cpp
+    cpp/tests/test_tiles_archetypes_loose.cpp
     cpp/tests/test_tiles_golden.cpp
   )
   target_link_libraries(spritegen_tests PRIVATE spritegen spritetiles Threads::Threads)
@@ -229,7 +235,7 @@ if(SPRITEGEN_BUILD_TESTS)
                 solids solids_stack objects_kinds objects_view objects_loop objects_maps objects_symmetry objects_motifs
                 houses_plans houses_symmetry houses_roofs houses_variety houses_dusk houses_maps houses_view houses_fronts houses_dormers
                 volumes_plans volumes_draw volumes_symmetry volumes_lights volumes_view volumes_maps
-                archetypes_format archetypes_mix archetypes_custom
+                archetypes_format archetypes_mix archetypes_custom archetypes_rules archetypes_generated archetypes_loose
                 golden_tiles)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()

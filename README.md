@@ -431,6 +431,10 @@ mkdir out
 # biomes and an archetype of your own: drawn on pieces of the sample maps; a village in one, in a style mixed by hand
 ./build/tilegen archetypes --archetypes docs/tiles/archetypes_sample.txt --out out
 ./build/tilegen bake --scene village --biome ember --style "mix storybook:1 tidy:0.6" --archetypes docs/tiles/archetypes_sample.txt --out out
+# biomes from a seed: forty of them on a piece of the village; a village in one; the loose mode
+./build/tilegen archetypes --generate 1-40 --out out
+./build/tilegen bake --scene village --biome generated-42 --out out
+./build/tilegen bake --scene town --freedom 1 --seed 3 --out out
 # rebuild every map from the written files, with code of its own
 python3 cpp/tests/verify/check_tiles.py out
 ./build/tilegen --help
@@ -624,7 +628,9 @@ twilight, lagoon. The shapes stay the same. The first two are the worlds
 whose colours were chosen one by one; every other biome is one of them
 repainted, stuff by stuff. Each biome is a record of a few lines of text,
 and you can write your own (see
-[Biomes and archetypes of your own](#biomes-and-archetypes-of-your-own)).
+[Biomes and archetypes of your own](#biomes-and-archetypes-of-your-own)),
+or have a seed make one (`generated-42`: see
+[Biomes and archetypes from a seed](#biomes-and-archetypes-from-a-seed-and-the-loose-mode)).
 
 ![One map in the nine biomes](docs/tiles/biomes.png)
 
@@ -671,7 +677,10 @@ before.
 A map that says `style 12` is drawn in the style of seed 12 whatever its own
 seed, so it keeps its look while a new seed lays it out anew; `style classic`
 is the look from before there were styles (the style of seed 0). Without the
-line a map has the style of its seed. `tilegen bake` and `tilegen set` take
+line a map has the style of its seed. A map that says `freedom 0.5` loosens
+the style of its seed (and its biome): the ranges of the knobs widen and the
+seed's own archetype joins the blend (see
+[the loose mode](#biomes-and-archetypes-from-a-seed-and-the-loose-mode)). `tilegen bake` and `tilegen set` take
 `--style 12`, `--style classic` or `--style "mix lush:0.6 tidy:0.4"`, and the
 JSON of a baked map says its style. In C++ it is `Tint::style` (-1 the
 seed's, 0 classic, k the style of seed k, below -1 a registered style such as
@@ -850,7 +859,8 @@ every biome of the files given its coast, village and town at 32 and 16
 pixels. `--print` writes the built-in records as they are in the source,
 `--print NAME` one record in its canonical form (built-in, or of a file
 given), ready to paste, and `--check FILE` reads a file and lists its
-records, or says its first mistake and the line.
+records (and, for each biome, the rules of legibility it breaks, if any: see
+below), or says its first mistake and the line.
 
 **The sample.** `docs/tiles/archetypes_sample.txt` holds three biomes that
 have no equal on earth, each kept legible at 16 pixels (the grounds that meet
@@ -871,6 +881,196 @@ write the text, `register_biome` gives a record its number for `Tint::biome`
 number), `mix_style` gives a mix its number for `Tint::style` (below -1: a
 registered style), and `MapSpec::records` and `MapSpec::mix` are what a map
 carries.
+
+### Biomes and archetypes from a seed, and the loose mode
+
+A seed can make a biome of its own, by abstract rules rather than from a
+real place, so that it may have no equal on earth: violet grass on teal
+earth by amber water. A map says `biome generated-42`, the command line
+`--biome generated-42`. Strange is welcome; muddy is not. Every generated
+biome keeps to the rules of legibility below as a map of its own seed draws
+it; they are measured on what is drawn.
+
+**The rules of legibility** (`tiles/legibility.hpp`) are measured on the
+inks that a tint gives, its biome in its style: the key colours of the
+grounds (the middle tone of each main ramp), of the things that stand on
+them and of the shade, never on the record that made them. So they hold
+for a biome however it was made, and a failure names the rule and the
+stuffs it is about ("grounds apart: grass and earth: lightness 0.031
+apart ...").
+
+| rule | what it asks | threshold |
+| --- | --- | --- |
+| grounds apart | the grounds that meet on the stacks and the sample maps (grass and earth, grass and sand, grass and water, earth and water, sand and water, earth and cobbles, grass, earth and water against the floor of a forest, grass, earth and ice against snow, ice and water) differ in lightness, or in colour with enough chroma on both sides; water counts by its body or by its shallows, which lie along every bank | lightness 0.045 apart (OKLab L), or colour 0.055 apart (the distance of a and b) with a chroma of 0.03 on both sides |
+| accents stronger | the flowers (yellow and pink) and the caps of toadstools: the strongest has more chroma than the grass, and each stands apart from it | the strongest at least 0.85 times the chroma of the grass; each at least 0.08 from it (OKLab distance) |
+| masses calm | grass, earth, sand, cobbles and water have a calm chroma | at most 0.21 |
+| ramps dark to light | the key ramps (26 of them: the three greens of the lawn and its two flowers, the earth, sand, water and shallows, four cobbles, the floor of a forest, snow, ice, the crowns, planks, the caps) run dark to light, every step lighter than the one before; the steps of the wider side of the middle show at 16 pixels; never black, never white at the ends | every step of the wider side at least 0.02; a span of at least 0.17; the darkest at least 0.08, the lightest at most 0.99 |
+| crowns off the lawn | the shaded clumps of the crowns of trees and bushes stand apart from the lawn | lightness 0.04 apart, or colour 0.055 with 0.03 of chroma |
+| shade darker | the shadow of a thing, as it falls (its two steps of alpha), is darker than every ground it falls on (grass, earth, sand, cobbles, planks, snow, ice, water) | 0.015 darker under the thing, 0.006 at its fringe |
+| one light | the drawing gives one light; this checks that nothing undoes it: no ramp of any material is lighter in its shadow tone than in its light | above 0 |
+| calm dominates | the five families of things that a style asks for stay calm, as every style keeps them; a biome's habits are no busier than the busiest hand-made one | the mean of the logarithms (base 2) of the families at most 0.05, of the habits at most 0.5 |
+
+The thresholds were calibrated on the hand-made biomes: the nine built-in
+ones and the three of the sample (amethyst, ember, cyan heath) pass every
+rule in the classic style and in the styles of the seeds 1 to 10, with these
+least margins (in the units of each rule: OKLab lightness, distance or
+chroma; a logarithm for calm):
+
+| rule | classic style | styles of seeds 1 to 10 |
+| --- | --- | --- |
+| grounds apart | 0.021 (twilight: grass and earth) | 0.0096 (twilight, style 4: grass and earth) |
+| accents stronger | 0.043 (savanna: its yellow flowers) | 0.012 (autumn, style 10: its caps of toadstools) |
+| masses calm | 0.051 (lagoon: its grass) | 0.011 (lagoon, style 6: its grass) |
+| ramps dark to light | 0.014 (pine coast: its snow) | 0.006 (lagoon, style 7: the light end of its bleached sand) |
+| crowns off the lawn | 0.024 (twilight) | 0.012 (twilight, style 6) |
+| shade darker | 0.019 (ashlands: on its earth) | 0.006 (ashlands, style 10: on its earth) |
+| one light | 0.089 | 0.074 |
+| calm dominates | 0.05 (the classic style itself) | 0.073 (the habits of the swamp) |
+
+Twilight (its grass by its earth; its crowns, of the colours of its lawn,
+by their shade), the swamp (its grass by its sour water and its sand),
+autumn (its caps of toadstools by its gold grass), lagoon (its vivid grass)
+and the ashlands (black sand by dark water, by its shallows; shadows on dark
+earth) set them; looser thresholds would let muddier worlds pass.
+
+**How a biome is made.**
+
+* A scheme of colour harmony from the seed, and a key hue: analogous (the
+  key and its neighbours, 26 to 40 degrees either way), complementary,
+  split-complementary (the two neighbours of the key's opposite), a triad or
+  a square. The greens (grass, moss, leaves) take the key. The soil (earth,
+  sand, fallen leaves, straw) and the water (and ice) take other hues of the
+  scheme; wood follows the soil; brick (roofs of clay tiles, walls) takes a
+  hue other than the key, so that a roof stands off the lawn; stone stays
+  nearly grey, tinted toward a hue of the scheme, and so do metal and the
+  wall of a background; the accents (the flowers, the caps of toadstools,
+  dye) are set against the greens: the hue of the scheme furthest from the
+  key, or the key's opposite. A third of the biomes have crowns of another hue
+  of the scheme.
+* A plan of lightness that keeps the grounds that meet apart, one of three:
+  sand light, grass in the middle, earth darker and the water darker still;
+  the water light, between the grass and the sand; or a dark lawn on pale
+  earth, the water dark. The gaps widen where the hues of the grass and the
+  soil are near (an analogous scheme tells them apart by lightness alone).
+  Crowns lie darker than the lawn (further when they are of its hue). The
+  masses are calm (grass chroma 0.07 to 0.155, but at least 0.11 for greens
+  of the yellows and the olives, which with less read as mud rather than as
+  gold or lime; earth 0.04 to 0.1, sand 0.03 to 0.085, water 0.05 to 0.13)
+  and the accents strong (0.18 to 0.24).
+* Each stuff then gets the shift that brings its middle there: `hue`, `light
+  plus` (and `times`, to widen the steps between its masses), `chroma
+  times`, so that the stuff keeps its own differences: the sunlit grass stays
+  lighter and yellower than the grass in shade. For that the library knows
+  where every stuff lies in lightness and chroma in each world
+  (`stuff_light`, `stuff_chroma`), as it knows its hue; `archetypes_generated`
+  checks that table against the materials.
+* Habits: more of two or three kinds of things (1.6 to 3 times), fewer of
+  two or three others (none, or 0.15 to 0.6), calm as a whole (what there is
+  more of weighs no more than what there is less of). Snow lies on the roofs
+  now and then where the world is cold and light (its grass of the blues, its
+  water or its sky too: 4% of the seeds); lamps are lit where the sky is a dusk
+  (13%). Its sky takes hues of the scheme.
+* A note in words from the colours as they are drawn: "violet grass, cyan
+  earth, dark lime water, green flowers, dark violet crowns" (seed 1).
+* Legible by construction, and checked anyway: the rules are measured on its
+  inks in the classic style and in the style of its seed. What fails is
+  repaired by moving lightness apart (the chroma of the accents and the
+  masses, the hue of the accents away from the grass); if eight rounds are not
+  enough, the biome is drawn again from a fork of the seed. Of 1000 seeds,
+  972 kept their first draw as it was, 28 were repaired (34 rounds in all),
+  none had to be drawn again, and every one passes every rule in the classic
+  style and in its seed's. Every scheme comes (180 to 212 times) and the hue
+  of the grass covers the circle. A biome so made has no puddles where its
+  water is dark (a dark puddle with its glint reads as an eye).
+
+**In a map of another seed.** A generated biome is measured, and repaired,
+as a map of its own seed draws it: in that seed's style and in the classic
+one. So `biome generated` (the biome of the map's own seed) keeps the rules
+in a map without a `style` line, and in one that says `style classic`. A map
+of another seed that names the biome (`biome generated-11` in a map of seed
+8) draws it as it is, as it draws a hand-made biome, in its own style, and
+there a rule may give a little: of the 1980 looks of the biomes of the seeds
+1 to 100 in the styles of the seeds 1 to 20 (each but its own), 50 break a
+rule, none by much. In 33 the strongest flower has 0.69 to 0.85 times the
+chroma of the grass (a style that mutes the flowers and strengthens the
+greens), in 13 ice and snow lie 0.027 to 0.044 apart in lightness, in 5 the
+shadow on dark water is 0.009 to 0.014 darker than the water. The loose mode
+(below) measures and repairs every biome for the map that draws it.
+
+**Names.** The generated biome of seed N is `generated-N`. That name belongs
+to the generator: a record of your own may not take it, nor `generated` or
+`generated-` and anything (a record that is the generated one itself, as
+`--print` writes it, adds nothing). A map says `biome generated-42`, or
+`biome generated` for the generated biome of its own seed; on the command
+line `--biome generated-42`. Its world (temperate or pine coast) comes from
+the seed too. `tilegen archetypes --print generated-42` writes its record,
+ready to edit and keep under a name of your own, or a record of your own can
+start `like generated-42` and change what it likes.
+
+**Archetypes from a seed.** `generated-N` is also an archetype: a lean of
+style from seed N, three or four knobs turned strongly (most of the way to
+their wide limits, below) and four to six a little. It can be mixed like any
+other (`style mix generated-7:1 tidy:0.5`; a mix keeps every knob in its
+range) and printed.
+
+**The loose mode.** `freedom 0.5` in a map (or `--freedom 0.5`) loosens the
+biome and the style; `freedom 0.25 0.75` (`--freedom "0.25 0.75"`) the biome
+and the style apart. Each goes from 0, today's look to the bit, to 1.
+
+* The biome at freedom B blends toward the generated biome of the map's
+  seed, painted over the same world, by B: every field of every stuff shift
+  (the hues the short way round, `from` included), the habits in logarithms,
+  and the sky; snowfall and lamps come from the nearer end. At B = 1 it is
+  that generated biome: only the rules remain of the biome it was. The blend
+  is repaired by the rules as a generated biome is (in the classic style and
+  in the map's own), registered, and named after how it was made ("autumn,
+  freedom 0.5, seed 42"). With a loose style, even at B = 0 a biome that the
+  loose style would make break a rule is repaired. Of the 3600 loose biomes of
+  the nine built-in ones over 100 seeds at freedom 0.25, 0.5, 0.75 and 1 (each
+  in its loose style), 327 were repaired and 15 drawn again from a fork of
+  the seed.
+* The style at freedom S is the seed's style blended as before, plus the
+  seed's generated archetype at weight S. Every knob's range widens toward
+  its wide limits as S grows (in logarithms for a knob that scales), and the
+  seed's own moves grow, to three times as far at S = 1. The wide limits keep
+  the rules within reach: the chroma of the masses widens only downward
+  (greens 0.6 to 1.25), that of the flowers hardly (0.8 to 1.3), light a
+  little (each family -0.05 to 0.05, all together -0.07 to 0.07), hue much
+  (greens and water ±60 degrees, stone ±90), the shadows only darker (0.65
+  to 1.9), and the knobs of character most (tufts 0.25 to 3.2, flowers 0.2 to
+  3.5, wander 0.35 to 1.9, trees 0.25 to 3.2); `tilegen archetypes --print`
+  lists the ranges of today. A loose style is registered, and says how it
+  was made in words that read back: "style 7 freedom 0.5".
+* Freedom works with every biome (built in, generated or of your own) and
+  with the style of a seed; with a mix or the classic style it loosens the
+  biome alone. A map with `freedom` reads back from its text and draws the
+  same, and the JSON of its baked map says `"freedom": {"biome": 0.5,
+  "style": 0.5}`; a map without it says nothing of it, as before.
+
+Twelve generated biomes on a piece of the village, in the classic style,
+with their notes, and the village at freedom 0, 0.5 and 1 for four seeds
+(both are written by `tilegen gallery` to `docs/tiles` with the other
+pictures):
+
+![Twelve generated biomes on a piece of the village, with their notes](docs/tiles/generated.png)
+
+![The village at freedom 0, 0.5 and 1, for four seeds](docs/tiles/loose.png)
+
+`tilegen archetypes --generate 1-40` draws the generated biomes of seeds 1
+to 40 on a piece of the village at 32 pixels and at 16 (shown twice as
+large), each with its name, scheme and note (`generated_1-40.png`), and lists
+them; `tilegen archetypes --freedom` draws a piece of the village at freedom
+0, 0.25, 0.5, 0.75 and 1 for six seeds, from temperate and from autumn
+(`freedom.png`), and the town and the works at freedom 1 for four seeds
+(`freedom_town_works.png`). Both draw on as many threads as the machine has
+(`--threads N`), and the pictures are the same whatever their number.
+
+In C++, `measure_rules(tint)` and `rule_failures(tint)` measure the rules
+(`tiles/legibility.hpp`); `generate_biome(seed)` makes a biome (and says its
+scheme, and how often it was repaired or drawn again), `generated_biome`
+and `generated_archetype` keep them by seed; `loose_biome` and `loose_style`
+(`tiles/style.hpp`) make the loose mode, and `MapSpec::freedom` is what a map
+says of it.
 
 ### Buildings
 
@@ -2236,9 +2436,32 @@ that share it.
   bit), checks the rules of names in files and maps, draws two maps with two
   biomes of one name each in its own, reads maps with records and mixes back
   from text, bakes one, and checks the sample's grounds and flowers.
+* `archetypes_rules` checks that the nine built-in biomes and the three of
+  the sample pass every rule of legibility in the classic style and in the
+  styles of the seeds 1 to 10, every rule with a margin, and that each rule
+  catches what it is for on a record made to break it: grass and earth of
+  one colour, flowers duller than the grass or of its colour, a shadow
+  lighter than its ground, garish grass, crowns that melt into the lawn, a
+  flat ramp, a ramp turned over, a biome full of things; the failure names
+  the rule and the stuffs. `archetypes_generated` checks that a seed always
+  makes the same record, the same with every compiler (the text of twelve
+  records against a hash), that a record printed and read back draws the
+  same, that over 300 seeds every rule holds in the classic style and in the
+  seed's own, that every scheme comes and the grass covers the circle of
+  hues, that the tiles of 20 generated biomes fit together at 16, 24 and 32
+  pixels, that `generated-N` as a biome and as an archetype in maps reads
+  back and draws the same, that the generator's names are refused for
+  records of one's own, and the table of where each stuff lies against the
+  materials. `archetypes_loose` checks that freedom 0 draws as today to the
+  bit (the inks of 40 seeds in every built-in biome), that the rules hold at
+  freedom 0.25, 0.5, 0.75 and 1 for 100 seeds in every built-in biome (in
+  the classic style and in the loose one), that the knobs stay within the
+  widened ranges, that the look moves further from freedom 0 the looser it
+  is, and that maps with freedom read back, bake to the map drawn whole, and
+  say their freedom in the JSON.
 * `golden_tiles` holds hashes of the inks of every biome (the sample's too,
-  and a mix's), of the sample maps, the things, the lines, the poles, the
-  objects and the written files. gcc and clang give the same hashes. The look
+  a mix's, five generated biomes' and six loose looks'), of the sample maps,
+  the things, the lines, the poles, the objects and the written files. gcc and clang give the same hashes. The look
   is still worked on, so a round of look work writes this table anew and says
   why.
 * `cpp/tests/verify/check_tiles.py DIR` reads the PNG, JSON, `.tsx` and

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,11 @@ struct Options {
     spritegen::tiles::Records records;    // what they hold, together
     std::string print;        // archetypes --print NAME: a record to print; "*": the built-in file
     std::string check;        // archetypes --check FILE
+    spritegen::tiles::Freedom freedom;  // set and bake: the loose mode (--freedom 0.5, --freedom "0.25 0.75")
+    bool freedom_given = false;
+    bool freedom_sheet = false;  // archetypes --freedom: the sheets of the loose mode
+    uint64_t generate_from = 0, generate_to = 0;  // archetypes --generate A-B: the generated biomes of seeds A to B; 0 to 0: none
+    int threads = 0;          // archetypes, gallery: threads that draw pieces at once; 0: as many as the machine has
     int codes = 0;      // 0: as the command has it
     std::string biome;  // empty: not given
     // set and bake
@@ -54,12 +60,20 @@ int biome_number(const Options& o, const std::string& name);
 // What the tool's options say of the style, for a Tint: a mix (registered),
 // or the number given.
 int64_t style_value(const Options& o);
+// The tint that the options give a biome by name (see biome_number), with the
+// seed, the style and the freedom given (as tint_of gives a map's).
+spritegen::tiles::Tint tool_tint(const Options& o, const std::string& biome);
 // For the names of files: "_classic", "_style12", "_mix-lush0.6-tidy0.4";
 // nothing if no style was given.
 std::string style_suffix(const Options& o);
 // Sets a map's biome by its number; one that is not built in goes into the
-// map's records, so that the map draws it.
+// map's records, so that the map draws it (a biome of the generator is named,
+// generated-N, and needs no record).
 void set_biome(spritegen::tiles::MapSpec& spec, int number);
+// Runs work(0) to work(n - 1) on `threads` threads at once (0: as many as the
+// machine has). Each must write only what is its own, so that what comes out
+// is the same whatever the number of threads.
+void parallel_for(int n, int threads, const std::function<void(int)>& work);
 
 // A mistake in the command line: says so, prints the usage, and ends with status 2.
 [[noreturn]] void die(const std::string& msg);

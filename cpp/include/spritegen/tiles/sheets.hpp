@@ -44,13 +44,20 @@
 //     tile 16                  pixels to a tile: 16, 24 or 32 (if left out)
 //     biome autumn             a built-in biome (temperate, pine coast, autumn,
 //                              frost, savanna, swamp, ashlands, twilight,
-//                              lagoon) or one of the map's own; temperate if
-//                              left out
+//                              lagoon), one of the map's own, or one of the
+//                              generator: `generated-42` (the biome that seed
+//                              42 makes), `generated` (that of the map's own
+//                              seed; see archetypes.hpp); temperate if left
+//                              out
 //     seed 7
 //     style 12                 the style of seed 12 (see style.hpp), or
 //                              `style classic`, or a style mixed by hand,
 //                              `style mix lush:0.6 tidy:0.4` (see
 //                              archetypes.hpp); that of the seed if left out
+//     freedom 0.5              the loose mode (see archetypes.hpp): the biome
+//                              and the style loosened, from 0 (as they are,
+//                              if left out) to 1; `freedom 0.25 0.75` sets
+//                              the biome's and the style's apart
 //     weather 1                how old the built grounds are: 0 to 2
 //     details 1                how much of the detail layer: 0 none, 1 as tuned
 //     layer top                a stack (see stacks()); then its rows:
@@ -203,6 +210,9 @@ struct MapSpec {
     // A style mixed by hand (see archetypes.hpp): with parts, it is the map's
     // style, and `style` says nothing.
     StyleMix mix;
+    // The loose mode (see archetypes.hpp): how far the biome and the style
+    // are loosened; none, today's look.
+    Freedom freedom;
     // The biomes, archetypes and axes that the map carries (see
     // archetypes.hpp): its own, and those of files that it uses.
     Records records;
@@ -252,9 +262,15 @@ bool sample_map(std::string_view name, uint64_t seed, MapSpec& spec);
 // in side view.
 Staging staging_of(const MapSpec& spec);
 // {the number of its biome, spec.seed, spec.style}: a biome of the map's own
-// is registered (see register_biome), and so is a mix (see register_style),
-// whose number is then the style.
+// or of the generator is registered (see register_biome), and so is a mix
+// (see register_style), whose number is then the style. With freedom (see
+// MapSpec::freedom) the style is the loose style of the seed (loose_style),
+// registered, and the biome the loose biome of the map's biome
+// (loose_biome_number), repaired for that style.
 Tint tint_of(const MapSpec& spec);
+// The record of the biome a map names (built in, its own, or of the
+// generator), before freedom; null if it names none.
+const BiomeRecord* map_biome_record(const MapSpec& spec);
 TileMap tile_map(const MapSpec& spec, std::size_t layer);
 // A line of the map as the baker draws it: its tiles, with the fittings that
 // fit_fittings() chooses for them (the map's seed, the line's number for
@@ -319,6 +335,7 @@ struct Baked {
     uint64_t seed = 1;
     int64_t style = -1;  // as the map said (see MapSpec::style)
     StyleMix mix;        // as the map said (see MapSpec::mix)
+    Freedom freedom;     // as the map said (see MapSpec::freedom)
     int weather = 0, codes = 0;
     Tint tint;           // what it is drawn in (see tint_of)
     std::vector<BakedLayer> layers;  // in drawing order: the ground, the lines, what stands, the poles
@@ -422,7 +439,8 @@ std::string line_set_tsx(const LineSet& set, const Image& sheet, const SetInfo& 
 // <base>_things_layer.png. The JSON says which style the map is drawn in
 // (`"style"`: the number of the seed whose style it is, or a mix as the map
 // says it: "mix lush:0.6 tidy:0.4") unless it is the classic one, which has
-// no such line.
+// no such line; and the freedom of a loose map (`"freedom": {"biome": 0.5,
+// "style": 0.5}`), which a map without it does not say.
 std::string baked_json(const Baked& b, const std::string& base);
 std::string baked_tsx(const Baked& b, std::size_t layer, const std::string& base);
 // The map for Tiled: its tile layers, and the detail layer as one picture

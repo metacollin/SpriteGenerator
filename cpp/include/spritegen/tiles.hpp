@@ -10,6 +10,7 @@
 #include "spritegen/tiles/engine.hpp"
 #include "spritegen/tiles/lab.hpp"
 #include "spritegen/tiles/layout.hpp"
+#include "spritegen/tiles/legibility.hpp"
 #include "spritegen/tiles/lines.hpp"
 #include "spritegen/tiles/materials.hpp"
 #include "spritegen/tiles/objects.hpp"
