@@ -278,3 +278,23 @@ if(SPRITEGEN_BUILD_TESTS)
     add_test(NAME godot_noise COMMAND godot_parity noise ${_ref}/reference_noise.txt)
   endif()
 endif()
+
+# Architectures as records (see cpp/include/spritegen/tiles/architecture.hpp): the library's sources, the tool's, and
+# the checks.
+target_sources(spritetiles PRIVATE
+  cpp/src/tiles/architecture.cpp
+  cpp/src/tiles/architecture_builtin.cpp
+  cpp/src/tiles/architecture_generated.cpp
+  cpp/src/tiles/architecture_maps.cpp
+  cpp/src/tiles/architecture_rules.cpp
+)
+target_sources(tilegen PRIVATE cpp/tools/tilegen_architecture.cpp)
+if(SPRITEGEN_BUILD_TESTS)
+  target_sources(spritegen_tests PRIVATE
+    cpp/tests/test_tiles_architecture.cpp
+    cpp/tests/test_tiles_architecture_houses.cpp
+  )
+  foreach(suite architecture_records architecture_classic architecture_maps architecture_houses architecture_apart architecture_generated)
+    add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
+  endforeach()
+endif()

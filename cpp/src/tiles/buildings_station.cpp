@@ -47,16 +47,26 @@ using Plan = ModulePlan;
 using Vol = ModulePlan::Volume;
 
 const double kShadowRoom = kBuildingReach / 32.0 - 0.125;
-// The walls of a module of one storey and of two; of its wing (less, but not below the least), of its airlock.
-const double kModuleOne = 2.0, kModuleTwo = 3.0, kWingDown = 0.75, kWingLeast = 1.5, kAirlockOne = 2.0, kAirlockTwo = 2.25;
+// The walls of the wing of a module (less than its own, but not below the least).
+const double kWingDown = 0.75, kWingLeast = 1.5;
+// The numbers of a module's architecture (see architecture.hpp), as the plan and the drawing use them. In the classic
+// architecture each is what it was when it was a constant here: the walls of a module of one storey and of two; of its
+// airlock (as high as a module of one storey; a quarter higher before a tall one); the band of glass above the door of
+// a main front of two storeys (its sill a metre under the top of the walls, its head half a metre).
+struct Nums {
+    double one, two, airlock_one, airlock_two, band_sill, band_head;
+    explicit Nums(int architecture) {
+        const ArchitectureRecord::Module& m = architecture_record(architecture).mod;
+        one = m.storey, two = m.tall, airlock_one = m.storey, airlock_two = m.storey + 0.25, band_sill = m.tall - 1, band_head = m.tall - 0.5;
+    }
+};
 // The rim round the roof of a volume: how high it stands, how thick it is.
 const double kRim = 5.0 / 32, kRimW = 3.0 / 32;
 // The least depth of a module and the most; a wing's width at the least; the airlock's width and how far it stands out
 // before the main front (which stands back so far).
 const double kModuleLeast = 2.0, kModuleMost = 8.0, kWingW = 1.5, kAirlockW = 1.75, kAirlockOut = 0.75;
-// The windows: their half width, their sills and heads up from the foot of the front; a band above the door of a main front
-// of two storeys.
-const double kWinHalf = 9.0 / 32, kWinSill = 0.5, kWinHead = 1.25, kBandSill = 2.0, kBandHead = 2.5;
+// The windows: their half width, their sills and heads up from the foot of the front.
+const double kWinHalf = 9.0 / 32, kWinSill = 0.5, kWinHead = 1.25;
 // The band of lights under the rim of the main front: how far down from the top of its wall, how tall.
 const double kBandDown = 3.0 / 32, kBandH = 3.0 / 32;
 // The pillars at the corners of a front: how wide, how far they stand out.
@@ -70,6 +80,7 @@ int cell(double v) { return static_cast<int>(std::floor(v)); }
 // ============================================================ the plan ==
 
 struct Spec {
+    int architecture = 0;
     int w = 6, h = 6, storeys = 1, shape = 0, wall = 0;
     std::vector<int> parts;
     int wing_side = 0, mast_side = 0;
@@ -99,10 +110,12 @@ double top_row(const Projection& V, const Vol& v) { return V.row(V3{0, v.y0, v.z
 Fit lay_out(const Spec& s, double squeeze, Plan& P) {
     P = Plan{};
     P.w = s.w, P.h = s.h, P.parts = s.parts;
+    P.architecture = s.architecture;
+    const Nums K(s.architecture);
     const Projection V = standing_view(s.h);
     const double W = s.w, H = s.h, east = -V.to_light().x, reach = W + kShadowRoom + 1e-9;
     const bool wing = has(s.parts, kWing), airlock = has(s.parts, kAirlock), dome = has(s.parts, kDome), mast = has(s.parts, kMast);
-    const double zm = s.storeys >= 2 ? kModuleTwo : kModuleOne;
+    const double zm = s.storeys >= 2 ? K.two : K.one;
     double left = 0.0625, right = W - 0.0625 - squeeze;
     const double ww = wing ? down4(kWingW + s.f[0]) : 0.0;
     if (wing) (s.wing_side == 0 ? left : right) += s.wing_side == 0 ? ww : -ww;
@@ -128,7 +141,7 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
         a.role = Plan::airlock;
         const double wa = std::min(kAirlockW, wm - 0.75), xc = (m.x0 + m.x1) / 2;
         a.x0 = xc - wa / 2, a.x1 = xc + wa / 2, a.y1 = H, a.y0 = ym1 - 0.25;
-        a.zw = zm >= kModuleTwo ? kAirlockTwo : kAirlockOne;
+        a.zw = zm >= K.two ? K.airlock_two : K.airlock_one;
         return a;
     };
     // the dome on the axis of the roof, the mast at an end near the back: their footprints and heights
@@ -279,6 +292,7 @@ const int kCandidates[4] = {kWing, kAirlock, kDome, kMast};
 bool plan_of(const Building& b, Plan& P) {
     FeatureRng rng(b.seed, salt("module_plan"));
     Spec s;
+    s.architecture = b.architecture;
     s.w = b.w, s.h = b.h;
     s.storeys = b.storeys == 1 ? 2 : 1;
     s.shape = std::clamp(b.shape, 0, 1);
@@ -337,6 +351,7 @@ const char* module_part_name(int part) {
 
 ModulePlan plan_module(const Building& b) {
     Plan P;
+    const Nums K(b.architecture);
     if (!plan_of(b, P)) {
         Building least = b;
         least.storeys = 0;
@@ -344,8 +359,9 @@ ModulePlan plan_module(const Building& b) {
             // nothing fits (a rectangle the kind refuses): the main module as small as it comes
             P = Plan{};
             P.w = b.w, P.h = b.h;
+            P.architecture = b.architecture;
             Vol m;
-            m.x0 = 0.0625, m.x1 = std::max(1.0, b.w - 0.0625), m.y1 = b.h, m.y0 = b.h - kModuleLeast, m.zw = kModuleOne;
+            m.x0 = 0.0625, m.x1 = std::max(1.0, b.w - 0.0625), m.y1 = b.h, m.y0 = b.h - kModuleLeast, m.zw = K.one;
             P.volumes.push_back(m);
             P.door = (m.x0 + m.x1) / 2;
             Plan::Front f;
@@ -410,14 +426,14 @@ ModulePlan plan_module(const Building& b) {
         // a band: on a wing's front (one from end to end), or on a main front of two storeys with no airlock before it, above
         // the door (never one broken by the door into two)
         const bool airlock = has(P.parts, kAirlock);
-        fr.band = band && n >= 2 && (v.role == Plan::wing || (v.role == Plan::main && v.zw >= kModuleTwo - 1e-9 && !airlock));
+        fr.band = band && n >= 2 && (v.role == Plan::wing || (v.role == Plan::main && v.zw >= K.two - 1e-9 && !airlock));
         if (fr.band) std::fill(fr.window.begin(), fr.window.end(), 0);
     }
     // ---- a main front of two storeys with no airlock before it that has no windows has a band above its door
     if (!has(P.parts, kAirlock))
         for (Plan::Front& fr : P.fronts) {
             const Vol& v = P.volumes[static_cast<std::size_t>(fr.volume)];
-            if (v.role != Plan::main || fr.band || v.zw < kModuleTwo - 1e-9 || fr.slot.size() < 2) continue;
+            if (v.role != Plan::main || fr.band || v.zw < K.two - 1e-9 || fr.slot.size() < 2) continue;
             if (std::find(fr.window.begin(), fr.window.end(), 1) == fr.window.end()) fr.band = true;
         }
     // ---- at dusk the windows are lit (by day their glass is dark): in no row of windows (one front, or fronts whose
@@ -573,6 +589,7 @@ Flat draw_front(const World& w, int volume) {
     Flat p(x0 - S.px(6), top - 2, x1 - x0 + 2 * S.px(6), H - top + 2 + S.px(4));
     for (int y = top; y < H; ++y)
         for (int x = x0; x < x1; ++x) plating_px(w, p, x, y, x - x0, H - 1 - y);
+    const Nums K(P.architecture);
     const int wtop = H - w.rows(kWinHead), wbottom = H - w.rows(kWinSill), half = static_cast<int>(std::lround(kWinHalf * T));
     for (const Plan::Front& fr : P.fronts) {
         if (fr.volume != volume) continue;
@@ -583,7 +600,7 @@ Flat draw_front(const World& w, int volume) {
         if (fr.band) {
             // one band of glass from end to end of the front (on a main front, above its door)
             const int a = static_cast<int>(std::lround(fr.x0 * T)) + S.px(8), b = static_cast<int>(std::lround(fr.x1 * T)) - S.px(8);
-            if (fr.door) module_window(w, p, a, b, H - w.rows(kBandHead), H - w.rows(kBandSill), true);
+            if (fr.door) module_window(w, p, a, b, H - w.rows(K.band_head), H - w.rows(K.band_sill), true);
             else module_window(w, p, a, b, wtop, wbottom, true);
             continue;
         }
@@ -770,15 +787,16 @@ void draw_module_part(const Scale& S, Pic& p, const Building& s, const Tint& tin
 // for every seed.)
 bool module_fits(const Building& b) {
     static std::mutex lock;
-    static std::map<int, bool> known;
+    static std::map<std::pair<int, int>, bool> known;  // (by the architecture, and the rectangle with the choices)
     const int storeys = b.storeys == 1 ? 2 : 1;
-    const int key = (b.w * 64 + b.h) * 3 + storeys;
+    const std::pair<int, int> key{b.architecture, (b.w * 64 + b.h) * 3 + storeys};
     {
         const std::lock_guard<std::mutex> hold(lock);
         const auto it = known.find(key);
         if (it != known.end()) return it->second;
     }
     Spec sp;
+    sp.architecture = b.architecture;
     sp.w = b.w, sp.h = b.h, sp.storeys = storeys;
     bool ok = false;
     Plan P;
@@ -825,6 +843,7 @@ std::string refuse_module(const Scale&, const Building& b) {
 
 std::vector<BuildingOpening> module_openings(const Scale& S, const Building& s) {
     const Plan P = plan_module(s);
+    const Nums K(P.architecture);
     const double T = S.T;
     const Projection V = standing_view(P.h * T);
     const auto foot_of = [&](const Vol& v) { return static_cast<int>(std::lround(V.row(V3{0, v.y1 * T, 0}))); };
@@ -841,7 +860,7 @@ std::vector<BuildingOpening> module_openings(const Scale& S, const Building& s) 
         if (fr.band) {
             // a band: one window from end to end (on a main front, above its door)
             const int a = static_cast<int>(std::lround(fr.x0 * T)) + S.px(8), b = static_cast<int>(std::lround(fr.x1 * T)) - S.px(8);
-            if (fr.door) out.push_back({false, a, foot - rows(kBandHead), b, foot - rows(kBandSill)});
+            if (fr.door) out.push_back({false, a, foot - rows(K.band_head), b, foot - rows(K.band_sill)});
             else out.push_back({false, a, top, b, bottom});
             continue;
         }

@@ -9,6 +9,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -18,6 +19,7 @@
 
 #include "materials_internal.hpp"
 #include "spritegen/rng.hpp"
+#include "spritegen/tiles/architecture.hpp"
 #include "spritegen/tiles/automata.hpp"
 #include "spritegen/tiles/buildings.hpp"
 #include "spritegen/tiles/layout.hpp"
@@ -205,6 +207,7 @@ struct HousePlan {
         double x0 = 0, x1 = 0, y0 = 0, y1 = 0;  // its walls (a round tower: the square round it)
         double zw = 2;                          // the top of its walls; a lean-to: where it meets the wall it leans on
         double pitch = 0.9;
+        double over = 0.125, thick = 0.09375;   // the reach of its eaves and the thickness of its roof, as its architecture has them
         int storeys = 1;
         int wall = 0, roof = 0;                 // its materials, as a house's choices name them
         int mirror = -1;                        // its mirror image about the axis of a house that is its own (itself on the axis)
@@ -246,12 +249,13 @@ struct HousePlan {
         int mirror = -1;        // its mirror image on a house that is its own (itself on the axis)
     };
     int w = 0, h = 0;
+    int architecture = 0;     // the number of its architecture (see architecture.hpp)
     int plan = 0;             // block, ell, tee, you, tower
     std::vector<int> parts;   // the additions: kBehind, kAnnex, kPorch, kTurret
     std::vector<Volume> volumes;  // the main block first
     std::vector<Front> fronts;    // the one with the door first
     std::vector<Chimney> chimneys;  // the first is the one that smokes
-    std::vector<Dormer> dormers;    // in a row from west to east: one on the axis of their front, or three and more
+    std::vector<Dormer> dormers;    // in a row from west to east about the axis of their front: one, or three and more (two, where `pairs`)
     double door = 0;          // the middle of the door, on the first front
     bool symmetric = false;   // the house is its own mirror image about x = axis
     double axis = 0;
@@ -268,10 +272,51 @@ struct HousePlan {
     // The caps of every ridge and hip: a row of capping tiles, a roll of lead, a ridge of straw (thatch).
     enum Cap : uint8_t { tiles, lead, straw };
     Cap cap = tiles;
+    // Sills under its windows (as its architecture has them: nearly always).
+    bool sills = true;
+    // It lets two of a kind stand alone as a pair: two dormers, two chimneys that are mirror images about the middle of
+    // their ridge, two lit windows that are mirror images about the door (as often as its architecture says: never, in
+    // the classic one).
+    bool pairs = false;
+    // Its door is set to one side of its front, whose places then fill the wall either side of it as far as each side
+    // goes: the front is not its own mirror image (as often as its architecture says: never, in the classic one).
+    bool aside = false;
 };
 enum : int { kBehind = 0, kAnnex = 1, kPorch = 2, kTurret = 3 };
 // The plan of a settled house.
 HousePlan plan_house(const Building& b);
+// The rules a settled house keeps in every architecture (see architecture_rules.cpp: worked out anew from a plan, apart
+// from the code that lays it out; the checks of houses assert them, and the generator of architectures tries what it
+// makes on them), each as the first thing that breaks it in words ("" if nothing does):
+//  * its volumes: the main block first, laid out as it was settled; every volume under a roof, inside the rectangle on
+//    the ground and on the screen, its shadow within the reach to the east and to the south; a wing behind well above
+//    the main roof; no volume overlapping another but where a part joins the main block; the tops of its chimneys on
+//    the screen;
+std::string house_volumes_broken(const Building& settled_house, const HousePlan& plan);
+//  * its door: one, the first of its openings, on the street side of the main block or of a wing, on the foot of its
+//    front and within it, nothing between it and the street;
+std::string house_door_broken(const Building& settled_house, const HousePlan& plan, uint64_t map_seed);
+//  * its fronts: the places of each inside its span, a bay apart at the least, and mirrored about its middle or its door
+//    (but about a door that is set to one side: HousePlan::aside); on a house that is its own mirror image, its volumes
+//    and fronts in mirrored pairs;
+std::string house_mirror_broken(const HousePlan& plan);
+//  * its lights: in no row of windows (a row of dormers too) are two lit alone that are mirror images about the door or
+//    the middle of their front (but on a house that lets pairs stand: HousePlan::pairs);
+std::string house_lights_broken(const HousePlan& plan);
+//  * its dormers: one, or three and more (two only where the house lets pairs stand), no more than its architecture
+//    has in a row; at one height, as far apart, about the axis of their front, within the south slope of the main roof
+//    and under its ridge, clear of wings and towers.
+std::string house_dormers_broken(const HousePlan& plan);
+// All of them, of the plan of a settled house: the first one broken.
+std::string house_rule_broken(const Building& settled_house, uint64_t map_seed);
+// The highest row of the screen that a volume of a house h tiles high reaches, in tiles (0: the top of its rectangle),
+// worked out from its roof: the highest of the corners of its eaves and the ends of its ridge (the point of a tower's).
+// How far east the shadow of its roof reaches, in tiles from the west edge of the rectangle; and how far south, in
+// tiles from the top of the rectangle (h: its front edge). How many windows of a plan are lit at dusk.
+double house_screen_top(const HousePlan::Volume& v, int h);
+double house_east_reach(const HousePlan::Volume& v);
+double house_south_reach(const HousePlan::Volume& v, int h);
+int house_lit_windows(const HousePlan& plan);
 // What stands out of the fronts of a settled house on tiles of S.T pixels, as boxes in pixels of its rectangle in the
 // view of houses (x east, y south on the ground, the front edge of the rectangle at y = S.T h; z up; see solids.hpp):
 // the sills under its windows (the top of each at the foot of its hole), the string courses between storeys, the
@@ -298,7 +343,8 @@ void draw_house_checked(const Scale& S, Pic& p, const Building& s, const Tint& t
 // its smoke), its shadow and its step, as runs along the rows.
 std::vector<Box> drawn_keep_out(const Scale& S, const Building& b);
 // The pitch of the roofs of houses, the reach of their eaves and their thickness, in metres; the top of the walls of one
-// storey and of two.
+// storey and of two: in the classic architecture (see architecture.hpp; a house has its own architecture's, and each
+// volume of its plan says its pitch, its eaves and its thickness).
 constexpr double kHousePitch = 0.9, kHouseOver = 0.125, kHouseThick = 3.0 / 32;
 constexpr double kOneStorey = 2.0, kTwoStoreys = 2.0 + 54.0 / 32;
 // How far above the main roof a wing behind shows at the least, in tiles of the screen.
@@ -307,6 +353,18 @@ constexpr double kHouseBehindShows = 0.875;
 // is the ridge, so it shows as a band along it, proud of the slopes, and the outline of a roof (and the room a plan
 // takes on the screen) is what it was without it.
 constexpr double kHouseCapR = 2.0 / 32, kHouseCapSink = kHouseCapR;
+// The cap of a hip begins a step up the hip from its corner of the eaves, so that its end stays within the eaves: how
+// far that is across the ground, each way, for a cap of radius cap_r under a roof of a pitch. A step of 1.5 of the
+// cap's radius up the hip; and under a roof steeper than kHipCapSteep (the steepest of the classic architecture: the
+// roof of a tower) as much more as keeps the rim of its flat end, which leans out with the hip, no further out of
+// the eaves than it stands there: less than half a pixel at every size, so that it is never drawn beyond them.
+constexpr double kHipCapSteep = 1.75;
+inline double hip_cap_step(double cap_r, double pitch) {
+    const double along = std::sqrt(2.0 + pitch * pitch);
+    if (!(pitch > kHipCapSteep)) return 1.5 * cap_r / along;
+    const double out = (std::sqrt(1.0 + kHipCapSteep * kHipCapSteep) - 1.5) / std::sqrt(2.0 + kHipCapSteep * kHipCapSteep);
+    return cap_r * (std::sqrt(1.0 + pitch * pitch) / along - out);
+}
 
 // ============================================================== halls ==
 //
@@ -363,6 +421,7 @@ struct HallPlan {
         double x0 = 0, x1 = 0, y0 = 0, y1 = 0, z0 = 0, z1 = 0;
     };
     int w = 0, h = 0;
+    int architecture = 0;         // the number of its architecture (see architecture.hpp)
     std::vector<int> parts;       // the additions: kOffice, kLeanTo, kEntrance, kCanopy
     std::vector<Volume> volumes;  // the main hall first
     std::vector<Front> fronts;    // the one with the door first
@@ -414,6 +473,7 @@ struct ModulePlan {
         double h = 0;                           // how high it stands over the roof (a mast: to its beacon)
     };
     int w = 0, h = 0;
+    int architecture = 0;    // the number of its architecture (see architecture.hpp)
     std::vector<int> parts;  // the additions: kWing, kAirlock, kDome, kMast
     std::vector<Volume> volumes;  // the main module first
     std::vector<Front> fronts;    // the one with the door first
@@ -446,6 +506,7 @@ struct RampartPlan {
         double x = 0, y = 0, half = 1.25, zw = 4;
         bool round = false, roofed = false;
         int part = 1;
+        double pitch = 0;  // of its roof: that of the towers of its architecture's houses, or as steep as its shadow lets it be
     };
     std::vector<Tower> towers;
     // The gatehouse: a block that stands out before the south wall and rises above it, the gateway through it under an
@@ -456,6 +517,7 @@ struct RampartPlan {
         bool twin = false, roofed = false;
     } gate;
     int w = 0, h = 0;
+    int architecture = 0;  // the number of its architecture (see architecture.hpp)
 };
 RampartPlan plan_rampart(const Building& b);
 

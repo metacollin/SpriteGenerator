@@ -65,11 +65,28 @@ using Vol = HallPlan::Volume;
 const double kOv = kHouseOver, kT = kHouseThick;
 // How far a shadow may fall beyond the rectangle (building_reach, in tiles: metres across), less its fringe.
 const double kShadowRoom = kBuildingReach / 32.0 - 0.125;
-// The pitch of the main roofs and of the lantern, of an office's, of a lean-to, of a tooth of a sawtooth, of the gable
-// of an entrance block.
-const double kPitch = 0.5, kOfficePitch = 0.8, kLeanPitch = 0.45, kToothPitch = 0.8, kEntrancePitch = 0.75;
-// The walls of a hall of one storey and of two (the storeys of a works are tall).
-const double kHallOne = 3.0, kHallTwo = 4.0;
+// The numbers of a hall's architecture (see architecture.hpp), as the plan and the drawing use them. In the classic
+// architecture each is what it was when it was a constant here.
+struct Nums {
+    // The pitch of the main roofs and of the lantern, of an office's, of a lean-to, of a tooth of a sawtooth, of the
+    // gable of an entrance block.
+    double pitch, office_pitch, lean_pitch, tooth_pitch, entrance_pitch;
+    // The walls of a hall of one storey and of two (the storeys of a works are tall); the tops of the walls of an office
+    // (one floor of windows, two): half a metre under the hall's.
+    double one, two, office_one, office_two;
+    // The bays of a front: so far apart, the door's bay half a metre wider than the door; the door; the tall arched
+    // windows (their half width, their sills and their heads up from the foot of the front and down from the top of its
+    // wall).
+    double bay, door_bay, door_w, door_h;
+    double arch_half, arch_sill, arch_head;
+    explicit Nums(int architecture) {
+        const ArchitectureRecord::Hall& h = architecture_record(architecture).hall;
+        pitch = h.pitch, office_pitch = h.office, lean_pitch = h.lean, tooth_pitch = h.tooth, entrance_pitch = h.entrance;
+        one = h.storey, two = h.tall, office_one = h.storey - 0.5, office_two = h.tall - 0.5;
+        bay = h.bay, door_w = h.door_w, door_h = h.door_h, door_bay = h.door_w + 0.5;
+        arch_half = h.arch_w / 2, arch_sill = h.arch_sill, arch_head = h.arch_head;
+    }
+};
 // The least depth of a hall and the most; the least depth of a tooth of a sawtooth.
 const double kHallLeast = 3.0, kHallMost = 10.0, kToothLeast = 1.5;
 // The stack: how far above the rectangle its crown may rise (in tiles of the screen), how far it rises above the ridge
@@ -77,22 +94,18 @@ const double kHallLeast = 3.0, kHallMost = 10.0, kToothLeast = 1.5;
 // pixels on tiles of 32).
 const double kStackAbove = 1.25, kStackUp = 1.75, kStackLeast = 1.0;
 const double kStackR = 9.0 / 32, kCrownR = 11.0 / 32, kFlueR = 7.0 / 32, kCrownH = 3.0 / 32;
-// An office: its width at the least, its depth at the least, the tops of its walls (one floor of windows, two); a
+// An office: its width at the least, its depth at the least; a
 // lean-to: its width at the least, the top of its low wall at the least; an entrance block: its width, how far it stands
 // out before the main front (which stands back so far), how far it runs back into the hall; a canopy: how far it reaches
 // out from the wall.
-const double kOfficeW = 2.25, kOfficeD = 3.0, kOfficeOne = 2.5, kOfficeTwo = 3.5;
+const double kOfficeW = 2.25, kOfficeD = 3.0;
 const double kLeanW = 1.75, kLeanLow = 1.75;
 const double kEntranceW = 2.5, kEntranceOut = 0.75, kEntranceIn = 1.0;
 const double kCanopyOut = 0.875;
 // The lantern: how far in from the ends of the main roof it stops, how deep it is (north to south), how high its walls
 // stand above the ridge.
 const double kLanternIn = 1.0, kLanternD = 1.25, kLanternUp = 0.75;
-// The bays of a front: a metre apart, the door's bay two metres wide; the door; the tall arched windows (their half
-// width, their sills and their heads up from the foot of the front and down from the top of its wall); the plinth, the
-// cornice; the pilasters (their width, how far they stand out).
-const double kBay = 1.0, kDoorBay = 2.0;
-const double kArchHalf = 11.0 / 32, kArchSill = 18.0 / 32, kArchHead = 18.0 / 32;
+// The plinth, the cornice; the pilasters (their width, how far they stand out).
 const double kPlinth = 10.0 / 32, kCornice = 8.0 / 32, kPilaster = 10.0 / 32;
 
 double down8(double v) { return std::floor(v * 8.0 + 1e-9) / 8.0; }
@@ -153,8 +166,25 @@ double east_reach(const Projection& V, const Vol& v) {
     }
 }
 
+// How far south its shadow reaches, in the light of the view V: the lowest row of the screen that the shadow of its
+// roof falls on (of the front of its eaves, of the front end of a ridge; a sawtooth: of a ridge over its front wall,
+// which is further than any tooth's).
+double south_reach(const Projection& V, const Vol& v) {
+    const auto row = [&](double y, double z) { return V.row(V.shadow(V3{0, y, z})); };
+    const double Y1 = v.y1 + kOv, ze = eaves_z(v), zr = cap_z(v);
+    switch (v.top) {
+        case Plan::gable_x: return std::max(row(Y1, ze), row((v.y0 + v.y1) / 2, zr));
+        case Plan::hip: {
+            const double X = v.x1 - v.x0 + 2 * kOv, Y = v.y1 - v.y0 + 2 * kOv;
+            return std::max(row(Y1, ze), row(Y1 - std::min(X, Y) / 2, zr));
+        }
+        default: return row(Y1, zr);
+    }
+}
+
 // What the seed and the choices make of a hall, before its proportions are laid out.
 struct Spec {
+    int architecture = 0;
     int w = 7, h = 7;
     int storeys = 1, shape = 0, wall = 0, roof = 0;
     std::vector<int> parts;
@@ -185,12 +215,15 @@ enum class Fit { ok, no, shadow };
 Fit lay_out(const Spec& s, double squeeze, Plan& P) {
     P = Plan{};
     P.w = s.w, P.h = s.h, P.parts = s.parts;
+    P.architecture = s.architecture;
+    const Nums K(s.architecture);
+    P.door_w = K.door_w, P.door_h = K.door_h;
     const Projection V = standing_view(s.h);
     const double W = s.w, H = s.h;  // (the front edge of the ground at y = H)
     const double east = -V.to_light().x, reach = W + kShadowRoom + 1e-9;
     const bool office = has(s.parts, kOffice), lean = has(s.parts, kLeanTo), entrance = has(s.parts, kEntrance), canopy = has(s.parts, kCanopy);
     if (entrance && canopy) return Fit::no;
-    const double zm = s.storeys >= 2 ? kHallTwo : kHallOne;
+    const double zm = s.storeys >= 2 ? K.two : K.one;
     const Plan::Top main_top = s.shape == 3 ? Plan::gable_y : (s.shape == 2 ? Plan::saw : Plan::gable_x);
     // ---- across: the office at one end, a lean-to at the other, the main hall between them, the squeeze on the east
     const double wo = office ? down4(kOfficeW + 0.75 * s.f[0]) : 0.0, wl = lean ? down4(kLeanW + 0.75 * s.f[1]) : 0.0;
@@ -209,7 +242,7 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
         m.role = Plan::main;
         m.top = main_top;
         m.x0 = mx0, m.x1 = mx1, m.y1 = ym1, m.y0 = ym1 - dm, m.zw = zm;
-        m.pitch = main_top == Plan::saw ? kToothPitch : kPitch;
+        m.pitch = main_top == Plan::saw ? K.tooth_pitch : K.pitch;
         m.wall = s.wall, m.roof = s.roof;
         if (main_top == Plan::saw) m.teeth = std::max(1, static_cast<int>(std::floor(dm / kToothLeast + 1e-9)));
         return m;
@@ -223,7 +256,7 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
         l.zw = ridge_z(m) + kLanternUp;
         return l;
     };
-    const double lantern_ridge_up = kT + kPitch * kLanternD / 2 + kHouseCapR - kHouseCapSink;  // (over the lantern's walls)
+    const double lantern_ridge_up = kT + K.pitch * kLanternD / 2 + kHouseCapR - kHouseCapSink;  // (over the lantern's walls)
     // the stack: where it stands, the slope under it, how high it rises (as high as kStackUp above its ridge, less where
     // its crown would rise too far above the rectangle; below kStackLeast there is no room for it)
     const auto stack_of = [&](const Vol& m) {
@@ -267,11 +300,11 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
         Vol o;
         o.role = Plan::office;
         o.top = s.f[2] < 0.5 ? Plan::hip : Plan::gable_x;
-        o.pitch = kOfficePitch;
+        o.pitch = K.office_pitch;
         o.x0 = s.office_side == 0 ? mx0 - wo : mx1, o.x1 = o.x0 + wo;
         o.y1 = ym1, o.y0 = ym1 - std::min(m.y1 - m.y0, std::max(kOfficeD, down8(kOfficeD + 1.5 * s.f[3])));
         o.floors = s.storeys >= 2 ? 2 : 1;
-        o.zw = o.floors == 2 ? kOfficeTwo : kOfficeOne;
+        o.zw = o.floors == 2 ? K.office_two : K.office_one;
         o.wall = 0;  // brick, whatever the hall
         o.roof = s.f[4] < 0.6 ? 2 : s.roof;
         return o;
@@ -280,7 +313,7 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
         Vol l;
         l.role = Plan::lean;
         l.top = lean_side == 0 ? Plan::lean_w : Plan::lean_e;
-        l.pitch = kLeanPitch;
+        l.pitch = K.lean_pitch;
         l.x0 = lean_side == 0 ? mx0 - wl : mx1, l.x1 = l.x0 + wl;
         l.y1 = ym1, l.y0 = ym1 - std::max(2.0, down8((m.y1 - m.y0) * (0.6 + 0.4 * s.f[5])));
         l.zw = m.zw - 0.25;  // (its high side, under the main eaves)
@@ -292,7 +325,7 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
         Vol e;
         e.role = Plan::entrance;
         e.top = Plan::gable_y;
-        e.pitch = kEntrancePitch;
+        e.pitch = K.entrance_pitch;
         const double we = std::min(down4(kEntranceW + 0.5 * s.f[6]), m.x1 - m.x0 - 1.5);
         const double xc = (m.x0 + m.x1) / 2;
         e.x0 = xc - we / 2, e.x1 = xc + we / 2, e.y1 = H;
@@ -372,9 +405,12 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
     bool shade_out = false;
     for (const Vol& v : P.volumes) {
         if (v.x0 - kOv < -1e-9 || v.x1 + kOv > W + 1e-9 || v.y1 > H + 1e-9 || top_row(V, v) < -1e-9) return Fit::no;
+        // (to the south too: no hall of the classic architecture comes near it; one of high walls under a steep roof does)
+        if (south_reach(V, v) > H + kShadowRoom + 1e-9) return Fit::no;
         if (east_reach(V, v) > reach) shade_out = true;
     }
     if (P.stack.top < 0) return Fit::no;
+    if (V.row(V.shadow(V3{0, P.stack.y + P.stack.crown, P.stack.top})) > H + kShadowRoom + 1e-9) return Fit::no;
     if (P.stack.x + P.stack.crown + east * P.stack.top > reach) shade_out = true;
     if (shade_out) return Fit::shadow;
     // ---- the door: in the middle of the main front, or of the entrance block before it; a canopy over it
@@ -441,6 +477,7 @@ namespace {
 bool plan_of(const Building& b, Plan& P) {
     FeatureRng rng(b.seed, salt("hall_plan"));
     Spec s;
+    s.architecture = b.architecture;
     s.w = b.w, s.h = b.h;
     s.storeys = b.storeys == 1 ? 2 : 1;
     s.shape = std::clamp(b.shape, 0, 3);
@@ -494,6 +531,7 @@ bool plan_of(const Building& b, Plan& P) {
 
 HallPlan plan_hall(const Building& b) {
     Plan P;
+    const Nums K(b.architecture);
     if (!plan_of(b, P)) {
         // nothing fits (a rectangle the kind refuses): the main hall as small as it comes, as far as it goes
         Building least = b;
@@ -501,8 +539,10 @@ HallPlan plan_hall(const Building& b) {
         if (!plan_of(least, P)) {
             P = Plan{};
             P.w = b.w, P.h = b.h;
+            P.architecture = b.architecture;
+            P.door_w = K.door_w, P.door_h = K.door_h;
             Vol m;
-            m.x0 = kOv, m.x1 = std::max(kOv + 1, b.w - kOv), m.y1 = b.h, m.y0 = b.h - kHallLeast, m.zw = kHallOne, m.pitch = kPitch;
+            m.x0 = kOv, m.x1 = std::max(kOv + 1, b.w - kOv), m.y1 = b.h, m.y0 = b.h - kHallLeast, m.zw = K.one, m.pitch = K.pitch;
             P.volumes.push_back(m);
             P.door = (m.x0 + m.x1) / 2;
             Plan::Front f;
@@ -542,9 +582,9 @@ HallPlan plan_hall(const Building& b) {
             // about the door: bays from the door's bay out, each a metre, inside the span (the half of the main front
             // that its mirror image takes is laid out by it, about the door)
             for (int i = 0; i < 16; ++i) {
-                const double off = kDoorBay / 2 + kBay * (i + 0.5);
+                const double off = K.door_bay / 2 + K.bay * (i + 0.5);
                 for (const double x : {P.door - off, P.door + off})
-                    if (x - kBay / 2 >= fr.x0 + 0.25 - 1e-9 && x + kBay / 2 <= fr.x1 - 0.25 + 1e-9) fr.slot.push_back(x);
+                    if (x - K.bay / 2 >= fr.x0 + 0.25 - 1e-9 && x + K.bay / 2 <= fr.x1 - 0.25 + 1e-9) fr.slot.push_back(x);
             }
             std::sort(fr.slot.begin(), fr.slot.end());
             // the rhythm about the door: a row of rule 90 or 150 over the bays of both sides, its own mirror image
@@ -559,7 +599,7 @@ HallPlan plan_hall(const Building& b) {
             for (int i = 0; i < n; ++i) {
                 // (the bay's place in the row: counted out from the door on its side)
                 const double x = fr.slot[static_cast<std::size_t>(i)];
-                const int out = static_cast<int>(std::lround((std::fabs(x - P.door) - kDoorBay / 2 - kBay / 2) / kBay));
+                const int out = static_cast<int>(std::lround((std::fabs(x - P.door) - K.door_bay / 2 - K.bay / 2) / K.bay));
                 const int at = x < P.door ? half - 1 - out : half + out;
                 fr.window[static_cast<std::size_t>(i)] = row[static_cast<std::size_t>(std::clamp(at, 0, 2 * half - 1))];
                 fr.lit[static_cast<std::size_t>(i)] = lamps[static_cast<std::size_t>(std::clamp(at, 0, 2 * half - 1))];
@@ -989,6 +1029,7 @@ void lunette(const World& w, Flat& p, int cx, int r, int bottom, bool lit) {
 Flat draw_front(const World& w, int volume) {
     const Scale& S = w.S;
     const Plan& P = w.P;
+    const Nums K(P.architecture);
     const Vol& v = P.volumes[static_cast<std::size_t>(volume)];
     const double T = w.T();
     const FaceGeo g = face_of(w, v);
@@ -1028,7 +1069,7 @@ Flat draw_front(const World& w, int volume) {
             const uint64_t id = hash3(seed, static_cast<int64_t>(i), cx);
             const bool lit = w.dusk && fr.lit[i];
             if (v.role == Plan::main) {
-                const int half = static_cast<int>(std::lround(kArchHalf * T)), top = H - rows_m(w, v.zw - kArchHead), bottom = H - rows_m(w, kArchSill);
+                const int half = static_cast<int>(std::lround(K.arch_half * T)), top = H - rows_m(w, v.zw - K.arch_head), bottom = H - rows_m(w, K.arch_sill);
                 if (fr.window[i]) {
                     stone_arch(w, p, cx, half, top, v.wall == 1);
                     arched_window(w, p, cx, half, top, bottom, lit, reveal_stuff, id);
@@ -1075,6 +1116,7 @@ Paint stack_flue(const Scale& S, const Surf& f) {
 
 void draw_hall(const Scale& S, Pic& p, const Building& s, const Tint& tint, int weather, int frame, bool front_shade) {
     const Plan P = plan_hall(s);
+    const Nums K(P.architecture);
     const World w(S, s, P, tint, weather, frame);
     const double T = S.T;
     const Projection& V = w.V;
@@ -1151,7 +1193,7 @@ void draw_hall(const Scale& S, Pic& p, const Building& s, const Tint& tint, int 
         const Plan::Lantern& l = P.lantern;
         Roof r;
         r.kind = Roof::gable_x;
-        r.x0 = l.x0 * T, r.x1 = l.x1 * T, r.y0 = l.y0 * T, r.y1 = l.y1 * T, r.zw = l.zw * T, r.pitch = kPitch, r.over = S.d(2), r.thick = S.d(2.5);
+        r.x0 = l.x0 * T, r.x1 = l.x1 * T, r.y0 = l.y0 * T, r.y1 = l.y1 * T, r.zw = l.zw * T, r.pitch = K.pitch, r.over = S.d(2), r.thick = S.d(2.5);
         const int post = S.px(24), slat = S.pick(2, 3, 3);
         add_walls(so, r, (ridge_z(P.volumes[0]) - 0.5) * T, [&](const Surf& f) -> Paint {
             if (f.face != Face::south) return Paint{kTinDark, 3};
@@ -1182,7 +1224,7 @@ void draw_hall(const Scale& S, Pic& p, const Building& s, const Tint& tint, int 
             case Roof::gable_x: so.lying(V3{X0, yc, zr}, V3{X1, yc, zr}, cap_r, cap_skin(ramp)); break;
             case Roof::gable_y: so.lying(V3{xc, Y0, zr}, V3{xc, Y1, zr}, cap_r, cap_skin(ramp)); break;
             case Roof::hip: {
-                const double X = X1 - X0, Y = Y1 - Y0, h = std::min(X, Y) / 2, z0 = ze - cap_sink, in = 1.5 * cap_r / std::sqrt(2.0 + r.pitch * r.pitch);
+                const double X = X1 - X0, Y = Y1 - Y0, h = std::min(X, Y) / 2, z0 = ze - cap_sink, in = hip_cap_step(cap_r, r.pitch);
                 const auto hip = [&](double cx, double cy, double ex, double ey) {
                     const double sx = ex > cx ? 1 : -1, sy = ey > cy ? 1 : -1;
                     so.rod(V3{cx + sx * in, cy + sy * in, z0 + r.pitch * in}, V3{ex, ey, zr}, cap_r, cap_skin(ramp));
@@ -1222,7 +1264,7 @@ void draw_hall(const Scale& S, Pic& p, const Building& s, const Tint& tint, int 
     if (P.lantern.has) {
         Roof r;
         r.kind = Roof::gable_x;
-        r.x0 = P.lantern.x0 * T, r.x1 = P.lantern.x1 * T, r.y0 = P.lantern.y0 * T, r.y1 = P.lantern.y1 * T, r.zw = P.lantern.zw * T, r.pitch = kPitch, r.over = S.d(2),
+        r.x0 = P.lantern.x0 * T, r.x1 = P.lantern.x1 * T, r.y0 = P.lantern.y0 * T, r.y1 = P.lantern.y1 * T, r.zw = P.lantern.zw * T, r.pitch = K.pitch, r.over = S.d(2),
         r.thick = S.d(2.5);
         caps_of(r, cap_ramp(P.volumes[0].roof), 50);
     }
@@ -1317,7 +1359,7 @@ void draw_hall(const Scale& S, Pic& p, const Building& s, const Tint& tint, int 
                 if (std::fabs(fr.x0 - v.x0) < 1e-9) at.push_back(v.x0);
                 if (std::fabs(fr.x1 - v.x1) < 1e-9) at.push_back(v.x1 - kPilaster);
                 for (int k = 0; k < 16; ++k)
-                    for (const double c : {P.door - kDoorBay / 2 - k * kBay, P.door + kDoorBay / 2 + k * kBay})
+                    for (const double c : {P.door - K.door_bay / 2 - k * K.bay, P.door + K.door_bay / 2 + k * K.bay})
                         if (c - kPilaster / 2 >= fr.x0 + kPilaster - 1e-9 && c + kPilaster / 2 <= fr.x1 - kPilaster + 1e-9) at.push_back(c - kPilaster / 2);
                 std::sort(at.begin(), at.end());
                 const double zp = kPlinth * T, zc = (v.zw - kCornice) * T;
@@ -1342,7 +1384,7 @@ void draw_hall(const Scale& S, Pic& p, const Building& s, const Tint& tint, int 
                 // the sills of the tall windows
                 for (std::size_t i = 0; i < fr.slot.size(); ++i) {
                     if (!fr.window[i]) continue;
-                    const double cx = fr.slot[i] * T, half = kArchHalf * T + S.d(2), zt = static_cast<double>(rows_m(w, kArchSill));
+                    const double cx = fr.slot[i] * T, half = K.arch_half * T + S.d(2), zt = static_cast<double>(rows_m(w, K.arch_sill));
                     so.box(V3{cx - half, y1, zt - S.pick(1.0, 1.25, 2.0)}, V3{cx + half, y1 + S.pick(0.5, 1.0, 1.25), zt}, stone);
                 }
             } else if (v.role == Plan::office) {
@@ -1447,15 +1489,16 @@ void draw_hall_part(const Scale& S, Pic& p, const Building& s, const Tint& tint,
 // the same at every size, and for every seed. Remembered: it is asked often, of few rectangles.)
 bool hall_fits(const Building& b) {
     static std::mutex lock;
-    static std::map<int, bool> known;
+    static std::map<std::pair<int, int>, bool> known;  // (by the architecture, and the rectangle with the choices)
     const int storeys = b.storeys == 1 ? 2 : 1, shape = std::clamp(b.shape, 0, 3);
-    const int key = ((b.w * 64 + b.h) * 3 + storeys) * 4 + shape;
+    const std::pair<int, int> key{b.architecture, ((b.w * 64 + b.h) * 3 + storeys) * 4 + shape};
     {
         const std::lock_guard<std::mutex> hold(lock);
         const auto it = known.find(key);
         if (it != known.end()) return it->second;
     }
     Spec sp;
+    sp.architecture = b.architecture;
     sp.w = b.w, sp.h = b.h, sp.storeys = storeys, sp.shape = shape;
     bool ok = false;
     Plan P;
@@ -1544,6 +1587,7 @@ std::string refuse_hall(const Scale&, const Building& b) {
 
 std::vector<BuildingOpening> hall_openings(const Scale& S, const Building& s) {
     const Plan P = plan_hall(s);
+    const Nums K(P.architecture);
     const double T = S.T;
     const Projection V = standing_view(P.h * T);
     std::vector<BuildingOpening> out;
@@ -1562,8 +1606,8 @@ std::vector<BuildingOpening> hall_openings(const Scale& S, const Building& s) {
             if (!fr.window[i]) continue;
             const int cx = static_cast<int>(std::lround(fr.slot[i] * T));
             if (v.role == Plan::main) {
-                const int half = static_cast<int>(std::lround(kArchHalf * T));
-                out.push_back({false, cx - half, foot - rows(v.zw - kArchHead), cx + half, foot - rows(kArchSill)});
+                const int half = static_cast<int>(std::lround(K.arch_half * T));
+                out.push_back({false, cx - half, foot - rows(v.zw - K.arch_head), cx + half, foot - rows(K.arch_sill)});
             } else if (v.role == Plan::office) {
                 const int half = S.pick(4, 6, 8);
                 out.push_back({false, cx - half, foot - rows(1.875), cx + half, foot - rows(0.75)});

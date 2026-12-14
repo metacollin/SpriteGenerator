@@ -58,7 +58,9 @@
 #include <cstddef>
 #include <cstdlib>
 #include <functional>
+#include <array>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -75,47 +77,106 @@ namespace {
 using Plan = HousePlan;
 using Vol = HousePlan::Volume;
 
-const double kP = kHousePitch, kOv = kHouseOver, kT = kHouseThick;
 // How far a shadow may fall beyond the rectangle (building_reach, in tiles: metres across), less its fringe.
 const double kShadowRoom = kBuildingReach / 32.0 - 0.125;
-// The pitch of the roofs of towers.
-const double kTowerPitch = 1.75;
-// A chimney: its width, its depth, how far it rises above the ridge.
-const double kChimneyW = 0.375, kChimneyD = 0.5, kChimneyUp = 0.4375;
-// A porch: its width, how far it stands out before the front, the top of its posts.
-const double kPorchW = 1.25, kPorchDeep = 1.5, kPorchTop = 54.0 / 32;
-// The proportions on the ground, north and south: the least depth of the main block, and the most (of one storey, of
-// two); how far wings toward the street stand out before it at the least, and how much further they may; how far a
-// wing behind reaches back at the least, and how much further the seed may take it, and how far a lower one may have
-// to reach to show above the main roof before it is made as high as the main block; the least depth of an annex, and
-// how far one may stand back from the front.
-const double kMainLeast = 2.5, kMainMost1 = 4.5, kMainMost2 = 4.0;
-const double kWingsOut = 2.0, kWingsMore = 2.5;
-const double kBehindLeast = 1.5, kBehindMore = 1.5, kBehindFar = 5.0;
-const double kAnnexLeast = 2.5, kAnnexBack = 0.5;
 // How far above the main roof a wing behind shows at the least, in tiles of the screen (a wing behind that shows less
 // reads as a small peak over the main ridge, and the grammar leaves it out).
 const double kBehindShows = kHouseBehindShows;
-// A dormer: the width of its front between its cheeks, how far back from the main front it stands on the slope, how
-// high its front rises above the slope, how far apart dormers stand in a row; how far its ridge stays under the ridge of
-// the roof it stands on.
-const double kDormerW = 0.625, kDormerBack = 0.125, kDormerH = 0.5, kDormerGap = 1.5, kDormerUnder = 0.25;
+// A dormer: how far back from the main front it stands on the slope; how far its ridge stays under the ridge of the roof
+// it stands on.
+const double kDormerBack = 0.125, kDormerUnder = 0.25;
 // How far a second chimney stands from the first at the least.
 const double kChimneysApart = 1.25;
+
+// Where a draw r (0 to 1) falls among weights: the share of the first k of them, as a threshold to nine places (so
+// that the classic weights give the thresholds houses always had: 0.4 and 0.7, 0.34 and 0.68 ...).
+template <std::size_t N>
+double share_of(const std::array<double, N>& w, std::size_t k) {
+    double total = 0, first = 0;
+    for (std::size_t i = 0; i < N; ++i) total += w[i], first += i < k ? w[i] : 0.0;
+    return total > 0 ? std::round(first / total * 1e9) / 1e9 : 1.0;
+}
+// Which of the weights a draw r (0 to 1) takes.
+template <std::size_t N>
+int pick_of(const std::array<double, N>& w, double r) {
+    for (std::size_t k = 1; k < N; ++k)
+        if (r < share_of(w, k)) return static_cast<int>(k) - 1;
+    return static_cast<int>(N) - 1;
+}
+
+// The numbers of a house's architecture (see architecture.hpp) as the plan and the drawing use them: the record's, and
+// what follows from them. In the classic architecture each is what it was when it was a constant here.
+struct Nums {
+    const ArchitectureRecord& A;
+    int architecture;
+    // The pitch of the roofs, the reach of their eaves and their thickness; the top of the walls of one storey, of two.
+    double pitch, over, thick, one, two;
+    // The pitch of the roofs of towers.
+    double tower_pitch;
+    // A chimney: its width, its depth, how far it rises above the ridge; how far from a gable end its middle stands.
+    double chimney_w, chimney_d, chimney_up, chimney_end;
+    // A porch: its width, how far it stands out before the front, the top of its posts.
+    double porch_w, porch_deep, porch_top;
+    // The proportions on the ground, north and south: the least depth of the main block, and the most (of one storey, of
+    // two); how far wings toward the street stand out before it at the least, and how much further they may; how far a
+    // wing behind reaches back at the least, and how much further the seed may take it, and how far a lower one may have
+    // to reach to show above the main roof before it is made as high as the main block; the least depth of an annex, and
+    // how far one may stand back from the front; the top of the walls of an annex at the least.
+    double main_least, main_most1, main_most2;
+    double wings_out, wings_more;
+    double behind_least, behind_more, behind_far;
+    double annex_least, annex_back, annex_wall;
+    // A dormer: the width of its front between its cheeks, how high its front rises above the slope, how far apart
+    // dormers stand in a row.
+    double dormer_w, dormer_h, dormer_gap;
+    // Heights on a front, up from its foot, in pixels at tiles of 32 (see rows_of): the tops and the bottoms of the
+    // windows of the ground floor and of the upper floor; of the slits of a tower; the top of the door; the top of the
+    // ground floor; the plinth.
+    double low_top, low_bottom, high_top, high_bottom;
+    double slit_low_top, slit_low_bottom, slit_high_top, slit_high_bottom;
+    double door_top, floor_top, plinth;
+    // The places for windows: from one to the next; the wall each needs either side of its middle; the wall a door needs
+    // either side of its middle; the stretch of the main front that shows beside a wing at the least, and either side of
+    // the wing of a T; how much deeper than a wing is wide the main block must be for a wing as high as it to run into
+    // its roof under its ridge.
+    double bay, clear, door_clear, stretch, stretch_t, under;
+    // Whether shutters fit between two windows; whether a canopy fits over the door under the top of its storey (else
+    // the door has a hood).
+    bool shutters_fit, canopy_fits;
+    Nums(const ArchitectureRecord& a, int number)
+        : A(a), architecture(number), pitch(a.house.pitch), over(a.house.eaves), thick(a.house.thick), one(a.house.storey), two(a.house.storey + a.house.upper),
+          tower_pitch(a.tower.pitch), chimney_w(a.chimney.w), chimney_d(a.chimney.d), chimney_up(a.chimney.rise), chimney_end(a.chimney.w / 2 + 0.125),
+          porch_w(a.porch.width), porch_deep(a.porch.out), porch_top(a.house.door_h + 0.1875),
+          main_least(a.main.least), main_most1(a.main.most), main_most2(a.main.two), wings_out(a.wing.out), wings_more(a.wing.more),
+          behind_least(a.behind.back), behind_more(a.behind.more), behind_far(a.behind.far), annex_least(a.annex.depth), annex_back(a.annex.back),
+          annex_wall(a.house.storey - 0.25), dormer_w(a.dormer.w), dormer_h(a.dormer.h), dormer_gap(a.dormer.gap),
+          low_top((a.house.sill + a.house.window_h) * 32.0), low_bottom(a.house.sill * 32.0),
+          high_top((a.house.storey + a.upper.sill + a.upper.window_h) * 32.0), high_bottom((a.house.storey + a.upper.sill) * 32.0),
+          slit_low_top((a.tower.slit_sill + a.tower.slit_h) * 32.0), slit_low_bottom(a.tower.slit_sill * 32.0),
+          slit_high_top((a.house.storey + a.upper.sill + a.tower.slit_h) * 32.0), slit_high_bottom((a.house.storey + a.upper.sill) * 32.0),
+          door_top(a.house.door_h * 32.0), floor_top(a.house.storey * 32.0), plinth(a.house.plinth * 32.0),
+          bay(a.house.bay), clear(a.house.clear), door_clear(std::max(a.house.clear, a.house.door_w / 2 + 0.0625)), stretch(2 * a.house.clear + 0.5),
+          stretch_t(a.house.clear + 0.375), under(std::ceil(0.5 / a.house.pitch * 8.0 - 1e-9) / 8.0),
+          shutters_fit(std::max(a.house.window_w, a.upper.window_w) + 0.45 <= a.house.bay + 1e-9), canopy_fits(a.house.door_h + 0.3125 <= a.house.storey + 1e-9) {}
+    double storey_top(int storeys) const { return storeys >= 2 ? two : one; }
+};
+
+// The numbers of the architecture of that number, made once and kept: the reference stays good.
+const Nums& nums_of(int architecture) {
+    static std::mutex lock;
+    static std::map<int, std::unique_ptr<Nums>> known;
+    const std::lock_guard<std::mutex> hold(lock);
+    std::unique_ptr<Nums>& n = known[architecture];
+    if (!n) n = std::make_unique<Nums>(architecture_record(architecture), architecture);
+    return *n;
+}
 
 double q8(double v) { return std::round(v * 8.0) / 8.0; }
 double down8(double v) { return std::floor(v * 8.0 + 1e-9) / 8.0; }
 double down4(double v) { return std::floor(v * 4.0 + 1e-9) / 4.0; }
-double storey_top(int storeys) { return storeys >= 2 ? kTwoStoreys : kOneStorey; }
 bool has(const std::vector<int>& parts, int part) { return std::find(parts.begin(), parts.end(), part) != parts.end(); }
 
 // ============================================================ the plan ==
-
-// Heights on a front, up from its foot, in pixels at tiles of 32: the tops and the bottoms of the windows of the ground
-// floor and of the upper floor; of the slits of a tower; the top of the door; the top of the ground floor; the plinth.
-const int kLowTop = 46, kLowBottom = 22, kHighTop = 100, kHighBottom = 78;
-const int kSlitLowTop = 50, kSlitLowBottom = 24, kSlitHighTop = 104, kSlitHighBottom = 78;
-const int kDoorTop = 48, kFloorTop = 64, kPlinth = 8;
 
 // The rows of the screen that a run up a slope of `pitch` rises, for each metre of it: on a slope that faces the
 // south (back, and up), and on one that faces the north (forward, and up: the rows go down the screen where the slope
@@ -126,19 +187,19 @@ double north_rows(const Projection& V, double pitch) { return V.rows_back(1.0) -
 // What a volume's roof rises to (the point of a tower's), in metres.
 double ridge_z(const Vol& v) {
     switch (v.top) {
-        case Plan::gable_x: return v.zw + kT + v.pitch * (v.y1 - v.y0) / 2;
-        case Plan::gable_y: return v.zw + kT + v.pitch * (v.x1 - v.x0) / 2;
-        case Plan::hip: return v.zw + kT + v.pitch * std::min(v.x1 - v.x0, v.y1 - v.y0) / 2;
+        case Plan::gable_x: return v.zw + v.thick + v.pitch * (v.y1 - v.y0) / 2;
+        case Plan::gable_y: return v.zw + v.thick + v.pitch * (v.x1 - v.x0) / 2;
+        case Plan::hip: return v.zw + v.thick + v.pitch * std::min(v.x1 - v.x0, v.y1 - v.y0) / 2;
         case Plan::lean_e:
-        case Plan::lean_w: return v.zw + kT;
-        default: return v.zw + kT + v.pitch * (v.x1 - v.x0) / 2;
+        case Plan::lean_w: return v.zw + v.thick;
+        default: return v.zw + v.thick + v.pitch * (v.x1 - v.x0) / 2;
     }
 }
 
 // The eaves of a volume's roof: the height of its outer surface over the line of its eaves.
 double eaves_z(const Vol& v) {
-    if (v.top == Plan::lean_e || v.top == Plan::lean_w) return v.zw + kT - v.pitch * (v.x1 - v.x0 + kOv);
-    return v.zw + kT - v.pitch * kOv;
+    if (v.top == Plan::lean_e || v.top == Plan::lean_w) return v.zw + v.thick - v.pitch * (v.x1 - v.x0 + v.over);
+    return v.zw + v.thick - v.pitch * v.over;
 }
 
 // The top of the cap on a volume's ridge (a lean-to has none; the point of a tower's roof is its own).
@@ -150,7 +211,7 @@ double cap_z(const Vol& v) {
 // The highest row of the screen that a volume reaches (in tiles of the rectangle, in the view V): the higher of the back
 // of its eaves and its ridge with its cap (a gable to the front, a lean-to: the back of its ridge).
 double top_row(const Projection& V, const Vol& v) {
-    const double back = v.y0 - kOv, middle = (v.y0 + v.y1) / 2;
+    const double back = v.y0 - v.over, middle = (v.y0 + v.y1) / 2;
     switch (v.top) {
         case Plan::gable_y:
         case Plan::lean_e:
@@ -162,11 +223,11 @@ double top_row(const Projection& V, const Vol& v) {
 // How far east its shadow reaches, in the light of the view V: the most of x + 0.4 z over its roof.
 double east_reach(const Projection& V, const Vol& v) {
     const double east = -V.to_light().x;  // (columns east for each metre up)
-    const double X1 = v.x1 + kOv, ze = eaves_z(v), zr = cap_z(v);
+    const double X1 = v.x1 + v.over, ze = eaves_z(v), zr = cap_z(v);
     switch (v.top) {
         case Plan::gable_x: return X1 + east * zr;
         case Plan::hip: {
-            const double X = v.x1 - v.x0 + 2 * kOv, Y = v.y1 - v.y0 + 2 * kOv;
+            const double X = v.x1 - v.x0 + 2 * v.over, Y = v.y1 - v.y0 + 2 * v.over;
             return std::max(X1 + east * ze, X1 - std::min(X, Y) / 2 + east * zr);
         }
         case Plan::gable_y: return std::max(X1 + east * ze, (v.x0 + v.x1) / 2 + east * zr);
@@ -176,8 +237,27 @@ double east_reach(const Projection& V, const Vol& v) {
     }
 }
 
+// How far south its shadow reaches, in the light of the view V: the lowest row of the screen that the shadow of its
+// roof falls on (of the front of its eaves, of the front end of a ridge, of a point).
+double south_reach(const Projection& V, const Vol& v) {
+    const auto row = [&](double y, double z) { return V.row(V.shadow(V3{0, y, z})); };
+    const double Y1 = v.y1 + v.over, ze = eaves_z(v), zr = cap_z(v);
+    switch (v.top) {
+        case Plan::gable_x: return std::max(row(Y1, ze), row((v.y0 + v.y1) / 2, zr));
+        case Plan::hip: {
+            const double X = v.x1 - v.x0 + 2 * v.over, Y = v.y1 - v.y0 + 2 * v.over;
+            return std::max(row(Y1, ze), row(Y1 - std::min(X, Y) / 2, zr));
+        }
+        case Plan::gable_y:
+        case Plan::lean_e:
+        case Plan::lean_w: return row(Y1, zr);
+        default: return std::max(row(Y1, ze), row((v.y0 + v.y1) / 2, zr));
+    }
+}
+
 // What the seed and the choices make of a house, before its proportions are laid out.
 struct Spec {
+    int architecture = 0;
     int w = 5, h = 6;
     int storeys = 1, shape = 0, plan = 0;
     std::vector<int> parts;
@@ -185,6 +265,9 @@ struct Spec {
     int wing_side = 0, annex_side = 1, tower_side = 0;  // 0 west, 1 east
     bool door_on_wing = false, round = true;
     double f[16] = {};  // how much of the room each proportion takes, 0 to 1 (0: the least)
+    // The door set to one side of its front: toward the west (below 0) or the east (above), so much of the bays there
+    // are for it on that side (0: where it stands in every house of the classic architecture, in the middle).
+    double aside = 0;
 };
 
 // The spans of a front that show: [x0, x1) less what stands before it.
@@ -210,29 +293,38 @@ enum class Fit { ok, no, shadow };
 Fit lay_out(const Spec& s, double squeeze, Plan& P) {
     P = Plan{};
     P.w = s.w, P.h = s.h, P.plan = s.plan, P.parts = s.parts;
+    P.architecture = s.architecture;
+    const Nums& K = nums_of(s.architecture);
+    const ArchitectureRecord& A = K.A;
+    // (a volume of this house, before it is placed: under a roof of the house's pitch, eaves and thickness)
+    Vol blank;
+    blank.pitch = K.pitch, blank.over = K.over, blank.thick = K.thick;
     // (in the view of houses, in tiles of the rectangle: across, its columns; down it, the ground under it, its front
     // edge at y = H)
     const Projection V = standing_view(s.h);
     const double W = s.w, H = V.ground(0, s.h).y;
+    // (the lowest row a shadow may fall on: the reach below the front edge. No house of the classic architecture
+    // comes near it; one of tall walls under a steep roof does)
+    const double south = s.h + kShadowRoom + 1e-9;
     const bool sym = s.plan == 2 || s.plan == 3;
     const bool behind = has(s.parts, kBehind), annex = has(s.parts, kAnnex), porch = has(s.parts, kPorch), turret = has(s.parts, kTurret);
     if (turret && (sym || s.plan == 4)) return Fit::no;
     if (turret && s.plan == 1 && s.tower_side == s.wing_side) return Fit::no;
-    const double zm = storey_top(s.storeys);
+    const double zm = K.storey_top(s.storeys);
     // ---- across: the room of the main block, between its annexes and its tower
-    double left = kOv, right = W - kOv;
-    const double wa = std::max(1.25, down4(1.25 + 0.5 * s.f[7]));
+    double left = K.over, right = W - K.over;
+    const double wa = std::max(A.annex.width, down4(A.annex.width + A.annex.wider * s.f[7]));
     if (annex) {
         if (sym) left += wa, right -= wa;
         else if (s.annex_side == 0) left += wa;
         else right -= wa;
     }
     const bool towered = s.plan == 4 || turret;
-    const double rt = !towered ? 0.0 : (s.plan == 4 ? down8(0.75 + 0.25 * s.f[10]) : 0.5 + (s.f[10] < 0.5 ? 0.0 : 0.125));
+    const double rt = !towered ? 0.0 : (s.plan == 4 ? down8(A.tower.radius + A.tower.wider * s.f[10]) : A.turret.radius + (s.f[10] < 0.5 ? 0.0 : A.turret.wider));
     if (towered) {
         if (annex && s.annex_side == s.tower_side) return Fit::no;
-        if (s.tower_side == 0) left = std::max(left, rt + kOv);
-        else right = std::min(right, W - rt - kOv);
+        if (s.tower_side == 0) left = std::max(left, rt + K.over);
+        else right = std::min(right, W - rt - K.over);
     }
     right -= squeeze;
     if (sym) {
@@ -241,58 +333,87 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
         left = m, right = W - m;
     }
     const double room = right - left;
-    const double ww_min = 1.75;
-    double wm_min = 2.5;
-    if (s.plan == 1) wm_min = ww_min + kOv + 1.5;
-    if (s.plan == 2) wm_min = ww_min + 2 * (kOv + 0.875);
-    if (s.plan == 3) wm_min = 2 * (ww_min + kOv) + 1.5;
+    const double ww_min = A.wing.width;
+    double wm_min = A.main.width;
+    if (s.plan == 1) wm_min = ww_min + K.over + K.stretch;
+    if (s.plan == 2) wm_min = ww_min + 2 * (K.over + K.stretch_t);
+    if (s.plan == 3) wm_min = 2 * (ww_min + K.over) + K.stretch;
     if (room < wm_min - 1e-9) return Fit::no;
     const bool door_on_wing = s.plan == 2 || (s.plan == 1 && s.door_on_wing);
     // ---- what stands before the main block's front: wings, the tower, a porch
     const bool front_wings = s.plan >= 1 && s.plan <= 3;
     double front_min = 0, front_max = 0;
-    if (front_wings) front_min = kWingsOut + (porch && door_on_wing ? kPorchDeep : 0.0), front_max = front_min + kWingsMore;
+    if (front_wings) front_min = K.wings_out + (porch && door_on_wing ? K.porch_deep : 0.0), front_max = front_min + K.wings_more;
     if (towered) front_min = std::max(front_min, rt);
-    if (porch && !door_on_wing) front_min = std::max(front_min, kPorchDeep);
+    if (porch && !door_on_wing) front_min = std::max(front_min, K.porch_deep);
     front_max = std::max(front_max, front_min);
     // the main block, wm wide and dm deep, `front` behind the front edge of the rectangle
     const Plan::Top main_top = s.shape == 0 ? Plan::gable_x : (s.shape == 1 ? Plan::hip : Plan::gable_y);
     const auto main_block = [&](double wm_, double dm_, double front_) {
-        Vol v;
+        Vol v = blank;
         v.role = Plan::main;
         v.top = main_top;
         v.x0 = 0, v.x1 = wm_, v.y1 = H - front_, v.y0 = H - front_ - dm_, v.zw = zm, v.storeys = s.storeys;
         return v;
     };
+    // where the chimney stands on the main ridge, north and south (on a gable to the front, along its ridge)
+    const auto chimney_y = [&](const Vol& m) { return m.top == Plan::gable_y ? q8(m.y0 + 0.75 + std::max(0.0, (m.y1 - m.y0) - 2.0) * 0.4 * s.f[14]) : (m.y0 + m.y1) / 2; };
+    // a tower at the main block's front corner: a storey or so above the main eaves, its point a quarter above the main
+    // ridge, its walls half a metre above the main eaves at the least; no higher than lets its point stay on the screen
+    // (its walls below 0: there is no room for it)
+    const double tower_rise = s.plan == 4 ? A.tower.rise + A.tower.more * s.f[11] : A.turret.rise + A.turret.more * s.f[11];
+    const auto tower_of = [&](const Vol& m) {
+        Vol t = blank;
+        t.role = Plan::tower;
+        t.top = s.round ? Plan::cone : Plan::pyramid;
+        t.pitch = K.tower_pitch;
+        const double cx = s.tower_side == 0 ? m.x0 : m.x1, cy = m.y1;
+        t.x0 = cx - rt, t.x1 = cx + rt, t.y0 = cy - rt, t.y1 = cy + rt;
+        const double least = std::max(zm + 0.5, std::ceil((ridge_z(m) + 0.25 - K.thick - K.tower_pitch * rt) * 8.0 - 1e-9) / 8.0);
+        const double most = down8(V.height_of_rows(V.row(V3{0, cy, 0})) - K.thick - K.tower_pitch * rt);
+        t.zw = least > most + 1e-9 ? -1.0 : std::min(std::max(down8(zm + tower_rise), least), most);
+        t.storeys = t.zw >= K.two ? 2 : 1;
+        t.wall = s.wall, t.roof = s.roof;
+        return t;
+    };
     // the main block: as wide as the room, or a little less (a garden at its side); a quarter of a metre at a time, so
     // that its middle is on an eighth. A gable to the front rises with its width: no wider than lets the back of its
-    // ridge stay on the screen over the least of the main block and of what stands before it.
-    double wm = std::max(down4(wm_min + 0.24), down4(room - std::min(room - wm_min, 1.0) * s.f[0]));
+    // ridge stay on the screen over the least of the main block and of what stands before it, and with it the top of
+    // its chimney and the point of its tower, which rise with the ridge (in the classic architecture the ridge alone
+    // decides: they have room where it has); and no wider than lets the shadow of its ridge fall within the reach to
+    // the south.
+    const auto gable_shows = [&](double wide) {
+        const Vol m = main_block(wide, K.main_least, front_min);
+        if (top_row(V, m) < -1e-9 || south_reach(V, m) > south) return false;
+        if (V.row(V3{0, chimney_y(m) - K.chimney_d / 2, ridge_z(m) + K.chimney_up}) < -0.5) return false;
+        return !towered || tower_of(m).zw >= 0;
+    };
+    double wm = std::max(down4(wm_min + 0.24), down4(room - std::min(room - wm_min, A.main.garden) * s.f[0]));
     if (s.shape == 2)
-        while (wm > wm_min - 1e-9 && top_row(V, main_block(wm, kMainLeast, front_min)) < -1e-9) wm -= 0.25;
+        while (wm > wm_min - 1e-9 && !gable_shows(wm)) wm -= 0.25;
     if (wm > room + 1e-9 || wm < wm_min - 1e-9) return Fit::no;
     const double mx0 = sym ? (W - wm) / 2 : left + down8((room - wm) * s.f[1]), mx1 = mx0 + wm;
     // ---- the wings toward the street: how wide, how high
     double ww = 0;
-    if (s.plan == 1) ww = down4(std::min(ww_min + 1.25 * s.f[3], wm - kOv - 1.5));
-    if (s.plan == 2) ww = down4(std::min(ww_min + 1.25 * s.f[3], wm - 2 * (kOv + 0.875)));
-    if (s.plan == 3) ww = down8(std::min(ww_min + 1.0 * s.f[3], (wm - 1.5) / 2 - kOv));
+    if (s.plan == 1) ww = down4(std::min(ww_min + A.wing.wider * s.f[3], wm - K.over - K.stretch));
+    if (s.plan == 2) ww = down4(std::min(ww_min + A.wing.wider * s.f[3], wm - 2 * (K.over + K.stretch_t)));
+    if (s.plan == 3) ww = down8(std::min(ww_min + std::max(0.0, A.wing.wider - 0.25) * s.f[3], (wm - K.stretch) / 2 - K.over));
     if (front_wings && ww < ww_min - 1e-9) return Fit::no;
-    const int wing_storeys = s.storeys == 2 && s.f[4] < 0.4 ? 1 : s.storeys;
-    const double zw_wing = storey_top(wing_storeys);
+    const int wing_storeys = s.storeys == 2 && s.f[4] < A.wing.lower ? 1 : s.storeys;
+    const double zw_wing = K.storey_top(wing_storeys);
     // ---- down the rectangle: the main block, a wing behind it, what stands before its front, a garden behind. Each
     // stays inside the rectangle on the screen: the highest row it reaches (the back of its eaves or of a ridge) on it.
     double wb = 0;
-    int behind_storeys = s.storeys == 2 && s.f[4] < 0.6 ? 1 : s.storeys;
-    const double reach_least = down8(kBehindLeast + kBehindMore * s.f[6]);
+    int behind_storeys = s.storeys == 2 && s.f[4] < A.behind.lower ? 1 : s.storeys;
+    const double reach_least = down8(K.behind_least + K.behind_more * s.f[6]);
     // the wing behind a main block, reaching `reach` behind it: its gable to the back, its ridge running into the main
     // roof (a gable to the front: into its back)
     const auto behind_block = [&](const Vol& m, double reach) {
-        Vol v;
+        Vol v = blank;
         v.role = Plan::behind;
         v.top = Plan::gable_y;
         v.x0 = 0, v.x1 = wb, v.y0 = m.y0 - reach, v.y1 = s.shape == 2 ? m.y0 + 0.5 : (m.y0 + m.y1) / 2;
-        v.zw = storey_top(behind_storeys), v.storeys = behind_storeys;
+        v.zw = K.storey_top(behind_storeys), v.storeys = behind_storeys;
         return v;
     };
     // how far back it reaches: the seed's way, and far enough for its roof to show kBehindShows above the main roof, so
@@ -303,49 +424,29 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
         return std::max(reach_least, std::ceil(need * 8.0 - 1e-9) / 8.0);
     };
     if (behind) {
-        wb = down4(std::min(1.75 + s.f[5], wm - 1.0));
-        if (wb < 1.5 - 1e-9) return Fit::no;
-        // (a lower one that would have to reach back further than kBehindFar is as high as the main block)
-        if (behind_storeys < s.storeys && reach_for(main_block(wm, kMainLeast, front_min)) > kBehindFar) behind_storeys = s.storeys;
+        wb = down4(std::min(A.behind.width + A.behind.wider * s.f[5], wm - 1.0));
+        if (wb < A.behind.width - 0.25 - 1e-9) return Fit::no;
+        // (a lower one that would have to reach back further than K.behind_far is as high as the main block)
+        if (behind_storeys < s.storeys && reach_for(main_block(wm, K.main_least, front_min)) > K.behind_far) behind_storeys = s.storeys;
     }
-    // where the chimney stands on the main ridge: north and south (on a gable to the front, along its ridge), and east
-    // and west (a third of the way along, two thirds, a quarter, three quarters, or at a gable end; on the axis of a
-    // house that is its own mirror image, and within the ridge of a hip)
-    const auto chimney_y = [&](const Vol& m) { return m.top == Plan::gable_y ? q8(m.y0 + 0.75 + std::max(0.0, (m.y1 - m.y0) - 2.0) * 0.4 * s.f[14]) : (m.y0 + m.y1) / 2; };
+    // where the chimney stands on the main ridge, east and west (a third of the way along, two thirds, a quarter, three
+    // quarters, or at a gable end; on the axis of a house that is its own mirror image, and within the ridge of a hip)
     const auto chimney_x = [&](const Vol& m) {
         const double mid = (m.x0 + m.x1) / 2;
         if (m.top == Plan::gable_y || sym) return mid;
         const int at = static_cast<int>(s.f[14] * 5);
         static const double kAlong[5] = {1.0 / 3, 2.0 / 3, 0.25, 0.75, 0.0};
-        double x = at == 4 ? (s.f[1] < 0.5 ? m.x0 + 0.3125 : m.x1 - 0.3125) : m.x0 + wm * kAlong[at];
+        double x = at == 4 ? (s.f[1] < 0.5 ? m.x0 + K.chimney_end : m.x1 - K.chimney_end) : m.x0 + wm * kAlong[at];
         if (m.top == Plan::hip) {
             const double half = std::max(0.0, (m.x1 - m.x0) / 2 - (m.y1 - m.y0) / 2);
             x = std::clamp(x, mid - std::max(0.0, half - 0.25), mid + std::max(0.0, half - 0.25));
         }
         return std::round(x * 16) / 16;
     };
-    // a tower at the main block's front corner: a storey or so above the main eaves, its point a quarter above the main
-    // ridge, its walls half a metre above the main eaves at the least; no higher than lets its point stay on the screen
-    // (its walls below 0: there is no room for it)
-    const double tower_rise = s.plan == 4 ? 1.25 + 0.5 * s.f[11] : 0.75 + 0.5 * s.f[11];
-    const auto tower_of = [&](const Vol& m) {
-        Vol t;
-        t.role = Plan::tower;
-        t.top = s.round ? Plan::cone : Plan::pyramid;
-        t.pitch = kTowerPitch;
-        const double cx = s.tower_side == 0 ? m.x0 : m.x1, cy = m.y1;
-        t.x0 = cx - rt, t.x1 = cx + rt, t.y0 = cy - rt, t.y1 = cy + rt;
-        const double least = std::max(zm + 0.5, std::ceil((ridge_z(m) + 0.25 - kT - kTowerPitch * rt) * 8.0 - 1e-9) / 8.0);
-        const double most = down8(V.height_of_rows(V.row(V3{0, cy, 0})) - kT - kTowerPitch * rt);
-        t.zw = least > most + 1e-9 ? -1.0 : std::min(std::max(down8(zm + tower_rise), least), most);
-        t.storeys = t.zw >= kTwoStoreys ? 2 : 1;
-        t.wall = s.wall, t.roof = s.roof;
-        return t;
-    };
     // the wing behind stands at an end of the main block or in its middle (on the axis of a house that is its own
     // mirror image), its eaves within the main block's walls: they would show beside them, under the main eaves
     const double behind_pos = sym ? 0.5 : (s.f[15] < 0.34 ? 0.0 : (s.f[15] < 0.67 ? 0.5 : 1.0));
-    const double behind_x0 = sym ? W / 2 - wb / 2 : mx0 + kOv + down8((wm - wb - 2 * kOv) * behind_pos);
+    const double behind_x0 = sym ? W / 2 - wb / 2 : mx0 + K.over + down8((wm - wb - 2 * K.over) * behind_pos);
     // with the main block dm deep and `front` behind the front edge: do it, its chimney, a tower and the wing behind
     // stay inside the rectangle on the screen, and their shadows inside the reach? (The rest of the parts only ask
     // for room the main block leaves, so that fewer parts never fit worse.)
@@ -357,9 +458,9 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
         Vol m = main_block(wm, dm_, front_);
         m.x0 = mx0, m.x1 = mx1;
         const double reach = W + kShadowRoom + 1e-9;
-        const V3 chimney{chimney_x(m), chimney_y(m), ridge_z(m) + kChimneyUp};
-        r.on_screen = top_row(V, m) >= -1e-9 && V.row(V3{chimney.x, chimney.y - kChimneyD / 2, chimney.z}) >= -0.5;
-        r.in_reach = east_reach(V, m) <= reach && chimney.x + kChimneyW / 2 - V.to_light().x * chimney.z <= reach;
+        const V3 chimney{chimney_x(m), chimney_y(m), ridge_z(m) + K.chimney_up};
+        r.on_screen = top_row(V, m) >= -1e-9 && V.row(V3{chimney.x, chimney.y - K.chimney_d / 2, chimney.z}) >= -0.5 && south_reach(V, m) <= south;
+        r.in_reach = east_reach(V, m) <= reach && chimney.x + K.chimney_w / 2 - V.to_light().x * chimney.z <= reach;
         if (towered) {
             const Vol t = tower_of(m);
             r.on_screen = r.on_screen && t.zw >= 0;
@@ -378,10 +479,16 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
         return t.on_screen && t.in_reach;
     };
     // (a wing as high as the main block runs into its roof under its ridge only where it is narrower than it is deep)
-    double dm_min = kMainLeast;
-    if (front_wings && wing_storeys == s.storeys && s.shape != 2) dm_min = std::max(dm_min, ww + 0.625);
-    if (behind && behind_storeys == s.storeys && s.shape != 2) dm_min = std::max(dm_min, wb + 0.625);
-    const double dm_max = s.storeys == 2 ? kMainMost2 : kMainMost1;
+    double dm_min = K.main_least;
+    if (front_wings && wing_storeys == s.storeys && s.shape != 2) dm_min = std::max(dm_min, ww + K.under);
+    if (behind && behind_storeys == s.storeys && s.shape != 2) dm_min = std::max(dm_min, wb + K.under);
+    if (towered && behind) {
+        // (a tower at the end where the wing behind runs into the main roof stands clear of it: the main block is deep
+        // enough for both. In the classic architecture it always is)
+        const double cx = s.tower_side == 0 ? mx0 : mx1;
+        if (behind_x0 < cx + rt && cx - rt < behind_x0 + wb) dm_min = std::max(dm_min, s.shape == 2 ? rt + 0.5 : 2 * rt);
+    }
+    const double dm_max = s.storeys == 2 ? K.main_most2 : K.main_most1;
     if (dm_min > dm_max) return Fit::no;
     {
         // (where even the least of it casts its shadow out of the reach, the house is squeezed west, and tried again)
@@ -401,7 +508,7 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
     const double reach_back = behind ? reach_for(main_block(wm, dm, front)) : 0.0;
     const double ym1 = H - front, ym0 = ym1 - dm;
     // ---- the main block
-    Vol m;
+    Vol m = blank;
     m.role = Plan::main;
     m.top = main_top;
     m.x0 = mx0, m.x1 = mx1, m.y0 = ym0, m.y1 = ym1, m.zw = zm, m.storeys = s.storeys;
@@ -412,7 +519,7 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
     // ---- wings toward the street: their gables to the street, their ridges running back under the main ridge
     const double wing_back = s.shape == 2 ? ym1 - 0.5 : (ym0 + ym1) / 2;
     const auto add_wing = [&](double x0, double x1, double y1) {
-        Vol v;
+        Vol v = blank;
         v.role = Plan::wing;
         v.top = Plan::gable_y;
         v.x0 = x0, v.x1 = x1, v.y0 = wing_back, v.y1 = y1, v.zw = zw_wing, v.storeys = wing_storeys;
@@ -422,9 +529,9 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
     };
     if (s.plan == 1) {
         const double x0 = s.wing_side == 0 ? mx0 : mx1 - ww;
-        if (!add_wing(x0, x0 + ww, H - (porch && door_on_wing ? kPorchDeep : 0.0))) return Fit::no;
+        if (!add_wing(x0, x0 + ww, H - (porch && door_on_wing ? K.porch_deep : 0.0))) return Fit::no;
     } else if (s.plan == 2) {
-        if (!add_wing(W / 2 - ww / 2, W / 2 + ww / 2, H - (porch ? kPorchDeep : 0.0))) return Fit::no;
+        if (!add_wing(W / 2 - ww / 2, W / 2 + ww / 2, H - (porch ? K.porch_deep : 0.0))) return Fit::no;
         P.volumes.back().mirror = static_cast<int>(P.volumes.size()) - 1;
     } else if (s.plan == 3) {
         const int a = static_cast<int>(P.volumes.size());
@@ -440,16 +547,16 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
     }
     // ---- annexes: lower, against a side; under a lean-to where it fits below the main eaves, else a gable of its own
     if (annex) {
-        const double da = std::max(kAnnexLeast, std::min(down8(dm * (0.6 + 0.4 * s.f[8])), dm));
-        const double back_set = s.f[13] < 0.5 ? 0.0 : kAnnexBack;
+        const double da = std::max(K.annex_least, std::min(down8(dm * (0.6 + 0.4 * s.f[8])), dm));
+        const double back_set = s.f[13] < 0.5 ? 0.0 : K.annex_back;
         const double ya1 = ym1 - back_set, ya0 = std::max(ym0, ya1 - da);
-        if (ya1 - ya0 < kAnnexLeast - 1e-9) return Fit::no;
-        const double zhi = zm - 0.25, low = zhi - kP * wa;
-        const bool lean = low >= 1.75 - 1e-9 && s.f[9] < 0.75;
+        if (ya1 - ya0 < K.annex_least - 1e-9) return Fit::no;
+        const double zhi = zm - 0.25, low = zhi - K.pitch * wa;
+        const bool lean = low >= K.annex_wall - 1e-9 && s.f[9] < A.annex.lean;
         const int a = static_cast<int>(P.volumes.size());
         for (const int side : {0, 1}) {
             if (!sym && side != s.annex_side) continue;
-            Vol v;
+            Vol v = blank;
             v.role = Plan::annex;
             v.x0 = side == 0 ? mx0 - wa : mx1, v.x1 = side == 0 ? mx0 : mx1 + wa;
             v.y0 = ya0, v.y1 = ya1;
@@ -459,10 +566,10 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
                 v.zw = zhi;
             } else {
                 v.top = Plan::gable_x;
-                v.zw = down8(1.75 + 0.25 * s.f[9]);
+                v.zw = down8(K.annex_wall + 0.25 * s.f[9]);
                 // its ridge under the main roof where it runs into it
                 if (ridge_z(v) > zr_m - 0.25) {
-                    v.y0 = std::max(v.y0, v.y1 - std::max(kAnnexLeast, down8((zr_m - 0.25 - v.zw - kT) / kP * 2)));
+                    v.y0 = std::max(v.y0, v.y1 - std::max(K.annex_least, down8((zr_m - 0.25 - v.zw - K.thick) / K.pitch * 2)));
                     if (ridge_z(v) > zr_m - 0.25 + 1e-9) return Fit::no;
                 }
             }
@@ -485,11 +592,12 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
     // ---- the fronts that show, and the door
     std::vector<std::pair<double, double>> before;  // what stands before the main front
     for (const Vol& v : P.volumes) {
-        if (v.role == Plan::wing) before.push_back({v.x0 - kOv - 0.0625, v.x1 + kOv + 0.0625});
-        if (v.role == Plan::tower) before.push_back({v.x0 - kOv - 0.0625, v.x1 + kOv + 0.0625});
+        if (v.role == Plan::wing) before.push_back({v.x0 - K.over - 0.0625, v.x1 + K.over + 0.0625});
+        if (v.role == Plan::tower) before.push_back({v.x0 - K.over - 0.0625, v.x1 + K.over + 0.0625});
     }
     std::vector<std::pair<double, double>> main_spans = spans_of(mx0, mx1, before);
-    double door = 0;
+    double door = 0, aside = 0;  // (and where it would stand, set to one side)
+    bool to_side = false;
     int door_volume = 0;
     if (door_on_wing) {
         for (std::size_t k = 0; k < P.volumes.size(); ++k)
@@ -505,25 +613,46 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
         std::pair<double, double> best = main_spans[0];
         for (const auto& sp : main_spans)
             if (sp.second - sp.first > best.second - best.first) best = sp;
-        door = middle - 0.5 >= best.first - 1e-9 && middle + 0.5 <= best.second + 1e-9 ? middle : q8((best.first + best.second) / 2 - 0.0625);
-        if (door - 0.5 < best.first - 1e-9 || door + 0.5 > best.second + 1e-9) return Fit::no;
+        door = middle - K.door_clear >= best.first - 1e-9 && middle + K.door_clear <= best.second + 1e-9 ? middle : q8((best.first + best.second) / 2 - 0.0625);
+        if (door - K.door_clear < best.first - 1e-9 || door + K.door_clear > best.second + 1e-9) return Fit::no;
+        // set to one side, where the house has it so: whole bays toward an end of its span, as far as the wall the door
+        // needs either side of it lets it go (the other way, where that end has no room for it)
+        if (s.aside != 0 && !sym) {
+            const int most_w = static_cast<int>(std::floor((door - K.door_clear - best.first) / K.bay + 1e-9));
+            const int most_e = static_cast<int>(std::floor((best.second - K.door_clear - door) / K.bay + 1e-9));
+            const bool east = s.aside > 0 ? most_e > 0 || most_w <= 0 : !(most_w > 0 || most_e <= 0);
+            const int most = east ? most_e : most_w;
+            to_side = most > 0;
+            if (to_side) aside = door + (east ? 1 : -1) * std::clamp(static_cast<int>(std::ceil(std::fabs(s.aside) * most - 1e-9)), 1, most) * K.bay;
+        }
     }
-    P.door = door;
-    // ---- a porch before the door: a roof on two posts, its gable to the street
-    if (porch) {
+    // a porch before a door at `at`: a roof on two posts, its gable to the street; within the front it stands before,
+    // its eaves clear of anything beside it (false where it is not)
+    const auto porch_at = [&](double at, Vol& v) {
         const Vol& dv = P.volumes[static_cast<std::size_t>(door_volume)];
-        Vol v;
+        v = blank;
         v.role = Plan::porch;
         v.top = Plan::gable_y;
-        v.x0 = door - kPorchW / 2, v.x1 = door + kPorchW / 2;
-        v.y0 = dv.y1 - 0.25, v.y1 = dv.y1 + kPorchDeep;
-        v.zw = kPorchTop;
+        v.x0 = at - K.porch_w / 2, v.x1 = at + K.porch_w / 2;
+        v.y0 = dv.y1 - 0.25, v.y1 = dv.y1 + K.porch_deep;
+        v.zw = K.porch_top;
         v.wall = 3, v.roof = s.roof;
         if (sym) v.mirror = static_cast<int>(P.volumes.size());
-        // within the front it stands before, its eaves clear of anything beside it
-        if (v.x0 - kOv < dv.x0 - 1e-9 || v.x1 + kOv > dv.x1 + 1e-9 || v.y1 > H + 1e-9) return Fit::no;
+        if (v.x0 - K.over < dv.x0 - 1e-9 || v.x1 + K.over > dv.x1 + 1e-9 || v.y1 > H + 1e-9) return false;
         for (const Vol& o : P.volumes)
-            if ((o.role == Plan::wing || o.role == Plan::tower) && &o != &dv && o.x0 - kOv < v.x1 + kOv && v.x0 - kOv < o.x1 + kOv && o.y1 > dv.y1) return Fit::no;
+            if ((o.role == Plan::wing || o.role == Plan::tower) && &o != &dv && o.x0 - K.over < v.x1 + K.over && v.x0 - K.over < o.x1 + K.over && o.y1 > dv.y1) return false;
+        return true;
+    };
+    {
+        // (the door to one side only where a porch before it has room there too)
+        Vol v;
+        if (to_side && (!porch || porch_at(aside, v))) door = aside, P.aside = true;
+    }
+    P.door = door;
+    // ---- a porch before the door
+    if (porch) {
+        Vol v;
+        if (!porch_at(door, v)) return Fit::no;
         P.volumes.push_back(v);
     }
     // ---- the chimney: on the main ridge, or at a gable end
@@ -531,7 +660,7 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
         Plan::Chimney c;
         c.volume = 0;
         const double z = zr_m;
-        c.foot = z - 0.5, c.top = z + kChimneyUp;
+        c.foot = z - 0.5, c.top = z + K.chimney_up;
         c.x = chimney_x(m), c.y = chimney_y(m);  // on the ridge
         P.chimneys.push_back(c);
     }
@@ -539,14 +668,16 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
     bool shade_out = false;
     for (const Vol& v : P.volumes) {
         const bool round_top = v.top == Plan::cone || v.top == Plan::pyramid;
-        const double X0 = round_top ? v.x0 - kOv : (v.role == Plan::porch ? v.x0 - kOv : v.x0 - kOv);
-        const double X1 = v.x1 + kOv;
+        const double X0 = round_top ? v.x0 - K.over : (v.role == Plan::porch ? v.x0 - K.over : v.x0 - K.over);
+        const double X1 = v.x1 + K.over;
         if (X0 < -1e-9 || X1 > W + 1e-9 || top_row(V, v) < -1e-9 || v.y1 > H + 1e-9) return Fit::no;
+        if (south_reach(V, v) > south) return Fit::no;
         if (east_reach(V, v) > W + kShadowRoom + 1e-9) shade_out = true;
     }
     for (const Plan::Chimney& c : P.chimneys) {
-        if (V.row(V3{c.x, c.y - kChimneyD / 2, c.top}) < -0.5) return Fit::no;
-        if (c.x + kChimneyW / 2 - V.to_light().x * c.top > W + kShadowRoom) shade_out = true;
+        if (V.row(V3{c.x, c.y - K.chimney_d / 2, c.top}) < -0.5) return Fit::no;
+        if (V.row(V.shadow(V3{c.x, c.y + K.chimney_d / 2, c.top})) > south) return Fit::no;
+        if (c.x + K.chimney_w / 2 - V.to_light().x * c.top > W + kShadowRoom) shade_out = true;
     }
     if (shade_out) return Fit::shadow;
     // ---- the fronts: where each volume's windows may go. The main front's ground floor shows between what stands
@@ -558,19 +689,19 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
         f.door = with_door;
         f.floors = floors;
         // (laid out about the door where the door is under it, so that the upper windows stand over the lower ones)
-        f.axis = with_door || (volume == door_volume && door > x0 + 0.5 && door < x1 - 0.5) ? door : down8((x0 + x1) / 2);
+        f.axis = with_door || (volume == door_volume && door > x0 + K.door_clear && door < x1 - K.door_clear) ? door : down8((x0 + x1) / 2);
         P.fronts.push_back(f);
     };
     std::vector<std::pair<double, double>> upper_spans;
     if (s.storeys == 2) {
-        const double sill = kHighBottom / 32.0 - 0.125;
+        const double sill = K.high_bottom / 32.0 - 0.125;
         std::vector<std::pair<double, double>> over;
         for (const Vol& v : P.volumes) {
-            if (v.role == Plan::tower) over.push_back({v.x0 - kOv - 0.0625, v.x1 + kOv + 0.0625});
+            if (v.role == Plan::tower) over.push_back({v.x0 - K.over - 0.0625, v.x1 + K.over + 0.0625});
             if (v.role == Plan::wing || v.role == Plan::porch) {
                 // a gable to the street rises above the sills where it is within d of its ridge
                 const double xc = (v.x0 + v.x1) / 2, d = (ridge_z(v) - sill) / v.pitch;
-                if (d > 0) over.push_back({std::max(v.x0 - kOv, xc - d) - 0.0625, std::min(v.x1 + kOv, xc + d) + 0.0625});
+                if (d > 0) over.push_back({std::max(v.x0 - K.over, xc - d) - 0.0625, std::min(v.x1 + K.over, xc + d) + 0.0625});
             }
         }
         upper_spans = spans_of(mx0, mx1, over);
@@ -613,58 +744,81 @@ Fit lay_out(const Spec& s, double squeeze, Plan& P) {
     return Fit::ok;
 }
 
-// The additions a plan may take, in the order the grammar tries them.
-std::vector<int> candidates(int plan) {
-    if (plan == 2 || plan == 3) return {kBehind, kAnnex, kPorch};
-    if (plan == 4) return {kBehind, kAnnex, kPorch};
-    return {kBehind, kAnnex, kPorch, kTurret};
+// How often a house of an architecture would take a kind of addition before the others (0: never).
+double often_of(const ArchitectureRecord& A, int part) {
+    return part == kBehind ? A.behind.often : (part == kAnnex ? A.annex.often : (part == kPorch ? A.porch.often : A.turret.often));
+}
+
+// The additions a plan may take in an architecture, in the order the grammar tries them (a house that is its own
+// mirror image and one with a tower take no turret).
+std::vector<int> candidates(int architecture, int plan) {
+    const ArchitectureRecord& A = nums_of(architecture).A;
+    std::vector<int> c;
+    for (const int part : {kBehind, kAnnex, kPorch, kTurret})
+        if (!(part == kTurret && plan >= 2) && often_of(A, part) > 0) c.push_back(part);
+    return c;
 }
 
 // Does a house with these choices fit, with `parts`, for some choice of its sides, at the least of its proportions?
-bool fits_parts(int w, int h, int storeys, int shape, int plan, const std::vector<int>& parts) {
+bool fits_parts(int architecture, int w, int h, int storeys, int shape, int plan, const std::vector<int>& parts) {
     Spec s;
+    s.architecture = architecture;
     s.w = w, s.h = h, s.storeys = storeys, s.shape = shape, s.plan = plan, s.parts = parts;
     Plan P;
-    for (int sides = 0; sides < (plan == 1 ? 16 : 8); ++sides) {
-        s.wing_side = sides & 1, s.annex_side = (sides >> 1) & 1, s.tower_side = (sides >> 2) & 1, s.door_on_wing = (sides >> 3) & 1;
-        for (int squeeze = 0; squeeze < 24; ++squeeze) {
-            const Fit fit = lay_out(s, squeeze * 0.125, P);
-            if (fit == Fit::ok) return true;
-            if (fit == Fit::no) break;
+    const auto fits = [&]() {
+        for (int sides = 0; sides < (plan == 1 ? 16 : 8); ++sides) {
+            s.wing_side = sides & 1, s.annex_side = (sides >> 1) & 1, s.tower_side = (sides >> 2) & 1, s.door_on_wing = (sides >> 3) & 1;
+            for (int squeeze = 0; squeeze < 24; ++squeeze) {
+                const Fit fit = lay_out(s, squeeze * 0.125, P);
+                if (fit == Fit::ok) return true;
+                if (fit == Fit::no) break;
+            }
         }
-    }
-    return false;
+        return false;
+    };
+    // (the roof of a tower or a turret is a cone or a pyramid, as the seed has it: the pyramid has a cap on its point
+    // and reaches a little higher, so a house with one fits where it fits either way)
+    if (!fits()) return false;
+    if (plan != 4 && !has(parts, kTurret)) return true;
+    s.round = false;
+    return fits();
 }
 
 // How many additions fit (-1: not even the plan fits). (Remembered: it is asked often, of few rectangles.)
-int room_for(int w, int h, int storeys, int shape, int plan) {
+int room_for(int architecture, int w, int h, int storeys, int shape, int plan) {
     static std::mutex lock;
-    static std::map<int, int> known;
-    const int key = ((((w * 32 + h) * 3 + storeys) * 3 + shape) * 5) + plan;
+    static std::map<std::pair<int, int>, int> known;  // (by the architecture, and the rectangle with the choices)
+    const std::pair<int, int> key{architecture, ((((w * 32 + h) * 3 + storeys) * 3 + shape) * 5) + plan};
     {
         const std::lock_guard<std::mutex> hold(lock);
         const auto it = known.find(key);
         if (it != known.end()) return it->second;
     }
-    const std::vector<int> c = candidates(plan);
+    const std::vector<int> c = candidates(architecture, plan);
     const int n = static_cast<int>(c.size());
+    // (a house may be settled with any number of additions up to this one, and is laid out with that many: so it is
+    // the most for which that number, and every number below it, fits in some set. In the classic architecture fewer
+    // additions never fit worse; in another, an annex may make the main block narrow enough for its roof to fit)
     int best = -1;
-    for (int mask = 0; mask < (1 << n); ++mask) {
-        const int count = std::popcount(static_cast<unsigned>(mask));
-        if (count <= best) continue;
-        std::vector<int> parts;
-        for (int k = 0; k < n; ++k)
-            if (mask & (1 << k)) parts.push_back(c[static_cast<std::size_t>(k)]);
-        if (fits_parts(w, h, storeys, shape, plan, parts)) best = count;
+    for (int count = 0; count <= std::min(n, 3); ++count) {
+        bool some = false;
+        for (int mask = 0; mask < (1 << n) && !some; ++mask) {
+            if (std::popcount(static_cast<unsigned>(mask)) != count) continue;
+            std::vector<int> parts;
+            for (int k = 0; k < n; ++k)
+                if (mask & (1 << k)) parts.push_back(c[static_cast<std::size_t>(k)]);
+            some = fits_parts(architecture, w, h, storeys, shape, plan, parts);
+        }
+        if (!some) break;
+        best = count;
     }
-    best = std::min(best, 3);
     const std::lock_guard<std::mutex> hold(lock);
     known[key] = best;
     return best;
 }
 
 // The most additions that fit with the choices given (-1 left to the seed, which may then choose so that they fit).
-int best_room(int w, int h, int storeys, int shape, int plan) {
+int best_room(int architecture, int w, int h, int storeys, int shape, int plan) {
     int best = -1;
     for (int st = 1; st <= 2; ++st) {
         if (storeys >= 0 && st != storeys) continue;
@@ -672,7 +826,7 @@ int best_room(int w, int h, int storeys, int shape, int plan) {
             if (shape >= 0 && sh != shape) continue;
             for (int pl = 0; pl < 5; ++pl) {
                 if (plan >= 0 && pl != plan) continue;
-                best = std::max(best, room_for(w, h, st, sh, pl));
+                best = std::max(best, room_for(architecture, w, h, st, sh, pl));
                 if (best >= 3) return best;
             }
         }
@@ -684,7 +838,10 @@ int best_room(int w, int h, int storeys, int shape, int plan) {
 
 HousePlan plan_house(const Building& b) {
     FeatureRng rng(b.seed, salt("house_plan"));
+    const Nums& K = nums_of(b.architecture);
+    const ArchitectureRecord& A = K.A;
     Spec s;
+    s.architecture = b.architecture;
     s.w = b.w, s.h = b.h;
     s.storeys = b.storeys == 1 ? 2 : 1;
     s.shape = std::clamp(b.shape, 0, 2);
@@ -695,14 +852,22 @@ HousePlan plan_house(const Building& b) {
     double f[16];
     for (double& v : f) v = rng.uniform();
     const int wing_side = rng.below(2), annex_side = rng.below(2), tower_side = rng.below(2);
-    const bool door_on_wing = rng.chance(0.35), round = rng.chance(0.6);
+    const bool door_on_wing = rng.chance(A.wing.door), round = rng.chance(A.tower.round);
     const uint64_t order = rng.next();
     const uint64_t looks = rng.next();
     const int adds = std::clamp(b.adds, 0, 3);
+    // (what the classic architecture has not is by draws of its own, so that every other draw stays where it was: a
+    // door set to one side, pairs, a third chimney)
+    const auto own_draw = [&](int which) { return static_cast<double>(hash3(looks, which, 0xa51de) >> 11) * 0x1.0p-53; };
+    const bool door_aside = s.plan != 2 && s.plan != 3 && pick_of(A.weight.front, own_draw(0)) == 1;
+    const double aside_west = own_draw(1), aside_far = own_draw(2);
+    const double aside = door_aside ? (aside_west < 0.5 ? -1.0 : 1.0) * (0.25 + 0.75 * aside_far) : 0.0;
     // the additions in an order of the seed; the first set of `adds` of them that fits, its sides as the seed says
     // where they fit, else the other way round; its proportions as the seed says, or less where they do not fit
-    std::vector<int> c = candidates(s.plan);
+    std::vector<int> c = candidates(s.architecture, s.plan);
     for (std::size_t k = c.size(); k > 1; --k) std::swap(c[k - 1], c[static_cast<std::size_t>(hash3(order, static_cast<int64_t>(k), 1) % k)]);
+    // (the kinds its architecture leans away from come after the others, as often as it says: never, in the classic one)
+    std::stable_partition(c.begin(), c.end(), [&](int part) { return static_cast<double>(hash3(order, part, 0xadd5) >> 11) * 0x1.0p-53 < often_of(A, part); });
     const int n = static_cast<int>(c.size());
     // the sets of `want` additions, those that hold the seed's first additions first
     const auto sets_of = [&](int want) {
@@ -729,6 +894,7 @@ HousePlan plan_house(const Building& b) {
         for (const int k : {0, 2, 3, 5, 6, 7, 8, 10, 11}) s.f[k] = f[k] * share;
         if (share == 0.0)
             for (double& v : s.f) v = 0;
+        s.aside = aside * share;
     };
     Plan P;
     bool done = false;
@@ -761,19 +927,35 @@ HousePlan plan_house(const Building& b) {
         for (int squeeze = 0; squeeze < 24 && lay_out(s, squeeze * 0.125, P) == Fit::shadow; ++squeeze) {
         }
     }
+    if (P.volumes.empty()) {
+        // (not even that: a rectangle that takes no house of this architecture at all, which check_building refuses.
+        // Whoever asks for its plan all the same gets a bare block under a roof, without a front)
+        P = Plan{};
+        P.w = s.w, P.h = s.h, P.architecture = s.architecture;
+        Vol m;
+        m.pitch = K.pitch, m.over = K.over, m.thick = K.thick;
+        m.role = Plan::main, m.top = Plan::gable_x;
+        const double W = s.w, H = standing_view(s.h).ground(0, s.h).y, inset = std::min(K.over, W / 4);
+        m.x0 = inset, m.x1 = W - inset, m.y1 = H, m.y0 = H - std::min(K.main_least, H / 2);
+        m.zw = K.storey_top(1), m.storeys = 1;
+        m.wall = s.wall, m.roof = s.roof;
+        P.volumes.push_back(m);
+        P.axis = W / 2, P.door = W / 2;
+    }
+    P.pairs = own_draw(3) < A.house.pairs;
     // ---- the materials of the parts: the main block's, or now and then their own
     FeatureRng mat(looks, salt("house_materials"));
     for (std::size_t k = 1; k < P.volumes.size(); ++k) {
         Vol& v = P.volumes[k];
         const double r1 = mat.uniform(), r2 = mat.uniform();
         if (v.role == Plan::wing || v.role == Plan::behind) {
-            if (r1 < 0.25 && (s.wall == 0 || s.wall == 3)) v.wall = 1;  // a stone wing on a house of timber or boards
+            if (r1 < A.parts.wing_stone && (s.wall == 0 || s.wall == 3)) v.wall = 1;  // a stone wing on a house of timber or boards
         } else if (v.role == Plan::annex) {
-            if (r1 < 0.45) v.wall = 3;              // a lean-to or an annex of boards
-            if (r2 < 0.4 && v.roof != 3) v.roof = 0;  // under shakes
+            if (r1 < A.parts.annex_boards) v.wall = 3;              // a lean-to or an annex of boards
+            if (r2 < A.parts.annex_shakes && v.roof != 3) v.roof = 0;  // under shakes
         } else if (v.role == Plan::tower) {
-            v.wall = s.wall == 1 || s.wall == 2 ? s.wall : (r1 < 0.7 ? 1 : 2);
-            v.roof = r2 < 0.6 || s.roof == 3 ? 1 : s.roof;  // slate, mostly; never thatch
+            v.wall = s.wall == 1 || s.wall == 2 ? s.wall : (r1 < A.parts.tower_stone ? 1 : 2);
+            v.roof = r2 < A.parts.tower_slate || s.roof == 3 ? 1 : s.roof;  // slate, mostly; never thatch
         }
         // the parts that are mirror images of each other are made alike
         if (v.mirror >= 0 && v.mirror < static_cast<int>(k)) {
@@ -786,18 +968,28 @@ HousePlan plan_house(const Building& b) {
     // a string course; timber its frame's rails and a plinth of stone that stands out; boards heads of timber and the
     // plinth. Then the door's hood or canopy and steps, gutters and downpipes, and the caps of the ridges.
     FeatureRng dress(looks, salt("house_dress"));
+    // (a house has string courses, plinths that stand out and sills, or has none: each by a draw of its own, so that an
+    // architecture that always has them, as the classic one, leaves every other draw where it was)
+    const auto has_dress = [&](int which, double chance) { return static_cast<double>(hash3(looks, which, 0xd7e55) >> 11) * 0x1.0p-53 < chance; };
+    const bool coursed = has_dress(1, A.dress.courses), plinthed = has_dress(2, A.dress.plinths);
+    P.sills = has_dress(3, A.dress.sills);
     for (std::size_t k = 0; k < P.volumes.size(); ++k) {
         Vol& v = P.volumes[k];
         const double r1 = dress.uniform(), r2 = dress.uniform();
         const bool tower = v.role == Plan::tower;
         switch (v.wall) {
-            case 0: v.head = Plan::no_head, v.plinth = !tower; break;
-            case 1: v.head = r1 < 0.5 ? Plan::lintel : Plan::stone_arch, v.quoins = true, v.course = v.storeys == 2; break;
-            case 2:
-                v.head = r1 < 0.45 ? Plan::soldiers : (r1 < 0.8 ? Plan::brick_arch : Plan::lintel);
-                v.quoins = r2 < 0.45, v.course = v.storeys == 2;
+            case 0: v.head = Plan::no_head, v.plinth = !tower && plinthed; break;
+            case 1:
+                v.head = pick_of(A.weight.stone_head, r1) == 0 ? Plan::lintel : Plan::stone_arch;
+                v.quoins = r2 < A.dress.quoins, v.course = v.storeys == 2 && coursed;
                 break;
-            default: v.head = Plan::timber_head, v.plinth = !tower; break;
+            case 2: {
+                const int head = pick_of(A.weight.brick_head, r1);
+                v.head = head == 0 ? Plan::soldiers : (head == 1 ? Plan::brick_arch : Plan::lintel);
+                v.quoins = r2 < A.dress.brick_quoins, v.course = v.storeys == 2 && coursed;
+                break;
+            }
+            default: v.head = Plan::timber_head, v.plinth = !tower && plinthed; break;
         }
         if (tower) v.head = Plan::no_head, v.course = false;  // (slits, under no head)
         if (v.mirror >= 0 && v.mirror < static_cast<int>(k)) {
@@ -810,7 +1002,8 @@ HousePlan plan_house(const Building& b) {
                      r_cap = dress.uniform();
         const Vol& m = P.volumes[0];
         const int dv_wall = P.fronts.empty() ? m.wall : P.volumes[static_cast<std::size_t>(P.fronts[0].volume)].wall;
-        P.over_door = has(P.parts, kPorch) ? Plan::no_hood : (r_hood < 0.34 ? Plan::no_hood : (r_hood < 0.68 ? Plan::hood : Plan::canopy));
+        const int over_door = pick_of(A.weight.door, r_hood);
+        P.over_door = has(P.parts, kPorch) || over_door == 0 ? Plan::no_hood : (over_door == 1 || !K.canopy_fits ? Plan::hood : Plan::canopy);
         P.steps = r_steps < 0.4 ? 2 : 1;
         P.timber_steps = dv_wall == 3 || (dv_wall == 0 && r_wood < 0.5);
         // (thatch drips from its eaves, and has no gutter)
@@ -829,13 +1022,38 @@ HousePlan plan_house(const Building& b) {
     const Projection V = standing_view(P.h);
     // ---- a second chimney on a large house that is not its own mirror image (a main block 5 metres wide, or 4 of two
     // storeys, or one with a wing behind): at the back of its wing behind, else toward the other end of the main ridge
-    // from the first (never its mirror image); where it stays on the screen, its shadow in the reach, and well apart from
-    // the first
+    // from the first (never its mirror image, but where the house lets pairs stand); where it stays on the screen, its
+    // shadow in the reach, and well apart from the first. An architecture of more chimneys: then a third, and so on up
+    // to its most, each as often again, along the main ridge wherever one stands well apart from the others; and on a
+    // house that is its own mirror image and lets pairs stand, two more, mirror images about its axis.
     {
         const double r_second = dress.uniform();
         const Vol& m = P.volumes[0];
         const bool large = m.x1 - m.x0 >= 5.0 - 1e-9 || (m.storeys == 2 && m.x1 - m.x0 >= 4.0 - 1e-9) || has(P.parts, kBehind);
-        if (!P.symmetric && large && r_second < 0.7 && P.chimneys.size() == 1) {
+        const int most = std::max(1, static_cast<int>(A.chimney.most));
+        const auto stands = [&](const Plan::Chimney& t) {
+            bool apart = true;  // (not one over the other on the screen)
+            for (const Plan::Chimney& o : P.chimneys) apart = apart && std::fabs(t.x - o.x) >= kChimneysApart - 1e-9;
+            const bool on_screen = V.row(V3{t.x, t.y - K.chimney_d / 2, t.top}) >= -0.5 && t.x - K.chimney_w / 2 >= 0 && t.x + K.chimney_w / 2 <= P.w;
+            const bool in_reach = t.x + K.chimney_w / 2 - V.to_light().x * t.top <= P.w + kShadowRoom && V.row(V.shadow(V3{t.x, t.y + K.chimney_d / 2, t.top})) <= P.h + kShadowRoom + 1e-9;
+            return apart && on_screen && in_reach;
+        };
+        if (P.symmetric && P.pairs && most >= 3 && large && r_second < A.chimney.second && P.chimneys.size() == 1 && m.top != Plan::gable_y) {
+            Plan::Chimney c;
+            c.volume = 0;
+            c.foot = ridge_z(m) - 0.5, c.top = ridge_z(m) + K.chimney_up;
+            c.y = (m.y0 + m.y1) / 2;
+            double out = (m.x1 - m.x0) / 2 - K.chimney_end;  // (from the axis: toward the ends of the ridge)
+            if (m.top == Plan::hip) out = std::min(out, std::max(0.0, (m.x1 - m.x0) / 2 - (m.y1 - m.y0) / 2 - 0.25));
+            out = std::floor(out * 16 + 1e-9) / 16;
+            Plan::Chimney west = c, east = c;
+            west.x = P.axis - out, east.x = P.axis + out;
+            if (out >= kChimneysApart - 1e-9 && stands(west) && stands(east)) {
+                P.chimneys.push_back(west);
+                P.chimneys.push_back(east);
+            }
+        }
+        if (!P.symmetric && large && r_second < A.chimney.second && P.chimneys.size() == 1) {
             const Plan::Chimney first = P.chimneys[0];
             std::vector<Plan::Chimney> tries;
             for (std::size_t k = 0; k < P.volumes.size(); ++k) {
@@ -844,20 +1062,20 @@ HousePlan plan_house(const Building& b) {
                 Plan::Chimney c;
                 c.volume = static_cast<int>(k);
                 c.x = (b.x0 + b.x1) / 2, c.y = b.y0 + 0.5;
-                c.foot = ridge_z(b) - 0.5, c.top = ridge_z(b) + kChimneyUp;
+                c.foot = ridge_z(b) - 0.5, c.top = ridge_z(b) + K.chimney_up;
                 tries.push_back(c);
             }
             Plan::Chimney c;
             c.volume = 0;
-            c.foot = ridge_z(m) - 0.5, c.top = ridge_z(m) + kChimneyUp;
+            c.foot = ridge_z(m) - 0.5, c.top = ridge_z(m) + K.chimney_up;
             if (m.top == Plan::gable_y) {
                 c.x = first.x, c.y = first.y < (m.y0 + m.y1) / 2 ? q8(m.y1 - 0.75) : q8(m.y0 + 0.75);
             } else {
                 // (never the mirror image of the first about the middle of the block: two chimneys at its two ends would stand
                 // as a pair; then half way from the middle to the end)
                 const double mid = (m.x0 + m.x1) / 2;
-                double x = first.x <= mid ? m.x1 - 0.3125 : m.x0 + 0.3125;
-                if (std::fabs((x - mid) + (first.x - mid)) < 0.125) x = mid + (x - mid) / 2;
+                double x = first.x <= mid ? m.x1 - K.chimney_end : m.x0 + K.chimney_end;
+                if (!P.pairs && std::fabs((x - mid) + (first.x - mid)) < 0.125) x = mid + (x - mid) / 2;
                 if (m.top == Plan::hip) {
                     const double half = std::max(0.0, (m.x1 - m.x0) / 2 - (m.y1 - m.y0) / 2);
                     x = std::clamp(x, mid - std::max(0.0, half - 0.25), mid + std::max(0.0, half - 0.25));
@@ -865,14 +1083,29 @@ HousePlan plan_house(const Building& b) {
                 c.x = std::round(x * 16) / 16, c.y = (m.y0 + m.y1) / 2;
             }
             tries.push_back(c);
-            for (const Plan::Chimney& t : tries) {
-                const bool apart = std::fabs(t.x - first.x) >= kChimneysApart - 1e-9;  // (not one over the other on the screen)
-                const bool on_screen = V.row(V3{t.x, t.y - kChimneyD / 2, t.top}) >= -0.5 && t.x - kChimneyW / 2 >= 0 && t.x + kChimneyW / 2 <= P.w;
-                const bool in_reach = t.x + kChimneyW / 2 - V.to_light().x * t.top <= P.w + kShadowRoom;
-                if (apart && on_screen && in_reach) {
-                    P.chimneys.push_back(t);
-                    break;
+            if (most > 2 && m.top != Plan::gable_y)
+                for (const double along : {0.5, 0.25, 0.75, 0.125, 0.875, 0.375, 0.625}) {
+                    // (an architecture of many chimneys: more places along the main ridge)
+                    const double mid = (m.x0 + m.x1) / 2;
+                    double x = std::clamp(m.x0 + (m.x1 - m.x0) * along, m.x0 + K.chimney_end, m.x1 - K.chimney_end);
+                    if (m.top == Plan::hip) {
+                        const double half = std::max(0.0, (m.x1 - m.x0) / 2 - (m.y1 - m.y0) / 2);
+                        x = std::clamp(x, mid - std::max(0.0, half - 0.25), mid + std::max(0.0, half - 0.25));
+                    }
+                    c.x = std::round(x * 16) / 16;
+                    tries.push_back(c);
                 }
+            for (int count = 2; count <= most; ++count) {
+                // (each one after the second as often again, by a draw of its own)
+                if (count > 2 && !(own_draw(8 + count) < A.chimney.second)) break;
+                bool placed = false;
+                for (const Plan::Chimney& t : tries)
+                    if (stands(t)) {
+                        P.chimneys.push_back(t);
+                        placed = true;
+                        break;
+                    }
+                if (!placed) break;
             }
         }
     }
@@ -884,8 +1117,9 @@ HousePlan plan_house(const Building& b) {
         fr.rule = r.chance(0.5) ? 90 : 150;
         const int steps1 = 1 + r.below(4), steps2 = 2 + r.below(4);
         const uint64_t bits1 = r.next(), bits2 = r.next(), lamp_bits = r.next();
-        fr.shutters = v.wall != 1 && r.chance(0.6);
-        fr.boxes = r.chance(0.5);
+        fr.shutters = v.wall != 1 && r.chance(A.dress.shutters);
+        fr.boxes = r.chance(A.dress.boxes);
+        if (!K.shutters_fit) fr.shutters = false;  // (windows too close for shutters between them)
         const bool gable_lit = r.chance(0.5);
         // (the first front of its volume: the one that holds a window in its gable, if it has one)
         bool first = true;
@@ -909,28 +1143,46 @@ HousePlan plan_house(const Building& b) {
             fr.axis = (v.x0 + v.x1) / 2;
             fr.slot.assign(1, fr.axis);
             fr.low = {1};
-            fr.high = {static_cast<uint8_t>(v.zw >= kTwoStoreys + 0.25 ? 1 : 0)};
+            fr.high = {static_cast<uint8_t>(v.zw >= K.two + 0.25 ? 1 : 0)};
             fr.lit_low = {static_cast<uint8_t>(lamp_bits & 1)};
             fr.lit_high = {static_cast<uint8_t>((lamp_bits >> 1) & 1)};
             fr.shutters = fr.boxes = false;
             continue;
         }
-        // places a metre apart about the axis, each with half a metre either side of it inside the span (an odd number
-        // about a door, the door in the middle one, and over it)
+        // places a bay apart about the axis (a metre, in the classic architecture), each with the wall it needs clear
+        // either side of it inside the span (half a metre) (an odd number about a door, the door in the middle one, and
+        // over it)
         const double room = std::min(fr.axis - fr.x0, fr.x1 - fr.axis);
         const bool about_door = fr.door || (fr.volume == P.fronts[0].volume && std::fabs(fr.axis - P.door) < 1e-9);
+        const double bays = (room - K.clear) / K.bay;  // (how many bays out from the axis a place may be)
         int n = 0;
-        if (about_door) n = 2 * static_cast<int>(std::floor(room - 0.5 + 1e-9)) + 1;
+        if (about_door) n = 2 * static_cast<int>(std::floor(bays + 1e-9)) + 1;
         else {
-            const int odd = 2 * static_cast<int>(std::floor(room - 0.5 + 1e-9)) + 1, even = 2 * static_cast<int>(std::floor(room + 1e-9));
+            const int odd = 2 * static_cast<int>(std::floor(bays + 1e-9)) + 1, even = 2 * static_cast<int>(std::floor(bays + 0.5 + 1e-9));
             n = std::max(odd, even);
         }
         n = std::max(n, 0);
+        // (about a door that is set to one side: as many places as each side of it has room for, so that the row fills
+        // its wall and is not its own mirror image)
+        int west = -1;
+        if (about_door && P.aside && n > 0) {
+            west = std::max(0, static_cast<int>(std::floor((fr.axis - fr.x0 - K.clear) / K.bay + 1e-9)));
+            n = west + 1 + std::max(0, static_cast<int>(std::floor((fr.x1 - fr.axis - K.clear) / K.bay + 1e-9)));
+        }
         fr.slot.clear();
-        for (int i = 0; i < n; ++i) fr.slot.push_back(fr.axis + (i - (n - 1) / 2.0));
-        const int mid = about_door ? n / 2 : -1;
+        for (int i = 0; i < n; ++i) fr.slot.push_back(west >= 0 ? fr.axis + (i - west) * K.bay : fr.axis + (i - (n - 1) / 2.0) * K.bay);
+        const int mid = about_door ? (west >= 0 ? west : n / 2) : -1;
         std::vector<uint8_t> row = symmetric_row(n, fr.rule, steps1, bits1);
-        const std::vector<uint8_t> row2 = symmetric_row(n, fr.rule, steps2, bits2);
+        std::vector<uint8_t> row2 = symmetric_row(n, fr.rule, steps2, bits2);
+        // (an architecture whose fronts are full of windows fills the places the rule leaves blank, as often as it says, a
+        // place and its mirror image together: never, in the classic one)
+        if (A.house.full > 0)
+            for (int i = 0; i < n; ++i) {
+                const int from_end = std::min(i, n - 1 - i);
+                const auto filled = [&](uint64_t bits) { return static_cast<double>(hash3(bits, from_end, 0xf011) >> 11) * 0x1.0p-53 < A.house.full; };
+                if (filled(bits1)) row[static_cast<std::size_t>(i)] = 1;
+                if (filled(bits2)) row2[static_cast<std::size_t>(i)] = 1;
+            }
         int windows = 0;
         for (int i = 0; i < n; ++i) windows += (fr.door ? i != mid : true) && row[static_cast<std::size_t>(i)];
         if (windows == 0) std::fill(row.begin(), row.end(), 1);
@@ -951,45 +1203,53 @@ HousePlan plan_house(const Building& b) {
         // before it (a wing, a tower, a porch, whose roofs would hide it): in the middle of the gable, on its volume's first
         // front
         if (v.top == Plan::gable_y && first) {
-            const double shows = V.rows_up(kP * (v.x1 - v.x0) / 2) - south_rows(V, kP) * kOv, mid = (v.x0 + v.x1) / 2;
+            const double shows = V.rows_up(v.pitch * (v.x1 - v.x0) / 2) - south_rows(V, v.pitch) * v.over, mid = (v.x0 + v.x1) / 2;
             bool hidden = false;
             for (const Vol& o : P.volumes)
-                hidden = hidden || ((o.role == Plan::wing || o.role == Plan::tower || o.role == Plan::porch) && o.y1 > v.y1 + 1e-9 && o.x0 - kOv < mid + 0.25 &&
-                                    mid - 0.25 < o.x1 + kOv);
+                hidden = hidden || ((o.role == Plan::wing || o.role == Plan::tower || o.role == Plan::porch) && o.y1 > v.y1 + 1e-9 && o.x0 - K.over < mid + 0.25 &&
+                                    mid - 0.25 < o.x1 + K.over);
             fr.gable = shows >= 0.25 + 0.375 + 0.125 && !hidden;
             fr.gable_lit = fr.gable && gable_lit;
         }
     }
     // ---- dormers on the south slope of the main roof where it is large (not of thatch), by the seed: in a row about the
-    // axis of the main front (of the house, on one that is its own mirror image), kDormerGap apart, one on the axis, or
-    // three, four or five; never a pair alone. Each stands kDormerBack behind the main front, its front kDormerH above
+    // axis of the main front (of the house, on one that is its own mirror image), K.dormer_gap apart, one on the axis, or
+    // three, four or five (as many as its architecture has in a row at the most); never a pair alone, but where the
+    // house lets pairs stand. Each stands kDormerBack behind the main front, its front K.dormer_h above
     // the slope, its ridge kDormerUnder under the main ridge, within the slope (inside its hips) and clear of the roofs of
     // the wings and towers that run into it.
     {
         const double r_have = dress.uniform(), r_count = dress.uniform();
         const uint64_t lamp_bits = dress.next();
         const Vol& m = P.volumes[0];
-        if ((m.top == Plan::gable_x || m.top == Plan::hip) && m.roof != 3 && r_have < 0.7) {
-            const double ze = eaves_z(m), Y1 = m.y1 + kOv, foot = ze + m.pitch * (kOv + kDormerBack), zw = foot + kDormerH;
-            const double ridge = zw + kT + m.pitch * kDormerW / 2;
+        if ((m.top == Plan::gable_x || m.top == Plan::hip) && m.roof != 3 && r_have < A.dormer.often) {
+            const double ze = eaves_z(m), Y1 = m.y1 + K.over, foot = ze + m.pitch * (K.over + kDormerBack), zw = foot + K.dormer_h;
+            const double ridge = zw + K.thick + m.pitch * K.dormer_w / 2;
             const double axis = P.symmetric ? P.axis : (!P.fronts.empty() && P.fronts[0].volume == 0 ? P.fronts[0].axis : down8((m.x0 + m.x1) / 2));
             // (the run up the slope to its ridge: inside a hip by as much)
             const double up = (ridge - ze) / m.pitch;
             const auto fits = [&](double x) {
-                const double x0 = x - kDormerW / 2, x1 = x + kDormerW / 2;
+                const double x0 = x - K.dormer_w / 2, x1 = x + K.dormer_w / 2;
                 double lo = m.x0 + 0.25, hi = m.x1 - 0.25;
-                if (m.top == Plan::hip) lo = std::max(lo, m.x0 - kOv + up + 0.125), hi = std::min(hi, m.x1 + kOv - up - 0.125);
-                if (x0 - kOv < lo - 1e-9 || x1 + kOv > hi + 1e-9) return false;
+                if (m.top == Plan::hip) lo = std::max(lo, m.x0 - K.over + up + 0.125), hi = std::min(hi, m.x1 + K.over - up - 0.125);
+                if (x0 - K.over < lo - 1e-9 || x1 + K.over > hi + 1e-9) return false;
                 for (const Vol& o : P.volumes)
-                    if ((o.role == Plan::wing || o.role == Plan::tower) && o.x0 - kOv - 0.25 < x1 + kOv && x0 - kOv < o.x1 + kOv + 0.25) return false;
+                    if ((o.role == Plan::wing || o.role == Plan::tower) && o.x0 - K.over - 0.25 < x1 + K.over && x0 - K.over < o.x1 + K.over + 0.25) return false;
                 return true;
             };
-            std::vector<std::vector<double>> sets;  // the rows that fit, in steps of kDormerGap from the axis
-            for (const std::vector<double>& ks : std::vector<std::vector<double>>{{0}, {-1, 0, 1}, {-1.5, -0.5, 0.5, 1.5}, {-2, -1, 0, 1, 2}}) {
+            std::vector<std::vector<double>> sets;  // the rows that fit, in steps of K.dormer_gap from the axis
+            std::vector<std::vector<double>> rows;  // (of one, of three, of four ... : {0}, {-1, 0, 1}, {-1.5, -0.5, 0.5, 1.5} ...)
+            for (int count = 1; count <= std::max(1, static_cast<int>(A.dormer.most)); ++count) {
+                if (count == 2 && !P.pairs) continue;
+                std::vector<double> ks;
+                for (int i = 0; i < count; ++i) ks.push_back(i - (count - 1) / 2.0);
+                rows.push_back(ks);
+            }
+            for (const std::vector<double>& ks : rows) {
                 bool all = ridge <= ridge_z(m) - kDormerUnder + 1e-9;
                 std::vector<double> xs;
                 for (const double k : ks) {
-                    const double x = axis + k * kDormerGap;
+                    const double x = axis + k * K.dormer_gap;
                     all = all && fits(x);
                     xs.push_back(x);
                 }
@@ -1002,7 +1262,7 @@ HousePlan plan_house(const Building& b) {
                 for (int i = 0; i < n; ++i) {
                     Plan::Dormer d;
                     d.volume = 0;
-                    d.x0 = xs[static_cast<std::size_t>(i)] - kDormerW / 2, d.x1 = xs[static_cast<std::size_t>(i)] + kDormerW / 2;
+                    d.x0 = xs[static_cast<std::size_t>(i)] - K.dormer_w / 2, d.x1 = xs[static_cast<std::size_t>(i)] + K.dormer_w / 2;
                     d.y1 = m.y1 - kDormerBack;
                     d.y0 = Y1 - (ridge - ze) / m.pitch - 0.25;  // (where its ridge runs into the slope, and a little more)
                     d.foot = foot, d.zw = zw;
@@ -1015,8 +1275,8 @@ HousePlan plan_house(const Building& b) {
     }
     // ---- at dusk: in no row of windows (at one height on the screen) are two lit alone that are mirror images about the
     // door or about the middle of their front (a row of dormers: their axis), as a pair of eyes would be: there a third is
-    // lit, or else one put out
-    {
+    // lit, or else one put out (but on a house that lets pairs stand)
+    if (!P.pairs) {
         struct Win {
             uint8_t* flag = nullptr;  // (a window of a front)
             bool* on = nullptr;       // (a gable's, a dormer's)
@@ -1183,7 +1443,7 @@ struct RoofSkin {
     const Vol* v = nullptr;
     int index = 0;
     const Roofing* roofing = nullptr;
-    double pitch = 0.9;
+    double pitch = 0;  // (its volume's)
     // the geometry in pixels, for the boards at its edges
     double X0 = 0, X1 = 0, Y0 = 0, Y1 = 0, ze = 0, thick = 3, over = 4, xc = 0;
     Paint operator()(const Surf& f) const;
@@ -1341,8 +1601,15 @@ void window(const Scale& S, Flat& p, const Opening& o, int wall, int paint_choic
             }
             const int gx = x - (x0 + fw), gy = y - (top + fw), gw = x1 - x0 - 2 * fw, gh = o.bottom - top - 2 * fw;
             // the bars, where the glass is wide (high) enough for them: a small window (a dormer's) is one pane, never two
-            // dark squares side by side
-            if (!o.slit && ((gw >= 5 && gx == gw / 2) || (gh >= 5 && gy == gh / 2))) {
+            // dark squares side by side; a window much wider than it is high has more lights across, so that it does not
+            // become a pair of dark squares either, and a tall one more rows of panes (the windows of the classic
+            // architecture: two by two)
+            const int lights = gw >= 5 ? std::clamp(static_cast<int>(std::lround(gw / (0.75 * gh))), 2, (gw + 1) / 3) : 1;
+            const int rows = gh >= 5 ? std::clamp(static_cast<int>(std::lround(gh * lights / (1.75 * gw))), 2, (gh + 1) / 3) : 1;
+            bool bar = false;
+            for (int k = 1; k < lights; ++k) bar = bar || gx == k * gw / lights;
+            for (int k = 1; k < rows; ++k) bar = bar || gy == k * gh / rows;
+            if (!o.slit && bar) {
                 p.put(x, y, frame, o.lit ? 3 : 6);
                 continue;
             }
@@ -1485,7 +1752,7 @@ struct FaceGeo {
     int x0 = 0, x1 = 0;  // its walls: columns [x0, x1)
     int foot = 0;        // the row under its foot
     double zw = 0;       // the top of its walls (a lean-to: the high one), in pixels
-    double pitch = 0.9, over = 4;
+    double pitch = 0, over = 0;  // its roof's pitch, and the reach of its eaves in pixels: its volume's
     Plan::Top top = Plan::gable_x;
     // the height of the top of its wall over the middle of column x
     double wall_top(int x) const {
@@ -1510,28 +1777,32 @@ std::vector<Opening> openings_of(const Scale& S, const Plan& P, int volume, bool
     const Vol& v = P.volumes[static_cast<std::size_t>(volume)];
     const Projection V = standing_view(P.h * T);
     const int foot = static_cast<int>(std::lround(V.row(V3{0, v.y1 * T, 0})));
-    const int half = S.pick(4, 7, 9);
+    const Nums& K = nums_of(P.architecture);
+    // (half the widths of a window of the ground floor and of the upper one, of a door and of a slit: 9, 9, 14 and 4
+    // pixels on tiles of 32 in the classic architecture, 4, 4, 7 and 2 on tiles of 16)
+    const int half = std::max(2, static_cast<int>(std::lround(K.A.house.window_w * T / 2))), half_up = std::max(2, static_cast<int>(std::lround(K.A.upper.window_w * T / 2)));
+    const int half_door = static_cast<int>(std::lround(K.A.house.door_w * T / 2));
     for (const Plan::Front& fr : P.fronts) {
         if (fr.volume != volume) continue;
-        if (fr.door) out.insert(out.begin(), Opening{static_cast<int>(std::lround(fr.axis * T)), foot - rows_of(V, S, kDoorTop), foot, S.px(14), true});
+        if (fr.door) out.insert(out.begin(), Opening{static_cast<int>(std::lround(fr.axis * T)), foot - rows_of(V, S, K.door_top), foot, half_door, true});
         const bool tower = v.role == Plan::tower;
         for (std::size_t i = 0; i < fr.slot.size(); ++i) {
             const int cx = static_cast<int>(std::lround(fr.slot[i] * T));
             if (tower) {
                 // slits: narrow and tall, without shutters
-                const int sh = S.pick(2, 3, 4);
-                if (fr.low[i]) out.push_back({cx, foot - rows_of(V, S, kSlitLowTop), foot - rows_of(V, S, kSlitLowBottom), sh, false, false, false, dusk && fr.lit_low[i], true});
-                if (fr.high[i]) out.push_back({cx, foot - rows_of(V, S, kSlitHighTop), foot - rows_of(V, S, kSlitHighBottom), sh, false, false, false, dusk && fr.lit_high[i], true});
+                const int sh = std::max(1, static_cast<int>(std::lround(K.A.tower.slit_w * T / 2)));
+                if (fr.low[i]) out.push_back({cx, foot - rows_of(V, S, K.slit_low_top), foot - rows_of(V, S, K.slit_low_bottom), sh, false, false, false, dusk && fr.lit_low[i], true});
+                if (fr.high[i]) out.push_back({cx, foot - rows_of(V, S, K.slit_high_top), foot - rows_of(V, S, K.slit_high_bottom), sh, false, false, false, dusk && fr.lit_high[i], true});
                 continue;
             }
             // (no shutters beside a porch: its posts stand there)
-            const bool porch_by = has(P.parts, kPorch) && fr.volume == P.fronts[0].volume && std::fabs(fr.slot[i] - P.door) < 1.5;
-            if (fr.low[i]) out.push_back({cx, foot - rows_of(V, S, kLowTop), foot - rows_of(V, S, kLowBottom), half, false, fr.shutters && !porch_by, fr.boxes, dusk && fr.lit_low[i]});
-            if (fr.high[i]) out.push_back({cx, foot - rows_of(V, S, kHighTop), foot - rows_of(V, S, kHighBottom), half, false, fr.shutters, fr.boxes, dusk && fr.lit_high[i]});
+            const bool porch_by = has(P.parts, kPorch) && fr.volume == P.fronts[0].volume && std::fabs(fr.slot[i] - P.door) < 1.5 * K.bay;
+            if (fr.low[i]) out.push_back({cx, foot - rows_of(V, S, K.low_top), foot - rows_of(V, S, K.low_bottom), half, false, fr.shutters && !porch_by, fr.boxes, dusk && fr.lit_low[i]});
+            if (fr.high[i]) out.push_back({cx, foot - rows_of(V, S, K.high_top), foot - rows_of(V, S, K.high_bottom), half_up, false, fr.shutters, fr.boxes, dusk && fr.lit_high[i]});
         }
         if (fr.gable) {
             // a window in the gable, as tall as it shows under the barge boards
-            const double zw = V.rows_up(v.zw * T), shows = V.rows_up(kP * (v.x1 - v.x0) * T / 2) - south_rows(V, kP) * kOv * T;
+            const double zw = V.rows_up(v.zw * T), shows = V.rows_up(v.pitch * (v.x1 - v.x0) * T / 2) - south_rows(V, v.pitch) * v.over * T;
             const int top = foot - static_cast<int>(std::lround(zw + std::min(V.rows_up(S.d(26)), shows - V.rows_up(S.d(4))))), bottom = foot - static_cast<int>(std::lround(V.rows_up(v.zw * T + S.d(8))));
             out.push_back({static_cast<int>(std::lround((v.x0 + v.x1) / 2 * T)), top, bottom, S.px(7), false, false, false, dusk && fr.gable_lit});
         }
@@ -1554,14 +1825,15 @@ Flat draw_front(const World& w, int volume) {
     g.foot = static_cast<int>(std::lround(V.row(V3{0, v.y1 * T, 0})));
     g.zw = v.zw * T;
     g.pitch = v.pitch;
-    g.over = kOv * T;
+    g.over = v.over * T;
     g.top = v.top == Plan::lean_e || v.top == Plan::lean_w || v.top == Plan::gable_y ? v.top : Plan::gable_x;
     int top_y = g.foot;
     for (int x = g.x0; x < g.x1; ++x) top_y = std::min(top_y, g.first(x));
     Flat p(g.x0 - S.px(12), top_y - 2, g.x1 - g.x0 + 2 * S.px(12), g.foot - top_y + 2 + S.px(4));
     const int x0 = g.x0, x1 = g.x1, H = g.foot;
     const int R = static_cast<int>(std::lround(H - V.rows_up(g.zw)));  // the row of the tops of the walls (of the low wall of a lean-to)
-    const int plinth = rows_of(V, S, kPlinth);
+    const Nums& K = nums_of(P.architecture);
+    const int plinth = rows_of(V, S, K.plinth);
     const auto in_front = [&](int x, int y) { return x >= x0 && x < x1 && y >= g.first(x) && y < H - plinth; };
     const auto layout_at = [&](const Grid& grid, int x, int y) { return patch_at(S, grid, x, y) != 0; };
     const uint64_t seed = hash3(s.seed, volume, 17);
@@ -1694,7 +1966,7 @@ Flat draw_front(const World& w, int volume) {
         const int cp = S.px(4), ip = S.px(3), beam = S.px(4), rail = S.px(3), bt = S.px(3);
         const int sill_beam = H - plinth - beam;
         int head = H;  // the first row under the eaves
-        for (int x = x0; x < x1; ++x) head = std::min(head, g.top == Plan::gable_y ? R + static_cast<int>(std::lround(south_rows(V, kP) * g.over)) : g.shows(x));
+        for (int x = x0; x < x1; ++x) head = std::min(head, g.top == Plan::gable_y ? R + static_cast<int>(std::lround(south_rows(V, g.pitch) * g.over)) : g.shows(x));
         if (g.top == Plan::gable_y) head = R;
         if (g.top == Plan::lean_e || g.top == Plan::lean_w) head = std::max(head, R - S.px(4));
         std::vector<int> posts = {x0, x1 - cp};
@@ -1703,11 +1975,12 @@ Flat draw_front(const World& w, int volume) {
             if (fr.volume == volume)
                 for (const double sl : fr.slot) slots.push_back(static_cast<int>(std::lround(sl * T)));
         std::sort(slots.begin(), slots.end());
+        const int bay = static_cast<int>(std::lround(K.bay * T));  // (from one place for a window to the next: a tile, in the classic architecture)
         for (std::size_t i = 0; i + 1 < slots.size(); ++i)
-            if (slots[i + 1] - slots[i] <= S.T + 1) posts.push_back((slots[i] + slots[i + 1]) / 2 - ip / 2);
+            if (slots[i + 1] - slots[i] <= bay + 1) posts.push_back((slots[i] + slots[i + 1]) / 2 - ip / 2);
         for (const int sl : slots) {
-            posts.push_back(sl - S.T / 2 - ip / 2);
-            posts.push_back(sl + S.T / 2 - ip / 2);
+            posts.push_back(sl - bay / 2 - ip / 2);
+            posts.push_back(sl + bay / 2 - ip / 2);
         }
         std::sort(posts.begin(), posts.end());
         posts.erase(std::unique(posts.begin(), posts.end()), posts.end());
@@ -1720,11 +1993,11 @@ Flat draw_front(const World& w, int volume) {
             int top, bottom, lintel, sill;
         };
         std::vector<Storey> st;
-        const int floor = H - rows_of(V, S, kFloorTop), jetty = S.px(5);  // the top of the ground floor; the beam the upper one stands on
-        if (v.storeys != 2) st.push_back({head, sill_beam, H - rows_of(V, S, kLowTop) - rail, H - rows_of(V, S, kLowBottom)});
+        const int floor = H - rows_of(V, S, K.floor_top), jetty = S.px(5);  // the top of the ground floor; the beam the upper one stands on
+        if (v.storeys != 2) st.push_back({head, sill_beam, H - rows_of(V, S, K.low_top) - rail, H - rows_of(V, S, K.low_bottom)});
         else {
-            st.push_back({floor, sill_beam, H - rows_of(V, S, kLowTop) - rail, H - rows_of(V, S, kLowBottom)});
-            st.push_back({head, floor - jetty, H - rows_of(V, S, kHighTop) - rail, H - rows_of(V, S, kHighBottom)});
+            st.push_back({floor, sill_beam, H - rows_of(V, S, K.low_top) - rail, H - rows_of(V, S, K.low_bottom)});
+            st.push_back({head, floor - jetty, H - rows_of(V, S, K.high_top) - rail, H - rows_of(V, S, K.high_bottom)});
         }
         const auto brace = [&](int ax, int ay, int bx, int by) {
             const int len = std::max(std::abs(bx - ax), std::abs(by - ay));
@@ -1822,10 +2095,11 @@ Paint tower_wall(const World& w, const Vol& v, const Surf& f, const Flat& slits)
     const int light = band >= 6 ? 1 : (band <= 3 ? -1 : 0);
     const double u = f.u, h = f.v;
     const uint64_t seed = hash3(w.b.seed, 0x707e, 1);
-    if (h < S.d(8)) {
+    const double plinth = S.d(nums_of(w.P.architecture).plinth);
+    if (h < plinth) {
         // its plinth
         const int stone = floor_div(static_cast<int>(std::floor(u)) + 4096, S.px(14));
-        return Paint{kStone, (h > S.d(8) - 1 ? 6 : 4) + light - static_cast<int>(hash3(seed, stone, 77) & 1)};
+        return Paint{kStone, (h > plinth - 1 ? 6 : 4) + light - static_cast<int>(hash3(seed, stone, 77) & 1)};
     }
     if (v.wall == 2) {
         const int bc = S.pick(3, 3, 4), bl = S.pick(6, 8, 10);
@@ -1851,7 +2125,10 @@ Opening dormer_window(const Scale& S, const Plan& P, std::size_t i, bool dusk) {
     const double T = S.T;
     const Projection V = standing_view(P.h * T);
     const int foot = static_cast<int>(std::lround(V.row(V3{0, d.y1 * T, d.foot * T})));
-    Opening o{static_cast<int>(std::lround((d.x0 + d.x1) / 2 * T)), foot - rows_of(V, S, 13), foot - rows_of(V, S, 3), S.pick(3, 4, 5)};
+    // (in the classic architecture: from 3 to 13 pixels over its foot on tiles of 32, 10 wide there, 8 at 24 and 6 at 16)
+    const Nums& K = nums_of(P.architecture);
+    Opening o{static_cast<int>(std::lround((d.x0 + d.x1) / 2 * T)), foot - rows_of(V, S, K.dormer_h * 32.0 - 3), foot - rows_of(V, S, 3),
+              static_cast<int>(std::lround(K.dormer_w * T / 4))};
     o.lit = dusk && d.lit;
     return o;
 }
@@ -1919,6 +2196,8 @@ HouseDress dress_of(const Scale& S, const Plan& P) {
     const double T = S.T;
     const Projection V = standing_view(P.h * T);
     const DressSizes D(S);
+    const Nums& K = nums_of(P.architecture);
+    const double door_half = S.d(K.A.house.door_w * 16.0);  // (half the door's width: 14 pixels on tiles of 32 in the classic architecture)
     const auto box = [](double x0, double y0, double z0, double x1, double y1, double z1, int volume) {
         HouseBox b;
         b.x0 = x0, b.y0 = y0, b.z0 = z0, b.x1 = x1, b.y1 = y1, b.z1 = z1, b.volume = volume;
@@ -1932,13 +2211,13 @@ HouseDress dress_of(const Scale& S, const Plan& P) {
         int dx0 = 0, dx1 = 0;
         for (const Opening& o : openings_of(S, P, kv, false)) {
             if (o.door) dx0 = o.cx - o.half, dx1 = o.cx + o.half;
-            if (o.door || o.slit) continue;
+            if (o.door || o.slit || !P.sills) continue;
             const double zt = foot - o.bottom;
             out.sills.push_back(box(o.cx - o.half - D.sill_reach, y1, zt - D.sill_thick, o.cx + o.half + D.sill_reach, y1 + D.sill_out, zt, kv));
         }
-        if (v.course) out.courses.push_back(box(v.x0 * T, y1, S.d(kFloorTop), v.x1 * T, y1 + D.course_out, S.d(kFloorTop) + D.course_high, kv));
+        if (v.course) out.courses.push_back(box(v.x0 * T, y1, S.d(K.floor_top), v.x1 * T, y1 + D.course_out, S.d(K.floor_top) + D.course_high, kv));
         if (v.plinth) {
-            const double zp = static_cast<double>(rows_of(V, S, kPlinth)), a = v.x0 * T, b = v.x1 * T;
+            const double zp = static_cast<double>(rows_of(V, S, K.plinth)), a = v.x0 * T, b = v.x1 * T;
             if (dx1 > dx0) {
                 if (dx0 - a > 0.5) out.plinths.push_back(box(a, y1, 0, dx0, y1 + D.plinth_out, zp, kv));
                 if (b - dx1 > 0.5) out.plinths.push_back(box(dx1, y1, 0, b, y1 + D.plinth_out, zp, kv));
@@ -1947,7 +2226,7 @@ HouseDress dress_of(const Scale& S, const Plan& P) {
             }
         }
     }
-    for (std::size_t i = 0; i < P.dormers.size(); ++i) {
+    for (std::size_t i = 0; i < P.dormers.size() && P.sills; ++i) {
         const Plan::Dormer& d = P.dormers[i];
         const Opening o = dormer_window(S, P, i, false);
         const double zt = V.row(V3{0, d.y1 * T, 0}) - o.bottom;
@@ -1958,7 +2237,7 @@ HouseDress dress_of(const Scale& S, const Plan& P) {
     // raised as many rows as standing out brings it down, so that it shows a row over the door's head
     const Plan::Front& fr = P.fronts[0];
     const Vol& v = P.volumes[static_cast<std::size_t>(fr.volume)];
-    const double dx = fr.axis * T, half = S.d(14) + S.d(2), y1 = v.y1 * T, rise = S.d(3);
+    const double dx = fr.axis * T, half = door_half + S.d(2), y1 = v.y1 * T, rise = S.d(3);
     const double tread = V.run_of_rows(has(P.parts, kPorch) ? S.d(4) : S.d(5));  // (as many rows of its top show)
     if (P.steps == 2) {
         out.steps.push_back(box(dx - half - S.d(2), y1, 0, dx + half + S.d(2), y1 + 2 * tread, rise, fr.volume));
@@ -1967,8 +2246,8 @@ HouseDress dress_of(const Scale& S, const Plan& P) {
         out.steps.push_back(box(dx - half, y1, 0, dx + half, y1 + tread, rise, fr.volume));
     }
     // (the height of the top of the door's frame over its foot)
-    const double z_head = static_cast<double>(rows_of(V, S, kDoorTop)) + (V.row(V3{0, y1, 0}) - static_cast<double>(std::lround(V.row(V3{0, y1, 0}))));
-    const double hw = S.d(14) + S.d(4);
+    const double z_head = static_cast<double>(rows_of(V, S, K.door_top)) + (V.row(V3{0, y1, 0}) - static_cast<double>(std::lround(V.row(V3{0, y1, 0}))));
+    const double hw = door_half + S.d(4);
     if (P.over_door == Plan::hood) {
         const double zb = z_head + V.height_of_rows(V.rows_back(D.hood_out)) + S.d(1);
         out.hoods.push_back(box(dx - hw, y1, zb, dx + hw, y1 + D.hood_out, zb + D.hood_thick, fr.volume));
@@ -1986,6 +2265,7 @@ HouseDress dress_of(const Scale& S, const Plan& P) {
 
 void draw_house(const Scale& S, Pic& p, const Building& s, const Tint& tint, int weather, int frame, bool front_shade = true) {
     const Plan P = plan_house(s);
+    const Nums& K = nums_of(P.architecture);
     const World w(S, s, P, tint, weather);
     const double T = S.T;
     const Projection& V = w.V;
@@ -2018,7 +2298,7 @@ void draw_house(const Scale& S, Pic& p, const Building& s, const Tint& tint, int
     for (std::size_t k = 0; k < P.volumes.size(); ++k) {
         const Vol& v = P.volumes[k];
         if (v.role != Plan::behind && v.role != Plan::porch && v.top != Plan::cone) fronts[k] = draw_front(w, static_cast<int>(k));
-        skin_for(skins[k], v, static_cast<int>(k), roofings[k], kOv * T, kT * T);
+        skin_for(skins[k], v, static_cast<int>(k), roofings[k], K.over * T, K.thick * T);
     }
     const auto roof_of = [&](const Vol& v, double over, double thick) {
         Roof r;
@@ -2060,7 +2340,7 @@ void draw_house(const Scale& S, Pic& p, const Building& s, const Tint& tint, int
             so.box(V3{x1 - post, y1 - post, 0}, V3{x1, y1, zp - beam}, timber);
             so.box(V3{x0, y1 - post, zp - beam}, V3{x1, y1, zp}, [](const Surf& f) -> Paint { return Paint{kBeam, f.face == Face::top ? 6 : (f.v < 1.0 ? 2 : 4)}; });
             tag(Part::dress, kv);
-            Roof gable = roof_of(v, kOv * T, kT * T);
+            Roof gable = roof_of(v, K.over * T, K.thick * T);
             gable.y0 = y1 - S.d(2);
             const double mid = (x0 + x1) / 2, gb = S.px(7);
             add_walls(so, gable, zp, [mid, gb](const Surf& f) -> Paint {
@@ -2069,7 +2349,7 @@ void draw_house(const Scale& S, Pic& p, const Building& s, const Tint& tint, int
                 return Paint{kBoard, lu == 0 ? 6 : (lu == static_cast<int>(gb) - 1 ? 3 : 5)};
             });
             tag(Part::wall, kv);
-            add_roof(so, roof_of(v, kOv * T, kT * T), std::cref(skins[k]));
+            add_roof(so, roof_of(v, K.over * T, K.thick * T), std::cref(skins[k]));
             tag(Part::roof, kv);
             continue;
         }
@@ -2081,11 +2361,11 @@ void draw_house(const Scale& S, Pic& p, const Building& s, const Tint& tint, int
             for (const Opening& o : open) window(S, slits, o, v.wall, s.paint, hash3(s.seed, o.cx, o.top));
             so.cylinder(V3{cx, cy, 0}, r, v.zw * T, [&w, &v, &slits](const Surf& f) { return tower_wall(w, v, f, slits); });
             tag(Part::wall, kv);
-            add_cone_roof(so, cx, cy, r, v.zw * T, v.pitch, kOv * T, kT * T, std::cref(skins[k]));
+            add_cone_roof(so, cx, cy, r, v.zw * T, v.pitch, K.over * T, K.thick * T, std::cref(skins[k]));
             tag(Part::roof, kv);
             continue;
         }
-        const Roof r = roof_of(v, kOv * T, kT * T);
+        const Roof r = roof_of(v, K.over * T, K.thick * T);
         add_walls(so, r, 0, wall_skin);
         tag(Part::wall, kv);
         add_roof(so, r, std::cref(skins[k]));
@@ -2112,8 +2392,8 @@ void draw_house(const Scale& S, Pic& p, const Building& s, const Tint& tint, int
             case Roof::gable_y: so.lying(V3{xc, Y0, zr}, V3{xc, Y1, zr}, cap_r, cap_skin); break;
             case Roof::hip: {
                 // (each hip from its corner of the eaves, less a step of 1.5 of the cap's radius up it, so that the round
-                // end of its cap stays within the eaves, to the end of the ridge)
-                const double X = X1 - X0, Y = Y1 - Y0, h = std::min(X, Y) / 2, z0 = ze - cap_sink, in = 1.5 * cap_r / std::sqrt(2.0 + r.pitch * r.pitch);
+                // end of its cap stays within the eaves, to the end of the ridge: hip_cap_step)
+                const double X = X1 - X0, Y = Y1 - Y0, h = std::min(X, Y) / 2, z0 = ze - cap_sink, in = hip_cap_step(cap_r, r.pitch);
                 const auto hip = [&](double cx, double cy, double ex, double ey) {
                     const double sx = ex > cx ? 1 : -1, sy = ey > cy ? 1 : -1;
                     so.rod(V3{cx + sx * in, cy + sy * in, z0 + r.pitch * in}, V3{ex, ey, zr}, cap_r, cap_skin);
@@ -2140,13 +2420,13 @@ void draw_house(const Scale& S, Pic& p, const Building& s, const Tint& tint, int
     for (std::size_t k = 0; k < P.volumes.size(); ++k) {
         const Vol& v = P.volumes[k];
         if (v.top == Plan::cone || v.top == Plan::lean_e || v.top == Plan::lean_w) continue;
-        caps_of(roof_of(v, kOv * T, kT * T), static_cast<int>(k));
+        caps_of(roof_of(v, K.over * T, K.thick * T), static_cast<int>(k));
     }
     // ---- the chimneys: a box of brick under a cap of stone, its flue a dark slot in the cap's top (never a dot)
     double flue_x = 0, flue_y = 0;
     for (std::size_t c = 0; c < P.chimneys.size(); ++c) {
         const Plan::Chimney& ch = P.chimneys[c];
-        const double cx = ch.x * T, cy = ch.y * T, hw = kChimneyW * T / 2, hd = kChimneyD * T / 2;
+        const double cx = ch.x * T, cy = ch.y * T, hw = K.chimney_w * T / 2, hd = K.chimney_d * T / 2;
         const double top = ch.top * T, cap = S.d(3), lip = S.d(1);
         const int bc = S.pick(3, 3, 4), bl = S.pick(4, 5, 6);  // a course of its bricks, a brick
         so.box(V3{cx - hw, cy - hd, ch.foot * T}, V3{cx + hw, cy + hd, top - cap}, [=](const Surf& f) -> Paint {
@@ -2190,7 +2470,7 @@ void draw_house(const Scale& S, Pic& p, const Building& s, const Tint& tint, int
         const Vol& m = P.volumes[static_cast<std::size_t>(d.volume)];
         Vol& dv = dvols[i];
         dv.role = Plan::annex, dv.top = Plan::gable_y;
-        dv.x0 = d.x0, dv.x1 = d.x1, dv.y0 = d.y0, dv.y1 = d.y1, dv.zw = d.zw, dv.pitch = m.pitch;
+        dv.x0 = d.x0, dv.x1 = d.x1, dv.y0 = d.y0, dv.y1 = d.y1, dv.zw = d.zw, dv.pitch = m.pitch, dv.over = m.over, dv.thick = m.thick;
         dv.roof = m.roof, dv.wall = m.wall == 0 || m.wall == 3 ? 3 : m.wall;
         dfronts[i] = draw_dormer_front(w, i, dv.wall);
         const double over = S.d(2), thick = S.d(2.5);
@@ -2223,7 +2503,7 @@ void draw_house(const Scale& S, Pic& p, const Building& s, const Tint& tint, int
         for (std::size_t k = 0; k < P.volumes.size(); ++k) {
             const Vol& v = P.volumes[k];
             if (!(v.role == Plan::main || (v.role == Plan::annex && v.top == Plan::gable_x)) || !(v.top == Plan::gable_x || v.top == Plan::hip) || v.roof == 3) continue;
-            const Roof r = roof_of(v, kOv * T, kT * T);
+            const Roof r = roof_of(v, K.over * T, K.thick * T);
             const double X0 = r.x0 - r.over, X1 = r.x1 + r.over, Y1 = r.y1 + r.over, z = r.eaves() - r.thick + gr * 0.5;
             so.lying(V3{X0 + 0.5, Y1 + gr, z}, V3{X1 - 0.5, Y1 + gr, z}, gr, metal);
             tag(Part::gutter, static_cast<int>(k));
@@ -2356,54 +2636,94 @@ void draw_house(const Scale& S, Pic& p, const Building& s, const Tint& tint, int
 
 // ============================================================ the kind ==
 
+// Whether a settled house is laid out as it was settled: its plan, with as many additions.
+bool as_settled(const Building& s) {
+    const Plan P = plan_house(s);
+    return P.plan == s.plan && static_cast<int>(P.parts.size()) == s.adds && !P.fronts.empty();
+}
+
 // The choices of a house, settled in a fixed order: the storeys, the shape of its main roof, its wall, its roof, its
 // paint, its smoke, its plan, how many more parts. What the map gives is kept; what it leaves the seed makes, so that it
 // fits with what the map gives (a house too low for two storeys of the plan it asks for has one).
+// (The weights of its architecture are leanings: what fits its rectangle goes before them, so that a house left to its
+// seed fits wherever any house does.)
 void settle_house(Building& s, FeatureRng& rng) {
+    const ArchitectureRecord& A = architecture_record(s.architecture);
     const double r_storeys = rng.uniform(), r_shape = rng.uniform();
-    const int wall = rng.below(4);
+    const double r_wall = rng.uniform();
     const double r_roof = rng.uniform();
     const int paint = rng.below(4);
-    const bool smoke = rng.chance(0.65);
+    const bool smoke = rng.chance(A.chimney.smoke);
     const double r_plan = rng.uniform(), r_adds = rng.uniform();
+    const Building asked = s;
     const int need = std::max(s.adds, 0);
-    const auto room = [&](int storeys, int shape, int plan) { return best_room(s.w, s.h, storeys, shape, plan); };
-    if (s.storeys < 0) {
-        const double two = s.h >= 8 ? 0.5 : (s.h >= 7 ? 0.4 : (s.h >= 6 ? 0.25 : 0.1));
-        s.storeys = r_storeys < two && room(2, s.shape, s.plan) >= need ? 1 : 0;
-    }
-    const int storeys = s.storeys + 1;
-    if (s.shape < 0) {
-        s.shape = r_shape < 0.4 ? 0 : (r_shape < 0.7 ? 1 : 2);
-        if (room(storeys, s.shape, s.plan) < need) s.shape = room(storeys, 0, s.plan) >= need ? 0 : (room(storeys, 1, s.plan) >= need ? 1 : 0);
-    }
-    if (s.wall < 0) s.wall = wall;
-    if (s.roof < 0) s.roof = r_roof < 0.3 ? 0 : (r_roof < 0.55 ? 1 : (r_roof < 0.85 ? 2 : 3));
-    if (s.paint < 0) s.paint = paint;
-    if (s.smoke < 0) s.smoke = smoke ? 1 : 0;
-    if (s.plan < 0) {
-        // a plan that fits, by weights: block, L, T, U, tower (a tower stands well only by a house of some width)
-        const double kWeight[5] = {0.2, 0.3, 0.15, 0.15, s.w >= 6 ? 0.2 : (s.w == 5 ? 0.1 : 0.05)};
-        double total = 0;
-        bool fits[5];
-        for (int k = 0; k < 5; ++k) {
-            fits[k] = room_for(s.w, s.h, storeys, s.shape, k) >= need;
-            total += fits[k] ? kWeight[k] : 0;
+    const auto room = [&](int storeys, int shape, int plan) { return best_room(s.architecture, s.w, s.h, storeys, shape, plan); };
+    // (`sure`: one storey only where its room was counted: see below)
+    const auto settle = [&](bool sure) {
+        s = asked;
+        if (s.storeys < 0) {
+            // two storeys: more often in a high rectangle; and by the architecture's weights (even weights: as often as that;
+            // toward two alone: always, where they fit)
+            const double high = s.h >= 8 ? 0.5 : (s.h >= 7 ? 0.4 : (s.h >= 6 ? 0.25 : 0.1));
+            const double lean = A.weight.storeys[1] / (A.weight.storeys[0] + A.weight.storeys[1]);
+            const double two = lean <= 0.5 ? high * (lean * 2) : high + (1 - high) * (lean - 0.5) * 2;
+            s.storeys = r_storeys < two && room(2, s.shape, s.plan) >= need ? 1 : 0;
+            if (sure && s.storeys == 0 && room(1, s.shape, s.plan) < need && room(2, s.shape, s.plan) >= need) s.storeys = 1;
         }
-        s.plan = 0;
-        double at = r_plan * total;
-        for (int k = 0; k < 5; ++k) {
-            if (!fits[k]) continue;
-            s.plan = k;
-            if (at < kWeight[k]) break;
-            at -= kWeight[k];
+        const int storeys = s.storeys + 1;
+        if (s.shape < 0) {
+            s.shape = pick_of(A.weight.shape, r_shape);
+            if (room(storeys, s.shape, s.plan) < need) {
+                // one that fits: a gable along the front or a hip, if the architecture has them; else any
+                int shape = -1;
+                for (int k = 0; k < 2 && shape < 0; ++k)
+                    if (A.weight.shape[static_cast<std::size_t>(k)] > 0 && room(storeys, k, s.plan) >= need) shape = k;
+                for (int k = 0; k < 3 && shape < 0; ++k)
+                    if (room(storeys, k, s.plan) >= need) shape = k;
+                s.shape = std::max(shape, 0);
+            }
         }
-    }
-    if (s.adds < 0) {
-        const int most = std::max(0, room_for(s.w, s.h, storeys, s.shape, s.plan));
-        const int want = r_adds < 0.2 ? 0 : (r_adds < 0.6 ? 1 : (r_adds < 0.9 ? 2 : 3));
-        s.adds = std::min(want, most);
-    }
+        if (s.wall < 0) s.wall = pick_of(A.weight.wall, r_wall);
+        if (s.roof < 0) s.roof = pick_of(A.weight.roof, r_roof);
+        if (s.paint < 0) s.paint = paint;
+        if (s.smoke < 0) s.smoke = smoke ? 1 : 0;
+        if (s.plan < 0) {
+            // a plan that fits, by weights: block, L, T, U, tower (a tower stands well only by a house of some width)
+            const double narrow = s.w >= 6 ? 1.0 : (s.w == 5 ? 0.5 : 0.25);
+            double weight[5] = {A.weight.plan[0], A.weight.plan[1], A.weight.plan[2], A.weight.plan[3], A.weight.plan[4] * narrow};
+            double total = 0;
+            bool fits[5];
+            for (int k = 0; k < 5; ++k) {
+                fits[k] = room_for(s.architecture, s.w, s.h, storeys, s.shape, k) >= need;
+                total += fits[k] ? weight[k] : 0;
+            }
+            if (!(total > 0)) {
+                // (none of the plans the architecture leans toward fits: any plan that does)
+                total = 0;
+                for (int k = 0; k < 5; ++k) weight[k] = 1, total += fits[k] ? 1 : 0;
+            }
+            s.plan = 0;
+            double at = r_plan * total;
+            for (int k = 0; k < 5; ++k) {
+                if (!fits[k] || !(weight[k] > 0)) continue;
+                s.plan = k;
+                if (at < weight[k]) break;
+                at -= weight[k];
+            }
+        }
+        if (s.adds < 0) {
+            const int most = std::max(0, room_for(s.architecture, s.w, s.h, storeys, s.shape, s.plan));
+            const int want = pick_of(A.weight.adds, r_adds);
+            s.adds = std::min(want, most);
+        }
+    };
+    // A house whose storeys the seed chooses has one storey wherever it has not two, without a count of the room that one
+    // storey leaves for the additions a map asks for. In the classic architecture a house so settled is laid out as it
+    // was settled all the same. In another it may not be (a tower may need the height of two storeys, an addition their
+    // room): then it is settled anew with one storey only where the room was counted, and what check_building passes is
+    // laid out as it is settled in every architecture.
+    settle(false);
+    if (!as_settled(s)) settle(true);
 }
 
 const char* const kPlanNames[5] = {"block", "ell", "tee", "you", "tower"};
@@ -2412,9 +2732,12 @@ const char* const kPlanNames[5] = {"block", "ell", "tee", "you", "tower"};
 std::string refuse_house(const Scale&, const Building& b) {
     const int storeys = b.storeys < 0 ? -1 : b.storeys + 1;
     const int need = std::max(b.adds, 0);
+    const auto best_room = [&](int w, int h, int st, int shape, int plan) { return building_detail::best_room(b.architecture, w, h, st, shape, plan); };
     if (best_room(b.w, b.h, storeys, b.shape, b.plan) >= need) return "";
-    // what it asks for: the plan, two storeys, its gable to the front, more parts
+    // what it asks for: the plan, two storeys, its gable to the front, more parts (and in which architecture, if not the
+    // classic one: its proportions make the sizes)
     std::string what = "a house " + std::to_string(b.w) + " x " + std::to_string(b.h);
+    if (b.architecture != 0) what += " in the architecture '" + architecture_record(b.architecture).name + "'";
     if (b.plan >= 0) what += std::string(" of plan ") + kPlanNames[b.plan];
     std::string more;
     if (storeys == 2) more += ", of two storeys";
@@ -2426,8 +2749,9 @@ std::string refuse_house(const Scale&, const Building& b) {
     for (int h = b.h + 1; h <= kind.max_h; ++h)
         if (best_room(b.w, h, storeys, b.shape, b.plan) >= need) {
             if (b.shape == 2 && storeys != 2 && b.plan < 0 && b.adds <= 0)
-                return "a house " + std::to_string(b.w) + " tiles wide needs " + std::to_string(h) +
-                       " tiles of height at least for its gable to face the front and its roof to run back from it, and this one has " + std::to_string(b.h);
+                return "a house " + std::to_string(b.w) + " tiles wide" + (b.architecture != 0 ? " in the architecture '" + architecture_record(b.architecture).name + "'" : std::string()) +
+                       " needs " + std::to_string(h) + " tiles of height at least for its gable to face the front and its roof to run back from it, and this one has " +
+                       std::to_string(b.h);
             return what + " needs " + std::to_string(h) + " tiles of height at least, and this one has " + std::to_string(b.h);
         }
     for (int w = b.w + 1; w <= kind.max_w; ++w)
@@ -2477,6 +2801,7 @@ HouseDress house_dress(const Scale& S, const Building& s) { return dress_of(S, p
 
 std::vector<HouseDetail> house_details_of(const Scale& S, const Building& s) {
     const Plan P = plan_house(s);
+    const Nums& K = nums_of(P.architecture);
     const double T = S.T;
     const Projection V = standing_view(P.h * T);
     std::vector<HouseDetail> out;
@@ -2501,12 +2826,12 @@ std::vector<HouseDetail> house_details_of(const Scale& S, const Building& s) {
             // half way up the valley where the wing's slope meets the main roof's south slope, on the side of the wing where
             // more of the main roof lies
             const double ze_m = eaves_z(m), ze_w = eaves_z(v), zr_w = ridge_z(v), z = (std::max(ze_m, ze_w) + zr_w) / 2;
-            const double run = (z - ze_w) / v.pitch, x = v.x0 - m.x0 > m.x1 - v.x1 ? v.x0 - kOv + run : v.x1 + kOv - run;
-            const double y = m.y1 + kOv - (z - ze_m) / m.pitch;
+            const double run = (z - ze_w) / v.pitch, x = v.x0 - m.x0 > m.x1 - v.x1 ? v.x0 - K.over + run : v.x1 + K.over - run;
+            const double y = m.y1 + K.over - (z - ze_m) / m.pitch;
             add("valley", x * T, V.row(V3{0, y * T, z * T}));
             break;
         }
-    if (P.gutters) add("gutter", (m.x0 + m.x1) / 2 * T, V.row(V3{0, (m.y1 + kOv) * T, eaves_z(m) * T}));
+    if (P.gutters) add("gutter", (m.x0 + m.x1) / 2 * T, V.row(V3{0, (m.y1 + K.over) * T, eaves_z(m) * T}));
     return out;
 }
 

@@ -51,16 +51,33 @@ namespace {
 using Plan = RampartPlan;
 using Tower = RampartPlan::Tower;
 
-// The walls: how thick, how high (one storey, two), how far the south wall stands behind the front edge.
-const double kWallT = 2.0, kWallOne = 3.0, kWallTwo = 4.0, kSouthBack = 0.5;
-// Merlons: how wide, how high, how deep, a step from one to the next.
-const double kMerlonW = 0.25, kMerlonH = 0.3125, kMerlonD = 0.375, kMerlonStep = 0.5;
-// Towers: at the corners (half their width, how far they rise above the walls), between them (the same), the pitch of
-// their roofs, the reach of their eaves and the thickness of their roofs.
-const double kCornerHalf = 1.375, kCornerUp = 1.25, kWallTowerHalf = 1.0, kWallTowerUp = 0.75, kTowerPitch = 1.75, kTowerOver = 0.0625, kTowerThick = 3.0 / 32;
-// The gatehouse: the gateway (its width, the height of the top of its arch), the block (its width, how far it rises above
-// the walls); twin towers (their radius); the pitch of its roof.
-const double kGateW = 1.5, kGateH = 2.125, kGateBlock = 4.5, kGateUp = 1.25, kTwinBlock = 3.0, kTwinR = 0.875, kGatePitch = 0.9;
+// How far the south wall stands behind the front edge; how deep a merlon is; the reach of the eaves of the roofs of towers
+// and their thickness; twin towers by the gate (their radius).
+const double kSouthBack = 0.5, kMerlonD = 0.375, kTowerOver = 0.0625, kTowerThick = 3.0 / 32, kTwinR = 0.875;
+
+// The numbers of a rampart's architecture (see architecture.hpp), as the plan and the drawing use them. In the classic
+// architecture each is what it was when it was a constant here.
+struct Nums {
+    // The walls: how thick, how high (one storey, two).
+    double thick, one, two;
+    // Merlons: how wide, how high, a step from one to the next.
+    double merlon_w, merlon_h, merlon_step;
+    // Towers: at the corners (half their width, how far they rise above the walls), between them (three eighths
+    // narrower, half a metre lower); the pitch of their roofs.
+    double corner_half, corner_up, tower_half, tower_up, tower_pitch;
+    // The gatehouse: the gateway (its width, the height of the top of its arch), the block (three metres wider than the
+    // gateway; between twin towers a metre and a half), how far it rises above the walls; the pitch of its roof (that of
+    // the roofs of houses).
+    double gate_w, gate_h, gate_block, twin_block, gate_up, gate_pitch;
+    explicit Nums(int architecture) {
+        const ArchitectureRecord& a = architecture_record(architecture);
+        const ArchitectureRecord::Rampart& r = a.rampart;
+        thick = r.thick, one = r.height, two = r.tall;
+        merlon_w = r.merlon_w, merlon_h = r.merlon_h, merlon_step = r.step;
+        corner_half = r.tower, corner_up = r.rise, tower_half = r.tower - 0.375, tower_up = r.rise - 0.5, tower_pitch = r.pitch;
+        gate_w = r.gate_w, gate_h = r.gate_h, gate_block = r.gate_w + 3, twin_block = r.gate_w + 1.5, gate_up = r.above, gate_pitch = a.house.pitch;
+    }
+};
 // How far above the rectangle the far side may rise (in tiles of the screen): the tops of the towers behind.
 const double kAbove = 1.5;
 // How far a shadow may fall beyond the rectangle (building_reach, in tiles: metres across), less its fringe.
@@ -71,13 +88,14 @@ const double kLongWall = 9.0;
 int cell(double v) { return static_cast<int>(std::floor(v)); }
 
 // The top of a tower: its battlements' merlons, or the point of its roof.
-double tower_top(const Tower& t) {
-    if (!t.roofed) return t.zw + kMerlonH;
-    return t.zw + kTowerThick + kTowerPitch * (t.half + kTowerOver);
+double tower_top(const Nums& K, const Tower& t) {
+    if (!t.roofed) return t.zw + K.merlon_h;
+    return t.zw + kTowerThick + t.pitch * (t.half + kTowerOver);
 }
 
 // What the choices and the seed make of a rampart (but where its north wall stands).
 struct Spec {
+    int architecture = 0;
     int w = 20, h = 18, storeys = 1, roof = 0, shape = 0;
     bool twin = false, gate_roofed = false, wall_round = false, wall_roofed = false;
 };
@@ -86,56 +104,61 @@ struct Spec {
 double lay_out(const Spec& s, Plan& P) {
     P = Plan{};
     P.w = s.w, P.h = s.h;
+    P.architecture = s.architecture;
+    const Nums K(s.architecture);
     const double W = s.w, H = s.h;
     const Projection V = standing_view(H);
-    P.t = kWallT;
-    P.zw = s.storeys >= 2 ? kWallTwo : kWallOne;
+    P.t = K.thick;
+    P.zw = s.storeys >= 2 ? K.two : K.one;
     const double so = H - kSouthBack;  // the south wall's outer face
     P.ys = so - P.t;
     // ---- the gatehouse, in the middle of the south wall, standing out before it to the front edge
     Plan::Gate& g = P.gate;
     g.twin = s.twin, g.roofed = s.gate_roofed && !s.twin;
-    const double gw = g.twin ? kTwinBlock : kGateBlock;
+    const double gw = g.twin ? K.twin_block : K.gate_block;
     g.x0 = W / 2 - gw / 2, g.x1 = W / 2 + gw / 2, g.y1 = H, g.y0 = P.ys - (g.twin ? 0.0 : 0.5);
-    g.zw = P.zw + (g.twin ? kGateUp - 0.5 : kGateUp);
-    g.arch_w = kGateW, g.arch_h = kGateH;
+    g.zw = P.zw + (g.twin ? K.gate_up - 0.5 : K.gate_up);
+    g.arch_w = K.gate_w, g.arch_h = K.gate_h;
     const bool round = s.shape == 1, roofed = s.roof == 1;
     const auto tower = [&](Tower::Role role, double x, double y, double half, double up, bool rnd, bool rf, int part) {
         Tower t;
         t.role = role, t.x = x, t.y = y, t.half = half, t.zw = P.zw + up, t.round = rnd, t.roofed = rf, t.part = part;
+        t.pitch = K.tower_pitch;
         P.towers.push_back(t);
     };
     // (the shadow of a tower whose east side is at x: how far east it reaches, by the light of the view, its merlons or the
     // eaves of its roof and its point)
     const double east = -V.to_light().x;
-    const auto reach_of = [&](double x_east, double half, double zt, bool rf) {
-        if (!rf) return x_east + east * (zt + kMerlonH);
+    const auto reach_under = [&](double x_east, double half, double zt, bool rf, double pitch) {
+        if (!rf) return x_east + east * (zt + K.merlon_h);
         // (the rim of its eaves, as high as the top of a pyramid's; the point, with its finial)
-        return std::max(x_east + kTowerOver + east * (zt + kTowerThick), x_east - half + east * (zt + kTowerThick + kTowerPitch * (half + kTowerOver) + 0.25));
+        return std::max(x_east + kTowerOver + east * (zt + kTowerThick), x_east - half + east * (zt + kTowerThick + pitch * (half + kTowerOver) + 0.25));
     };
+    const auto reach_of = [&](double x_east, double half, double zt, bool rf) { return reach_under(x_east, half, zt, rf, K.tower_pitch); };
     // the corner towers stand on the corners, or as far in from them (mirrored, east and west) as lets their shadow fall
     // inside the reach
     double inset = 0;
-    while (inset < 1.0 && reach_of(W - inset, kCornerHalf, P.zw + kCornerUp, roofed) > W + kShadowRoom + 1e-9) inset += 0.125;
-    const double cx0 = kCornerHalf + inset, cx1 = W - kCornerHalf - inset, span_x = cx1 - cx0 - 2 * kCornerHalf;
+    while (inset < 1.0 && reach_of(W - inset, K.corner_half, P.zw + K.corner_up, roofed) > W + kShadowRoom + 1e-9) inset += 0.125;
+    const double cx0 = K.corner_half + inset, cx1 = W - K.corner_half - inset, span_x = cx1 - cx0 - 2 * K.corner_half;
     const int north_towers = span_x > kLongWall ? (span_x > 2 * kLongWall ? 2 : 1) : 0;
     // ---- the north wall: as far up as lets the tops of its towers (at its corners and between them) stand kAbove above
     // the rectangle at the most, its merlons inside it
     const auto north_ok = [&](double yn) {
         std::vector<Tower> tops;
         Tower c;
-        c.y = yn + P.t / 2, c.half = kCornerHalf, c.zw = P.zw + kCornerUp, c.round = round, c.roofed = roofed;
+        c.pitch = K.tower_pitch;
+        c.y = yn + P.t / 2, c.half = K.corner_half, c.zw = P.zw + K.corner_up, c.round = round, c.roofed = roofed;
         tops.push_back(c);
         if (north_towers > 0) {
             Tower m = c;
-            m.half = kWallTowerHalf, m.zw = P.zw + kWallTowerUp, m.round = s.wall_round, m.roofed = s.wall_roofed;
+            m.half = K.tower_half, m.zw = P.zw + K.tower_up, m.round = s.wall_round, m.roofed = s.wall_roofed;
             tops.push_back(m);
         }
         for (const Tower& t : tops) {
             const double back = t.roofed ? t.y : t.y - t.half;  // (a roof's point is over its middle; battlements stand on its back edge)
-            if (V.row(V3{0, back, tower_top(t)}) < -kAbove - 1e-9) return false;
+            if (V.row(V3{0, back, tower_top(K, t)}) < -kAbove - 1e-9) return false;
         }
-        return V.row(V3{0, yn, P.zw + kMerlonH}) >= -1e-9;
+        return V.row(V3{0, yn, P.zw + K.merlon_h}) >= -1e-9;
     };
     double yn = -H;
     while (yn < H && !north_ok(yn)) yn += 0.125;
@@ -143,25 +166,58 @@ double lay_out(const Spec& s, Plan& P) {
     // ---- the towers at the corners, and between them on long walls (within the side walls' thickness, so that they stand
     // clear of the court), of the seed's make
     const double ycn = yn + P.t / 2, ycs = P.ys + P.t / 2;
-    tower(Tower::corner, cx0, ycn, kCornerHalf, kCornerUp, round, roofed, 1);
-    tower(Tower::corner, cx1, ycn, kCornerHalf, kCornerUp, round, roofed, 1);
-    const double span_y = ycs - ycn - 2 * kCornerHalf;
+    tower(Tower::corner, cx0, ycn, K.corner_half, K.corner_up, round, roofed, 1);
+    tower(Tower::corner, cx1, ycn, K.corner_half, K.corner_up, round, roofed, 1);
+    const double span_y = ycs - ycn - 2 * K.corner_half;
     for (int k = 1; k <= north_towers; ++k) {
         // (those of the west half spaced along the wall, those of the east half their mirror images about the gate)
         const int j = std::min(k, north_towers + 1 - k);
         const double x = std::round((cx0 + (cx1 - cx0) * j / (north_towers + 1)) * 8) / 8;
-        tower(Tower::wall, 2 * k <= north_towers + 1 ? x : W - x, ycn, kWallTowerHalf, kWallTowerUp, s.wall_round, s.wall_roofed, 1);
+        tower(Tower::wall, 2 * k <= north_towers + 1 ? x : W - x, ycn, K.tower_half, K.tower_up, s.wall_round, s.wall_roofed, 1);
     }
     if (span_y > kLongWall) {
         // (on the side walls, as high as lets the shadow of the east one fall inside the reach)
-        double up = kWallTowerUp;
-        while (up > 0.25 && reach_of(W - P.t / 2 + kWallTowerHalf, kWallTowerHalf, P.zw + up, s.wall_roofed) > W + kShadowRoom + 1e-9) up -= 0.125;
-        for (const double x : {P.t / 2, W - P.t / 2}) tower(Tower::wall, x, std::round((ycn + ycs) / 2 * 8) / 8, kWallTowerHalf, up, s.wall_round, s.wall_roofed, 1);
+        double up = K.tower_up;
+        while (up > 0.25 && reach_of(W - P.t / 2 + K.tower_half, K.tower_half, P.zw + up, s.wall_roofed) > W + kShadowRoom + 1e-9) up -= 0.125;
+        for (const double x : {P.t / 2, W - P.t / 2}) tower(Tower::wall, x, std::round((ycn + ycs) / 2 * 8) / 8, K.tower_half, up, s.wall_round, s.wall_roofed, 1);
     }
-    tower(Tower::corner, cx0, ycs, kCornerHalf, kCornerUp, round, roofed, 2);
-    tower(Tower::corner, cx1, ycs, kCornerHalf, kCornerUp, round, roofed, 2);
+    tower(Tower::corner, cx0, ycs, K.corner_half, K.corner_up, round, roofed, 2);
+    tower(Tower::corner, cx1, ycs, K.corner_half, K.corner_up, round, roofed, 2);
     if (g.twin)
-        for (const double side : {-1.0, 1.0}) tower(Tower::gate, W / 2 + side * (gw / 2 + kTwinR * 0.5), H - kTwinR, kTwinR, kGateUp + 0.25, true, roofed, 2);
+        for (const double side : {-1.0, 1.0}) tower(Tower::gate, W / 2 + side * (gw / 2 + kTwinR * 0.5), H - kTwinR, kTwinR, K.gate_up + 0.25, true, roofed, 2);
+    // ---- every tower's shadow inside the reach, to the east and to the south. The towers at the corners stand in from
+    // them and those on the side walls stand lower, as far as that goes (above). In an architecture of higher walls,
+    // higher towers or steeper roofs than that keeps in the reach, the towers of a kind (at the corners; on the north
+    // wall; on the side walls; by the gate: mirror images, so alike) have roofs less steep, until their points cast
+    // their shadows inside it, and then stand less high above the walls. (No rampart of the classic architecture
+    // comes to this.)
+    {
+        const double east_edge = W + kShadowRoom + 1e-9, south_edge = V.row(V3{0, H, 0}) + kShadowRoom + 1e-9;
+        const auto row = [&](double y, double z) { return V.row(V.shadow(V3{0, y, z})); };
+        // (0: in the reach; 1: the point of its roof is out of it; 2: its top or its eaves)
+        const auto out = [&](const Tower& t) {
+            if (reach_under(t.x + t.half, t.half, t.zw, false, 0) > east_edge && !t.roofed) return 2;
+            if (!t.roofed) return row(t.y + t.half, t.zw + K.merlon_h) > south_edge ? 2 : 0;
+            if (t.x + t.half + kTowerOver + east * (t.zw + kTowerThick) > east_edge || row(t.y + t.half + kTowerOver, t.zw + kTowerThick) > south_edge) return 2;
+            const double point = t.zw + kTowerThick + t.pitch * (t.half + kTowerOver) + 0.25;
+            return t.x + east * point > east_edge || row(t.y, point) > south_edge ? 1 : 0;
+        };
+        const auto kind_of = [&](const Tower& t) { return t.role == Tower::corner ? 0 : (t.role == Tower::gate ? 3 : (t.y == ycn ? 1 : 2)); };
+        for (int kind = 0; kind < 4; ++kind)
+            for (int guard = 0; guard < 256; ++guard) {
+                int worst = 0;
+                for (const Tower& t : P.towers)
+                    if (kind_of(t) == kind) worst = std::max(worst, out(t));
+                if (worst == 0) break;
+                bool changed = false;
+                for (Tower& t : P.towers) {
+                    if (kind_of(t) != kind) continue;
+                    if (worst == 1 && t.pitch > 0.25 + 1e-9) t.pitch = std::max(0.25, t.pitch - 0.125), changed = true;
+                    else if (t.zw > P.zw + 0.25 + 1e-9) t.zw = std::max(P.zw + 0.25, t.zw - 0.125), changed = true;
+                }
+                if (!changed) break;
+            }
+    }
     // ---- the court: the rows of ground that show between the foot of the north wall's inner face and the back edge of
     // the south wall's walk
     return V.row(V3{0, P.ys, P.zw}) - V.row(V3{0, yn + P.t, 0});
@@ -170,6 +226,7 @@ double lay_out(const Spec& s, Plan& P) {
 Spec spec_of(const Building& b) {
     FeatureRng rng(b.seed, salt("rampart_plan"));
     Spec s;
+    s.architecture = b.architecture;
     s.w = b.w, s.h = b.h;
     s.storeys = b.storeys == 1 ? 2 : 1;
     s.roof = std::clamp(b.roof, 0, 1);
@@ -302,12 +359,13 @@ int slit_at(const Scale& S, double u, double v, double z_top, bool three) {
 void draw_rampart(const Scale& S, Pic& p, const Building& s, const Tint& tint, int weather, int frame, int part) {
     (void)frame;
     const Plan P = plan_rampart(s);
+    const Nums K(P.architecture);
     const World w(S, s, P, tint, weather);
     const double T = S.T, W = P.w * T;
     const double t = P.t * T, zw = P.zw * T, so = (P.ys + P.t) * T;
     Solids sol(p, w.V);
     const uint64_t seed = hash3(s.seed, 1, 0xa11);
-    const double mw = kMerlonW * T, mh = kMerlonH * T, md = kMerlonD * T, step = kMerlonStep * T;
+    const double mw = K.merlon_w * T, mh = K.merlon_h * T, md = kMerlonD * T, step = K.merlon_step * T;
     const bool far = part != 2, near = part != 1;
     // the merlons an old wall has lost: a merlon falls as its mirror image about the gate does (k counts it so that the two
     // count alike, wall names the row, or the pair of rows, it stands in)
@@ -401,15 +459,15 @@ void draw_rampart(const Scale& S, Pic& p, const Building& s, const Tint& tint, i
             };
             double top = 0;
             if (tw.round) {
-                add_cone_roof(sol, cx, cy, a, z, kTowerPitch, over, thick, slate);
-                top = z - kTowerPitch * over + thick + kTowerPitch * (a + over);
+                add_cone_roof(sol, cx, cy, a, z, tw.pitch, over, thick, slate);
+                top = z - tw.pitch * over + thick + tw.pitch * (a + over);
             } else {
                 sol.box(V3{cx - a - over, cy - a - over, z}, V3{cx + a + over, cy + a + over, z + thick}, [&w](const Surf& f) -> Paint {
                     if (f.face == Face::top) return w.snowy ? Paint{kSnow, 7} : Paint{kSlateDark, 4};
                     return Paint{kSlateDark, f.v > 1.0 ? 4 : 2};
                 });
-                sol.pyramid(V3{cx, cy, z + thick}, a + over, a + over, kTowerPitch * (a + over), slate);
-                top = z + thick + kTowerPitch * (a + over);
+                sol.pyramid(V3{cx, cy, z + thick}, a + over, a + over, tw.pitch * (a + over), slate);
+                top = z + thick + tw.pitch * (a + over);
             }
             sol.cylinder(V3{cx, cy, top - S.d(2)}, S.pick(0.7, 0.9, 1.1), S.d(6), [&w](const Surf& f) -> Paint { return Paint{w.snowy ? kSnow : kStonePale, f.band}; });
         } else if (tw.round) {
@@ -519,7 +577,7 @@ void draw_rampart(const Scale& S, Pic& p, const Building& s, const Tint& tint, i
         if (g.roofed) {
             Roof r;
             r.kind = Roof::hip;
-            r.x0 = gx0, r.x1 = gx1, r.y0 = gy0, r.y1 = gy1, r.zw = gz, r.pitch = kGatePitch, r.over = S.d(2), r.thick = S.d(3);
+            r.x0 = gx0, r.x1 = gx1, r.y0 = gy0, r.y1 = gy1, r.zw = gz, r.pitch = K.gate_pitch, r.over = S.d(2), r.thick = S.d(3);
             add_roof(sol, r, [&w](const Surf& f) -> Paint {
                 if (f.face == Face::south) return Paint{kBeam, f.v > 1.0 ? 5 : 2};
                 if (w.snowy) return Paint{f.slope == 1 ? kSnowShade : kSnow, 7};

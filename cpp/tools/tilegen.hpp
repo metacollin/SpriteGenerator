@@ -46,6 +46,7 @@ struct Options {
     int tile = 0;             // set and bake: pixels to a tile (16, 24, 32); 0: not given
     // bake: the craft of the things of a scene or a map (--craft NAME); empty: not given
     std::string craft;
+    std::string architecture; // bake, buildings and architecture: an architecture by name (see architecture.hpp); empty: not given
 };
 
 // A biome the tool draws: its number (see register_biome) and what it is.
@@ -121,6 +122,10 @@ spritegen::Image craft_generated_sheet(const Options& o, uint64_t from, uint64_t
 spritegen::Image craft_town_sheet(const Options& o, const std::vector<std::string>& crafts, bool both);
 spritegen::Image craft_village_sheet(const Options& o, const std::vector<std::string>& crafts, bool both);
 void craft_gallery(const Options& o);
+// tilegen_architecture.cpp
+void run_architecture(const Options& o);
+void run_buildings_in(const Options& o);      // buildings --architecture NAME
+void architecture_gallery(const Options& o);  // the gallery's pictures of architectures
 // A small map of a line on its ground, and the line drawn whole over it, for
 // tiles of `tile` pixels: what the pictures of lines show it on.
 spritegen::Image line_scene(const std::string& kind, int design, const spritegen::tiles::Tint& tint, int weather, int tile, uint64_t seed, int frame = 0);

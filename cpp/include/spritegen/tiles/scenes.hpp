@@ -84,8 +84,9 @@ std::vector<Building> town_buildings(uint64_t seed, const Staging& g);
 // another, none in the columns of the door of the house just north of it nor
 // a column either side (such a lamp takes a dead cell of the rhythm next to
 // it, or is left out); signs where the street from the north crosses them.
-// They keep off the houses and the lines.
-std::vector<Building> town_objects(uint64_t seed, const Staging& g);
+// They keep off the houses and the lines. (`architecture`: that of the
+// houses, for where their doors are; see architecture.hpp.)
+std::vector<Building> town_objects(uint64_t seed, const Staging& g, int architecture = 0);
 // Winter for winter_grounds(): a pond frozen over, with open water in its
 // middle, in a field of snow; a patch where the grass shows through, a path
 // and a little paving.
@@ -102,8 +103,9 @@ std::vector<Building> works_buildings(uint64_t seed, const Staging& g);
 // the walk. And the plant of the yard: a boiler, a tank, an engine and three
 // machines in a row south of the main pipe, their fronts on one line, a tile
 // apart, off the walk and the pit; each is met by a copper branch from a
-// second main in front of them (see works_lines()).
-std::vector<Building> works_objects(uint64_t seed, const Staging& g);
+// second main in front of them (see works_lines()). (`architecture`: that of
+// the halls, for where their doors are.)
+std::vector<Building> works_objects(uint64_t seed, const Staging& g, int architecture = 0);
 // A station for station_grounds(): plating with two rows of modules
 // (station_buildings()), their fronts on decks with loops of light in them,
 // a deck from north to south across both rows and down through a yard below

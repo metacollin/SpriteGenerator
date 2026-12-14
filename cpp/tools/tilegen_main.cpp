@@ -140,6 +140,9 @@ void usage(FILE* f) {
                  "                              craft's containers, its lamps its lights, its signs its markers, and a monument\n"
                  "                              stands on an open place; a map of one's own is given the craft for its lines\n"
                  "                              `object container X Y` (light, marker, monument). plain: as without\n"
+                 "             --architecture NAME  the architecture of its buildings (see `architecture`): a built-in one,\n"
+                 "                              generated-N, generated (that of the map's seed) or one of a file given with\n"
+                 "                              --archetypes; a map may say so too\n"
                  "  set and bake name their files after what they make; --name BASE gives another name\n"
                  "  archetypes  the ten archetypes alone and mixes of them on a piece of the village (archetypes.png,\n"
                  "           mixes.png), and every biome of the files given with --archetypes on pieces of the coast,\n"
@@ -178,6 +181,19 @@ void usage(FILE* f) {
                  "                              and its line\n"
                  "             --generate A-B   the crafts that the seeds A to B make, a row each with its catalogue\n"
                  "                              (craft_generated_A-B.png)\n"
+                 "  architecture  how buildings are proportioned, as records: one street (the same lots and seeds) in every\n"
+                 "           built-in architecture and in those of the files given with --archetypes, at 32 and at 16 pixels;\n"
+                 "           a hall, a town wall and a module in each; a piece of the town in each\n"
+                 "             --print          write the built-in architectures as they are in the source, with a note on\n"
+                 "                              every line\n"
+                 "             --print NAME     write one record, built-in, of a file given or of the generator (generated-N),\n"
+                 "                              as text to paste\n"
+                 "             --check FILE     read a file of records: list its architectures and how each builds (how many\n"
+                 "                              houses of every size fit, whether the sample scenes can be built in it); or\n"
+                 "                              say the first error and its line\n"
+                 "             --generate A-B   a piece of the town in the architectures that the seeds A to B make\n"
+                 "                              (generated-A ...), at 32 and 16 pixels (architecture_generated_A-B.png)\n"
+                 "             --architecture NAME  that architecture alone\n"
                  "  gallery  the pictures of the README\n"
                  "commands for pictures to judge the look by:\n"
                  "  top      the top-down grounds at 32 px with rich matching: scenes, tiles, swatches;\n"
@@ -474,6 +490,7 @@ Options parse(int argc, char** argv) {
             if (v.empty() || *end != 0 || !(o.details >= 0 && o.details <= 4)) die("--details takes 0 to 4");
         }
         else if (a == "--biome") o.biome = value();
+        else if (a == "--architecture") o.architecture = value();
         else if (a == "--help" || a == "-h") {
             usage(stdout);
             std::exit(0);
@@ -503,6 +520,14 @@ Options parse(int argc, char** argv) {
         Knobs knobs{};
         std::string why;
         if (!mix_knobs(o.mix, &o.records, knobs, why)) die("--style: " + why);
+    }
+    if (!o.architecture.empty()) {
+        // `--architecture generated`: that of the map's seed for bake, of --seed for the others
+        if (o.command != "bake" && o.command != "buildings" && o.command != "architecture") die("--architecture goes with bake, buildings and architecture");
+        if (o.architecture == "generated" && o.command != "bake") o.architecture = generated_name(o.seed);
+        int number = 0;
+        std::string why;
+        if (o.architecture != "generated" && !architecture_number(o.architecture, &o.records, o.seed, number, why)) die("--architecture: " + why);
     }
     return o;
 }
@@ -1811,6 +1836,7 @@ void run_machine(const Options& o) {
 // choices, and contact sheets of them over many seeds at 32 and at 16 pixels;
 // one house in the weathers and the lights of the palettes.
 void run_buildings(const Options& o) {
+    if (!o.architecture.empty()) return run_buildings_in(o);  // (the town in another architecture: see tilegen_architecture.cpp)
     const uint64_t seed = o.seed;
     const std::vector<ToolBiome> all = every_biome(o);
     MapSpec town;
@@ -2306,6 +2332,7 @@ int main(int argc, char** argv) {
     else if (o.command == "gallery") run_gallery(o);
     else if (o.command == "archetypes") run_archetypes(o);
     else if (o.command == "flora") run_flora(o);
+    else if (o.command == "architecture") run_architecture(o);
     else if (o.command == "lines") run_lines(o);
     else if (o.command == "objects") run_objects(o);
     else if (o.command == "craft") run_craft(o);

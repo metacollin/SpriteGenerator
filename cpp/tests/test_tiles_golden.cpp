@@ -18,6 +18,11 @@
 //   baked/...                         baked maps: sheets, tables and the files for Tiled
 //   text/<map>/...                    the sample maps written as text
 //   houses/..., buildings/...         houses of every plan, alone; the buildings of the sample maps that have them
+//   architecture/<name>/...           architectures as records (see architecture.hpp): the record of every built-in
+//                                     architecture and of three that seeds make, as text; three houses in each but
+//                                     the classic one (those are the rows of houses) at 32 and at 16 pixels; a hall,
+//                                     a town wall and a module in two of them; the town baked in one built-in
+//                                     architecture and in one from a seed
 //   styled/..., */styled.<map>/...    the same in styles (see style.hpp): the inks and the things of a few
 //                                     styles, sample maps in the styles of their seeds, a baked map
 //   lines/<map>/..., poles/<map>/...  the lines of a map drawn whole (see lines.hpp), and its poles
@@ -218,6 +223,66 @@ void flora_rows(Rows& out) {
     }
 }
 
+// Architectures as records: the records themselves, what they build, and the town baked in two of them.
+void architecture_rows(Rows& out) {
+    std::vector<ArchitectureRecord> all;
+    for (const ArchitectureRecord& r : builtin_architectures()) all.push_back(r);
+    for (const uint64_t seed : {1, 2, 3}) all.push_back(generated_architecture(seed));
+    for (const ArchitectureRecord& r : all) {
+        const std::string name = "architecture/" + r.name;
+        out.push_back({name + "/record", add(kStart, write_record(r))});
+        const int number = register_architecture(r);
+        if (number == 0) continue;
+        // three houses, as the architecture and their seeds choose them
+        const struct {
+            int w, h;
+            uint64_t seed;
+        } kHouses[] = {{6, 6, 11}, {7, 7, 12}, {8, 8, 13}};
+        for (const auto& k : kHouses) {
+            Building b;
+            b.x = 1, b.y = 1, b.w = k.w, b.h = k.h;
+            b.seed = k.seed;
+            b.architecture = number;
+            const std::string house = name + "/house/" + std::to_string(k.w) + "x" + std::to_string(k.h);
+            std::string why;
+            if (!check_building(b, k.w + 4, k.h + 4, why)) {
+                out.push_back({house + "/refused", add(kStart, why)});
+                continue;
+            }
+            uint64_t h = add(kStart, draw_building(b, Tint{0, 3, 0}, 3, 1, 0));
+            for (const BuildingOpening& o : building_openings(b, 3)) h = add(add(add(add(add(h, o.door), o.x0), o.y0), o.x1), o.y1);
+            out.push_back({house + "/t32", h});
+            out.push_back({house + "/t16", add(kStart, draw_building(b, Tint{0, 3, 0}, 3, 1, 0, 16))});
+        }
+    }
+    // a hall, a town wall and a module in two architectures whose records say them otherwise than the classic one
+    for (const char* in : {"tall pantiles", "slate spires"}) {
+        const ArchitectureRecord* r = find_architecture_record(in);
+        if (!r) continue;
+        const struct {
+            const char* kind;
+            int w, h;
+        } kOthers[] = {{"hall", 8, 7}, {"rampart", 16, 16}, {"module", 6, 6}};
+        for (const auto& k : kOthers) {
+            Building b;
+            b.kind = k.kind;
+            b.x = 1, b.y = 1, b.w = k.w, b.h = k.h;
+            b.seed = 5;
+            b.architecture = register_architecture(*r);
+            out.push_back({std::string("architecture/") + in + "/" + k.kind + "/" + std::to_string(k.w) + "x" + std::to_string(k.h), add(kStart, draw_building(b, Tint{0, 4, 0}, 4, 1, 0))});
+        }
+    }
+    // the town baked: in a built-in architecture, and in one that a seed makes
+    for (const char* in : {"steep thatch", "generated-4"}) {
+        MapSpec town;
+        std::string why;
+        if (sample_map_in("town", 1, in, nullptr, town, why)) {
+            town.style = 0;
+            out.push_back({std::string("architecture/baked/town/") + in, baked_hash(bake(town))});
+        }
+    }
+}
+
 Rows compute_rows() {
     Rows out;
     // ---- the inks of every biome
@@ -319,6 +384,8 @@ Rows compute_rows() {
             out.push_back({name + "/plan", h});
         }
     }
+    // ---- architectures as records
+    architecture_rows(out);
     // ---- objects: every value of every choice of every kind once, at 32 and 16, by day and at dusk (frame 2: the
     // lamps are lit, the boilers let off steam, the engines have turned), with where they keep things off
     {

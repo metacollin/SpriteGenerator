@@ -297,7 +297,7 @@ int building_reach(int tile) { return scale_of(tile).px(kBuildingReach); }
 
 bool Building::operator==(const Building& o) const {
     return kind == o.kind && x == o.x && y == o.y && w == o.w && h == o.h && storeys == o.storeys && wall == o.wall && roof == o.roof && shape == o.shape &&
-           paint == o.paint && smoke == o.smoke && plan == o.plan && adds == o.adds && seed == o.seed;
+           paint == o.paint && smoke == o.smoke && plan == o.plan && adds == o.adds && seed == o.seed && architecture == o.architecture;
 }
 
 const std::vector<BuildingKind>& building_kinds() {

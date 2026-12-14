@@ -380,7 +380,7 @@ struct Roof {
     Kind kind = gable_x;
     double x0 = 0, x1 = 0, y0 = 0, y1 = 0;  // the walls it stands on
     double zw = 0;                          // the top of the walls; a lean-to: where its underside meets the wall it leans on
-    double pitch = 0.9;
+    double pitch = 0;  // (whoever makes a roof says it: a house's is its architecture's)
     double over = 4, thick = 3;
     // The height of its outer surface over the line of its eaves, and of its ridge (a lean-to: its top, against the wall).
     double eaves() const { return zw + thick - pitch * over; }

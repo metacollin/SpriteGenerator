@@ -96,6 +96,9 @@ struct Building {
     // made from the object's name where the object is used, and is no part of
     // what two objects are compared by.
     int thing = -1;
+    // Its architecture, by its number (see architecture.hpp): 0 the classic one. It is not one of the choices: a seed
+    // does not make it; a map says it (for all its buildings, or for one).
+    int architecture = 0;
     bool operator==(const Building& o) const;
 };
 

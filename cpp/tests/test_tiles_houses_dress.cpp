@@ -212,35 +212,13 @@ TEST_SUITE(houses_dormers) {
                 ++with;
                 alone += n == 1, rows += n >= 3;
                 const std::string name = std::to_string(w) + "x" + std::to_string(h) + " seed " + std::to_string(static_cast<int>(seed));
-                // one, or three and more; in a row at one height, as far apart, about the axis of their front
-                bool ok = n != 2 && (m.top == HousePlan::gable_x || m.top == HousePlan::hip) && m.roof != 3;
-                const double axis = P.symmetric ? P.axis : (P.fronts[0].volume == 0 ? P.fronts[0].axis : -1);
-                const double mid = (P.dormers.front().x0 + P.dormers.back().x1) / 2;
-                if (axis >= 0) ok = ok && std::fabs(mid - axis) < 1e-9;
-                for (std::size_t i = 0; i < n; ++i) {
-                    const HousePlan::Dormer& d = P.dormers[i];
-                    ok = ok && d.y1 == P.dormers[0].y1 && d.foot == P.dormers[0].foot && d.zw == P.dormers[0].zw;
-                    if (i > 0) ok = ok && std::fabs((d.x0 - P.dormers[i - 1].x0) - (P.dormers[1].x0 - P.dormers[0].x0)) < 1e-9 && d.x0 > P.dormers[i - 1].x1;
-                    // within the south slope of the main roof, its ridge under the main ridge
-                    const double ov = kHouseOver, ridge = d.zw + kHouseThick + m.pitch * (d.x1 - d.x0) / 2;
-                    const double main_ridge = m.zw + kHouseThick + m.pitch * (m.top == HousePlan::hip ? std::min(m.x1 - m.x0, m.y1 - m.y0) : m.y1 - m.y0) / 2;
-                    ok = ok && d.x0 - ov >= m.x0 - 1e-9 && d.x1 + ov <= m.x1 + 1e-9 && d.y1 < m.y1 && d.y0 > m.y0 && ridge <= main_ridge - 0.25 + 1e-9;
-                    if (m.top == HousePlan::hip) {
-                        // (inside the hips: at the height of its ridge the south slope spans as far in from either end as it is from the eaves)
-                        const double in = (ridge - (m.zw + kHouseThick - m.pitch * ov)) / m.pitch;
-                        ok = ok && d.x0 - ov >= m.x0 - ov + in - 1e-9 && d.x1 + ov <= m.x1 + ov - in + 1e-9;
-                    }
-                    // clear of the wings and the towers
-                    for (const HousePlan::Volume& o : P.volumes)
-                        if (o.role == HousePlan::wing || o.role == HousePlan::tower) ok = ok && (d.x1 + ov <= o.x0 - ov || d.x0 - ov >= o.x1 + ov);
-                    // on a house that is its own mirror image, in mirrored pairs
-                    if (P.symmetric) {
-                        const HousePlan::Dormer& e = P.dormers[n - 1 - i];
-                        ok = ok && d.mirror == static_cast<int>(n - 1 - i) && std::fabs(d.x0 + e.x1 - 2 * P.axis) < 1e-9;
-                        mirrored += i == 0;
-                    }
-                }
-                if (!ok && wrong++ < 5) CHECK(false, "%s: %zu dormers out of their rule", name.c_str(), n);
+                // one, or three and more; in a row at one height, as far apart, about the axis of their front; within the south
+                // slope of the main roof (inside its hips), their ridges under the main ridge; clear of the wings and the towers;
+                // on a house that is its own mirror image, in mirrored pairs (the rule is worked out in architecture_rules.cpp,
+                // which the checks of architectures share)
+                const std::string broken = house_dormers_broken(P);
+                mirrored += P.symmetric;
+                if (!broken.empty() && wrong++ < 5) CHECK(false, "%s: %s", name.c_str(), broken.c_str());
             }
     CHECK(wrong == 0 && eligible > 150 && with > eligible / 3 && alone > 30 && rows > 10 && mirrored > 4, "%d dormers out of their rule; %d roofs that may take them, %d with "
           "dormers, %d alone, %d in rows of three or more, %d houses that are their own mirror image", wrong, eligible, with, alone, rows, mirrored);

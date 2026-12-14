@@ -336,10 +336,17 @@ void run_bake(const Options& o) {
     } else {
         std::string error;
         if (!read_map(read_text(o.map), spec, error, &o.records)) fail(o.map + ": " + error);
-        if (o.seed_given) spec.seed = o.seed;
+        if (o.seed_given) set_map_seed(spec, o.seed);
         const std::size_t slash = o.map.find_last_of("/\\");
         base = slash == std::string::npos ? o.map : o.map.substr(slash + 1);
         if (base.find('.') != std::string::npos && base.find('.') > 0) base = base.substr(0, base.find_last_of('.'));
+    }
+    if (!o.architecture.empty()) {
+        // the map in another architecture (see architecture.hpp): a sample is laid out for it
+        std::string why;
+        if (!(o.scene.empty() ? set_architecture(spec, o.architecture, &o.records, why) : sample_map_in(o.scene, o.seed, o.architecture, &o.records, spec, why)))
+            fail("--architecture: " + why);
+        base += "_" + file_name(o.architecture);
     }
     if (!o.biome.empty()) {
         spec.biome = o.biome;
@@ -387,6 +394,7 @@ void run_bake(const Options& o) {
                 b.freedom.none() ? "" : ("freedom " + write_freedom(b.freedom) + " (" + biome_of(tint).name + "), ").c_str(), b.weather, b.codes);
     if (b.frames > 1) std::printf("a loop of %d frames\n", b.frames);
     else std::printf("nothing moves\n");
+    if (b.architecture != "classic") std::printf("  architecture %s\n", architecture_record(b.architecture_number).name.c_str());
     for (const BakedLayer& layer : b.layers) {
         std::size_t cells = 0, moving = 0;
         for (const BakedTile& tile : layer.tiles) {
@@ -552,6 +560,9 @@ void run_gallery(const Options& o) {
         }
         report("sizes.png", all, "a piece of the walled town at 16, 24 and 32 pixels to a tile, each at its own size");
     }
+    // Architectures as records: one street in every built-in architecture, a piece of the town in twelve that seeds
+    // make, and two records of one's own as text (see tilegen_architecture.cpp).
+    architecture_gallery(o);
     report("winter.png", bake(sample("winter", seed, "pine coast")).picture(0), "winter on the pine coast: a frozen pond, snow, pines under snow");
     // The machine age: works, and a station in motion.
     report("works.png", render_map(sample("works", seed, "temperate")),

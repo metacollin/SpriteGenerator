@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 
+#include "architecture_internal.hpp"
 #include "spritegen/tiles/scenes.hpp"
 
 namespace spritegen::tiles {
@@ -409,6 +410,11 @@ bool check_map(const MapSpec& spec, std::string& error) {
         if (!spec.records.empty() && !read_records(write_records(spec.records), again, why)) return fail("the map's records: " + why);
     }
     if (!map_biome_record(spec)) return fail(no_biome(spec.biome, spec.records));
+    {
+        // its architecture, and those of its buildings (see architecture.hpp)
+        const std::string why = map_architecture_problem(spec);
+        if (!why.empty()) return fail(why);
+    }
     if (spec.style < -1) return fail("a style is classic (0), a number above 0, or the seed's (-1)");
     if (!(spec.freedom.biome >= 0 && spec.freedom.biome <= 1 && spec.freedom.style >= 0 && spec.freedom.style <= 1)) return fail("freedom goes from 0 to 1");
     if (!spec.mix.empty()) {
@@ -708,6 +714,8 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error, const Re
     RecordReader records(known);
     int biome_line = 0, style_line = 0;  // where the biome and the style are named
     int craft_line = 0;                  // where the craft is named
+    int architecture_line = 0;           // where the architecture is named, and what each building's line names (see architecture.hpp)
+    std::vector<std::string> building_named;
     const auto fail_at = [&](int line, const std::string& why) {
         error = "line " + std::to_string(line) + ": " + why;
         return false;
@@ -734,7 +742,7 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error, const Re
         // a record of the map's own: from `define` to its `end`
         const std::string_view first = line.substr(0, line.find_first_of(" \t"));
         if (records.open()) {
-            static const char* const kMapKeys[] = {"view", "tile", "biome", "seed", "style", "freedom", "weather", "codes", "details", "layer", "lines", "building", "object", "poles", "craft"};
+            static const char* const kMapKeys[] = {"view", "tile", "biome", "seed", "style", "freedom", "weather", "codes", "details", "layer", "lines", "building", "object", "poles", "craft", "architecture"};
             for (const char* k : kMapKeys)
                 if (first == k) return fail(records.open_record() + " has no end: a record ends with a line that says `end`");
         }
@@ -821,10 +829,16 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error, const Re
             // (the craft of its things: see craft.hpp; one of the map's own may be defined further on)
             spec.craft = std::string(value);
             craft_line = line_no;
+        } else if (key == "architecture") {
+            // (an architecture of the map's own may be defined further on)
+            spec.architecture = std::string(value);
+            architecture_line = line_no;
         } else if (key == "building") {
             Building b;
             std::string why;
-            if (!read_building(value, b, why)) return fail(why);
+            // (the architecture it names, last on its line, is read apart)
+            building_named.emplace_back();
+            if (!building_line_architecture(value, building_named.back(), why) || !read_building(building_line_architecture(value), b, why)) return fail(why);
             spec.buildings.push_back(b);
             building_line.push_back(line_no);
         } else if (key == "object") {
@@ -884,7 +898,7 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error, const Re
             spec.layers.push_back({std::string(value), {}});
             seen.push_back({line_no, 0, e->make().size()});
         } else {
-            return fail("'" + std::string(key) + "' is not something a map says (view, tile, biome, seed, style, freedom, weather, codes, details, layer, lines, building, object, poles, craft, define)");
+            return fail("'" + std::string(key) + "' is not something a map says (view, tile, biome, architecture, seed, style, freedom, weather, codes, details, layer, lines, building, object, poles, craft, define)");
         }
     }
     // the map's records, and those of files that it names
@@ -895,6 +909,12 @@ bool read_map(std::string_view text, MapSpec& spec, std::string& error, const Re
         if (!carry_records(spec, *known, why)) return fail_at(biome_line ? biome_line : style_line, why);
     }
     if (!map_biome_record(spec)) return fail_at(biome_line, no_biome(spec.biome, spec.records));
+    {
+        // the architectures that the map and its buildings name: their numbers, and their records carried
+        std::string why;
+        int at = -1;
+        if (!name_map_architectures(spec, known, building_named, at, why)) return fail_at(at < 0 ? architecture_line : building_line[static_cast<std::size_t>(at)], why);
+    }
     if (!spec.mix.empty()) {
         Knobs knobs{};
         std::string why;
@@ -958,6 +978,7 @@ std::string write_map(const MapSpec& spec) {
     out += std::string("view ") + (spec.view == View::top ? "top" : "side") + "\n";
     if (spec.tile != 32) out += "tile " + std::to_string(spec.tile) + "\n";
     out += "biome " + spec.biome + "\n";
+    if (spec.architecture != "classic") out += "architecture " + spec.architecture + "\n";
     out += "seed " + std::to_string(spec.seed) + "\n";
     if (!spec.mix.empty()) out += "style " + write_mix(spec.mix) + "\n";
     else if (spec.style == 0) out += "style classic\n";
@@ -967,10 +988,13 @@ std::string write_map(const MapSpec& spec) {
     if (spec.codes > 0) out += "codes " + std::to_string(spec.codes) + "\n";
     out += "details " + shortest(spec.details) + "\n";
     if (!spec.craft.empty()) out += "craft " + spec.craft + "\n";
-    if (!spec.records.empty()) out += "\n# biomes, archetypes and axes of this map (see tilegen archetypes --print)\n" + write_records(spec.records);
+    // (with the architectures of its buildings: see architecture.hpp)
+    const Records carried = map_records(spec);
+    const int architecture = map_architecture(spec);
+    if (!carried.empty()) out += "\n# biomes, archetypes and axes of this map (see tilegen archetypes --print)\n" + write_records(carried);
     if (!spec.buildings.empty()) {
         out += "\n# buildings: kind, top left tile, width and height in tiles, and choices (see buildings.hpp)\n";
-        for (const Building& b : spec.buildings) out += write_building(b);
+        for (const Building& b : spec.buildings) out += with_architecture(write_building(b), b, architecture);
     }
     if (!spec.objects.empty()) {
         out += "\n# objects: kind, top left tile, width and height in tiles if not the kind's own, and choices (see objects.hpp)\n";
@@ -1274,6 +1298,8 @@ Baked bake(const MapSpec& spec) {
     b.style = spec.style;
     b.mix = spec.mix;
     b.freedom = spec.freedom;
+    b.architecture = spec.architecture;
+    b.architecture_number = std::max(0, map_architecture(spec));
     b.weather = spec.weather;
     const Staging g = staging_of(spec);
     b.T = g.T;

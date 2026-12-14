@@ -68,6 +68,13 @@
 //                              top left tile, its width and height in tiles,
 //                              and any of its choices: `wall stone`, `roof
 //                              thatch`, `storeys 2`, `seed 12` ...
+//     architecture tall narrow the architecture of the buildings (see
+//                              architecture.hpp): a built-in one, one of the
+//                              map's own (`define architecture NAME ... end`),
+//                              `generated-42` or `generated` (that of the
+//                              map's seed); classic if left out. A building
+//                              may name another, last on its line:
+//                              `building house 1 0 5 6 architecture NAME`
 //     object crate 4 7         an object (see objects.hpp): its kind, its top
 //     object goods 9 7 2 2     left tile, its width and height in tiles if
 //                              they are not the kind's own, and any of its
@@ -216,6 +223,11 @@ struct MapSpec {
     // The biomes, archetypes and axes that the map carries (see
     // archetypes.hpp): its own, and those of files that it uses.
     Records records;
+    // The architecture of its buildings, by name (see architecture.hpp): a
+    // built-in one, one of `records`, `generated-N`, or `generated` (that of
+    // the map's seed). Each building holds the number of its own
+    // (Building::architecture): read_map and set_architecture give it.
+    std::string architecture = "classic";
     int weather = 0;       // 0 to 2
     int codes = 0;         // values a corner code can take; 0: four top-down, six in side view
     double details = 1.0;  // density of the detail layer; 0: none
@@ -339,6 +351,8 @@ struct Baked {
     int64_t style = -1;  // as the map said (see MapSpec::style)
     StyleMix mix;        // as the map said (see MapSpec::mix)
     Freedom freedom;     // as the map said (see MapSpec::freedom)
+    std::string architecture = "classic";  // as the map said (see MapSpec::architecture), and its number
+    int architecture_number = 0;
     int weather = 0, codes = 0;
     Tint tint;           // what it is drawn in (see tint_of)
     std::vector<BakedLayer> layers;  // in drawing order: the ground, the lines, what stands, the poles
@@ -443,7 +457,10 @@ std::string line_set_tsx(const LineSet& set, const Image& sheet, const SetInfo& 
 // (`"style"`: the number of the seed whose style it is, or a mix as the map
 // says it: "mix lush:0.6 tidy:0.4") unless it is the classic one, which has
 // no such line; and the freedom of a loose map (`"freedom": {"biome": 0.5,
-// "style": 0.5}`), which a map without it does not say.
+// "style": 0.5}`), which a map without it does not say. Likewise the
+// architecture (`"architecture": "tall narrow"`): a map in the classic one
+// has no such line, and a building says its own only if it is another than
+// the map's.
 std::string baked_json(const Baked& b, const std::string& base);
 std::string baked_tsx(const Baked& b, std::size_t layer, const std::string& base);
 // The map for Tiled: its tile layers, and the detail layer as one picture

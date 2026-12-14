@@ -667,9 +667,10 @@ struct Taken {
 
 }  // namespace
 
-std::vector<Building> town_objects(uint64_t seed, const Staging& g) {
+std::vector<Building> town_objects(uint64_t seed, const Staging& g, int architecture) {
     enum : uint8_t { kWater, kDirt, kGrass, kCobble };
-    const TownPlan t = town_plan(seed, g);
+    TownPlan t = town_plan(seed, g);
+    for (Building& b : t.houses) b.architecture = architecture;  // (their doors are where their architecture puts them)
     const TileMap& m = t.ground;
     Taken taken(m.W, m.H);
     for (const Building& b : t.houses) taken.take(b.x, b.y, b.x + b.w, b.y + b.h);
@@ -946,9 +947,10 @@ struct WorksLayout {
     std::vector<Building> objects;
 };
 
-WorksLayout works_layout(uint64_t seed, const Staging& g) {
+WorksLayout works_layout(uint64_t seed, const Staging& g, int architecture = 0) {
     enum : uint8_t { kWater, kDirt, kConcrete, kTread, kGrating, kIron };
-    const Plan t = works_plan(seed, g);
+    Plan t = works_plan(seed, g);
+    for (Building& b : t.buildings) b.architecture = architecture;  // (their doors are where their architecture puts them)
     const TileMap& m = t.ground;
     const WorksSite w = works_site(seed);
     // A railing round the grating over the pit, with a gap where the walk comes to it; one along the far bank of the canal.
@@ -1130,7 +1132,7 @@ std::vector<PoleLine> works_poles(uint64_t seed, const Staging& g) {
 }
 std::vector<Building> works_buildings(uint64_t seed, const Staging& g) { return works_plan(seed, g).buildings; }
 
-std::vector<Building> works_objects(uint64_t seed, const Staging& g) { return works_layout(seed, g).objects; }
+std::vector<Building> works_objects(uint64_t seed, const Staging& g, int architecture) { return works_layout(seed, g, architecture).objects; }
 TileMap station_map(uint64_t seed, const Staging& g) { return station_plan(seed, g).ground; }
 
 namespace {

@@ -462,8 +462,8 @@ Two kinds of output are meant for use in a game:
   on that map.
 
 The other commands (`top`, `side`, `more`, `dress`, `palettes`, `woods`,
-`built`, `machine`, `buildings`, `lines`, `objects`, `craft`, `archetypes`, `flora`,
-`hero`, `lab`) write sheets to judge the look by.
+`built`, `machine`, `buildings`, `architecture`, `lines`, `objects`, `craft`,
+`archetypes`, `flora`, `hero`, `lab`) write sheets to judge the look by.
 
 ### Tile sizes
 
@@ -1823,6 +1823,348 @@ and at 16 pixels (`halls_contact_32.png` and the others), and the halls,
 modules and ramparts as they were drawn before they were built for the view
 of what stands beside how they are drawn now
 (`buildings_before_after.png`).
+
+#### Architectures
+
+How the buildings of a town are proportioned is a record in text, an
+*architecture*: the pitch of the roofs, the height of the storeys, how far
+the eaves reach, how large the windows are and how far apart they stand, how
+deep and how wide a house may be, what its wings, towers, chimneys and
+dormers measure, how often it takes each kind of addition and each piece of
+dress, and what the seed of a house leans toward (plans, roof shapes,
+roofings, walls); and the same for the halls of a works, the walls of a town
+and the modules of a station. A map names an architecture, a seed can write
+one, and a town built in another architecture is another town: the same lots
+and the same seeds give other houses. The numbers that the sections above
+give for houses, halls, ramparts and modules are those of the architecture
+`classic`, which is what a map gets that names none: with it every building
+is drawn as it was before architectures were records, to the pixel.
+
+![One street in every built-in architecture](docs/tiles/architectures.png)
+
+```
+define architecture steep thatch example
+note low stone walls under steep thatch that comes far down; small deep-set windows; stout round towers
+like classic
+house pitch 1.4 eaves 0.25
+house storey 1.8 upper 1.5
+house window 0.4 0.55
+house bay 1.25
+tower pitch 2.2 rise 1.5 round 0.8
+weight roof shakes 0.1 slate 0.1 pantiles 0 thatch 0.8
+weight wall timber 0.2 stone 0.6 brick 0 boards 0.2
+weight shape gable 0.5 hip 0.1 facing 0.4
+end
+```
+
+A record stands between `define architecture NAME` and `end`, in a file of
+records (`--archetypes FILE`, beside biomes and archetypes of one's own) or
+in a map. A name is small letters, digits, `-` and `_`, with single spaces
+between its words; it may not be the name of a built-in architecture, nor
+start with `generated`, which is the generator's. A record starts as the
+classic architecture, or as a copy of the one that `like NAME` names (a
+built-in one, `generated-N`, or one defined before it; `like` comes before
+every line that says a number), and its lines say what it changes. `note
+TEXT` is a line about it. A line of numbers is the word of its group and
+then keys with their numbers; a group may have several lines, and a key is
+said once. Lengths are in metres (a tile is a metre across, and a metre up
+is a tile's height on the screen), a pitch is the rise of a roof over its
+run, and `often` and the other shares go from 0 to 1. Every number has a
+range, and a number outside it is refused with its line and the range:
+
+| line | key | from | to | classic | what it is |
+| --- | --- | --- | --- | --- | --- |
+| `house` | `pitch` | 0.1 | 3 | 0.9 | the pitch of a house's roofs |
+| `house` | `eaves` | 0 | 1 | 0.125 | the reach of the eaves beyond the walls |
+| `house` | `thick` | 0.0625 | 0.375 | 0.09375 | the thickness of a roof |
+| `house` | `storey` | 1.5 | 4 | 2 | the height of the ground floor |
+| `house` | `upper` | 1.25 | 3.5 | 1.6875 | the height of the upper floor |
+| `house` | `plinth` | 0 | 0.75 | 0.25 | the height of the plinth |
+| `house` | `window` W H | 0.1875, 0.25 | 2, 3 | 0.55 0.75 | a window of the ground floor |
+| `house` | `sill` | 0.125 | 2.5 | 0.6875 | the height of the sills of the ground floor above the ground |
+| `house` | `door` W H | 0.5, 1 | 2, 3 | 0.875 1.5 | a door |
+| `house` | `bay` | 0.5 | 3 | 1 | the spacing of the places for windows |
+| `house` | `clear` | 0.25 | 1.5 | 0.5 | the wall a place for a window needs either side of its middle |
+| `house` | `full` | 0 | 1 | 0 | how often a place for a window that the seed's rule leaves blank has one all the same |
+| `house` | `pairs` | 0 | 1 | 0 | how often a house lets two dormers, two chimneys or two lit windows stand alone as a pair |
+| `upper` | `window` W H | 0.1875, 0.25 | 2, 3 | 0.55 0.6875 | a window of the upper floor |
+| `upper` | `sill` | 0.125 | 2 | 0.4375 | the height of the sills of the upper floor above its floor |
+| `main` | `width` | 1.5 | 6 | 2.5 | the least width of the main block |
+| `main` | `garden` | 0 | 8 | 1 | the most of the room across that the main block may leave as garden |
+| `main` | `least` | 1 | 5 | 2.5 | the least depth of the main block |
+| `main` | `most` | 1 | 8 | 4.5 | the most depth of a main block of one storey |
+| `main` | `two` | 1 | 8 | 4 | the most depth of a main block of two storeys |
+| `wing` | `width` | 1 | 4 | 1.75 | the least width of a wing toward the street |
+| `wing` | `wider` | 0 | 3 | 1.25 | how much wider a wing may be |
+| `wing` | `out` | 0.5 | 4 | 2 | how far wings stand out at the least |
+| `wing` | `more` | 0 | 5 | 2.5 | how much further wings may stand out |
+| `wing` | `door` | 0 | 1 | 0.35 | how often the door of an L is on its wing |
+| `wing` | `lower` | 0 | 1 | 0.4 | how often the wings of a house of two storeys have one |
+| `behind` | `width` | 1 | 4 | 1.75 | the width of a wing behind |
+| `behind` | `wider` | 0 | 3 | 1 | how much wider a wing behind may be |
+| `behind` | `back` | 0.5 | 4 | 1.5 | how far a wing behind reaches back at the least |
+| `behind` | `more` | 0 | 4 | 1.5 | how much further a wing behind may reach back |
+| `behind` | `far` | 2 | 10 | 5 | how far a lower wing behind may have to reach to show |
+| `behind` | `lower` | 0 | 1 | 0.6 | how often the wing behind a house of two storeys has one |
+| `behind` | `often` | 0 | 1 | 1 | how often a house would take a wing behind before its other additions (0: never) |
+| `annex` | `width` | 0.75 | 3 | 1.25 | the width of an annex |
+| `annex` | `wider` | 0 | 2 | 0.5 | how much wider an annex may be |
+| `annex` | `depth` | 1 | 5 | 2.5 | the least depth of an annex |
+| `annex` | `back` | 0 | 2 | 0.5 | how far an annex may stand back from the front |
+| `annex` | `lean` | 0 | 1 | 0.75 | how often an annex is a lean-to where one fits |
+| `annex` | `often` | 0 | 1 | 1 | how often a house would take an annex before its other additions (0: never) |
+| `porch` | `width` | 0.75 | 3 | 1.25 | the width of a porch |
+| `porch` | `out` | 0.5 | 3 | 1.5 | how far a porch stands out |
+| `porch` | `often` | 0 | 1 | 1 | how often a house would take a porch before its other additions (0: never) |
+| `tower` | `pitch` | 0.25 | 6 | 1.75 | the pitch of the cone or pyramid of a tower |
+| `tower` | `radius` | 0.5 | 2 | 0.75 | the least radius of a tower |
+| `tower` | `wider` | 0 | 1 | 0.25 | how much wider the radius of a tower may be |
+| `tower` | `rise` | 0 | 5 | 1.25 | how far the walls of a tower rise above the main block's |
+| `tower` | `more` | 0 | 3 | 0.5 | how much further a tower may rise |
+| `tower` | `round` | 0 | 1 | 0.6 | how often a tower or a turret is round |
+| `tower` | `slit` W H | 0.125, 0.25 | 0.5, 2 | 0.25 0.8125 | a slit of a tower |
+| `tower` | `sill` | 0.25 | 2 | 0.75 | the height of the lower slit above the ground |
+| `turret` | `radius` | 0.3125 | 1 | 0.5 | the least radius of a turret |
+| `turret` | `wider` | 0 | 0.5 | 0.125 | how much wider the radius of a turret may be |
+| `turret` | `rise` | 0 | 3 | 0.75 | how far the walls of a turret rise above the main block's |
+| `turret` | `more` | 0 | 2 | 0.5 | how much further a turret may rise |
+| `turret` | `often` | 0 | 1 | 1 | how often a house would take a turret before its other additions (0: never) |
+| `chimney` | `size` W D | 0.1875, 0.25 | 1.25, 1.25 | 0.375 0.5 | a chimney |
+| `chimney` | `rise` | 0.125 | 3 | 0.4375 | how far a chimney rises above the ridge |
+| `chimney` | `most` | 1 | 6 | 2 | the most chimneys of a house (a whole number) |
+| `chimney` | `second` | 0 | 1 | 0.7 | how often a large house has a second chimney |
+| `chimney` | `smoke` | 0 | 1 | 0.65 | how often smoke rises from a chimney |
+| `dormer` | `size` W H | 0.375, 0.25 | 1.5, 1.25 | 0.625 0.5 | the front of a dormer |
+| `dormer` | `gap` | 0.75 | 4 | 1.5 | how far apart dormers stand |
+| `dormer` | `most` | 1 | 12 | 5 | the most dormers in a row (a whole number) |
+| `dormer` | `often` | 0 | 1 | 0.7 | how often a roof with room for dormers has them |
+| `dress` | `quoins` | 0 | 1 | 1 | how often a front of stone has quoins |
+| `dress` | `brick-quoins` | 0 | 1 | 0.45 | how often a front of brick has quoins of stone |
+| `dress` | `courses` | 0 | 1 | 1 | how often a front of stone or brick of two storeys has a string course |
+| `dress` | `plinths` | 0 | 1 | 1 | how often a front of timber or boards has a plinth of stone |
+| `dress` | `sills` | 0 | 1 | 1 | how often the windows of a house have sills |
+| `dress` | `shutters` | 0 | 1 | 0.6 | how often a front has shutters |
+| `dress` | `boxes` | 0 | 1 | 0.5 | how often a front has boxes of flowers |
+| `parts` | `wing-stone` | 0 | 1 | 0.25 | how often a wing of a house of timber or boards is of stone |
+| `parts` | `annex-boards` | 0 | 1 | 0.45 | how often an annex is of boards |
+| `parts` | `annex-shakes` | 0 | 1 | 0.4 | how often an annex is under shakes |
+| `parts` | `tower-stone` | 0 | 1 | 0.7 | how often a tower of a house of timber or boards is of stone, not of brick |
+| `parts` | `tower-slate` | 0 | 1 | 0.6 | how often a tower is under slate |
+| `hall` | `pitch` | 0.2 | 2 | 0.5 | the pitch of the main roof of a hall |
+| `hall` | `tooth` | 0.4 | 2 | 0.8 | the pitch of a tooth of a sawtooth roof |
+| `hall` | `office` | 0.2 | 2 | 0.8 | the pitch of the roof of an office |
+| `hall` | `lean` | 0.2 | 1 | 0.45 | the pitch of a lean-to of a hall |
+| `hall` | `entrance` | 0.3 | 2 | 0.75 | the pitch of the gable of an entrance block |
+| `hall` | `storey` | 2.5 | 5 | 3 | the height of the walls of a hall |
+| `hall` | `tall` | 3 | 6 | 4 | the height of the walls of a tall hall |
+| `hall` | `bay` | 0.75 | 2 | 1 | the spacing of the bays of a hall |
+| `hall` | `arch` | 0.375 | 1.5 | 0.6875 | the width of an arched window of a hall |
+| `hall` | `sill` | 0.25 | 1.5 | 0.5625 | the height of the sills of a hall's windows above the ground |
+| `hall` | `head` | 0.25 | 1.5 | 0.5625 | how far the heads of a hall's windows stay under the top of its walls |
+| `hall` | `door` W H | 1, 1.5 | 3, 3.5 | 1.5 2.1875 | the door of a hall |
+| `rampart` | `thick` | 1 | 2 | 2 | the thickness of a town wall |
+| `rampart` | `height` | 1.5 | 4.5 | 3 | the height of a town wall |
+| `rampart` | `tall` | 2 | 4.5 | 4 | the height of a tall town wall |
+| `rampart` | `merlon` W H | 0.125, 0.125 | 0.75, 0.75 | 0.25 0.3125 | a merlon |
+| `rampart` | `step` | 0.25 | 1.5 | 0.5 | from one merlon to the next |
+| `rampart` | `tower` | 1 | 2.5 | 1.375 | half the width of a corner tower |
+| `rampart` | `rise` | 0.5 | 3 | 1.25 | how far a corner tower rises above the walls |
+| `rampart` | `pitch` | 0.25 | 6 | 1.75 | the pitch of the roofs of its towers |
+| `rampart` | `gate` W H | 1, 1.5 | 3, 3.5 | 1.5 2.125 | the gateway |
+| `rampart` | `above` | 0.5 | 3 | 1.25 | how far the gatehouse rises above the walls |
+| `module` | `storey` | 1.75 | 3.5 | 2 | the height of the walls of a module |
+| `module` | `tall` | 2.5 | 5 | 3 | the height of the walls of a tall module |
+
+A `weight` line says what the seed of a house leans toward, as a list of
+names with their weights: `weight roof shakes 0.1 thatch 0.9`. A line says
+the whole list: a name it leaves out weighs 0, one at least is above 0, none
+is above 100, and they need not add up to 1.
+
+| list | names | classic |
+| --- | --- | --- |
+| `storeys` | `one`, `two` (two only where the rectangle is high enough) | 0.5, 0.5 |
+| `plan` | `block`, `ell`, `tee`, `you`, `tower` | 0.2, 0.3, 0.15, 0.15, 0.2 |
+| `shape` | `gable` (along the street), `hip`, `facing` (its gable to the street) | 0.4, 0.3, 0.3 |
+| `roof` | `shakes`, `slate`, `pantiles`, `thatch` | 0.3, 0.25, 0.3, 0.15 |
+| `wall` | `timber`, `stone`, `brick`, `boards` | 0.25 each |
+| `adds` | `none`, `one`, `two`, `three`: how many additions | 0.2, 0.4, 0.3, 0.1 |
+| `front` | `mirrored` (a front that is its own mirror image about its door), `aside` (the door a few bays to one side, where the front has the bays for it) | 1, 0 |
+| `door` | `plain`, `hood`, `canopy`: what is over the door | 0.34, 0.34, 0.32 |
+| `stone-head` | `lintel`, `arch`: over the windows of stone | 0.5, 0.5 |
+| `brick-head` | `soldiers`, `arch`, `lintel`: over the windows of brick | 0.45, 0.35, 0.2 |
+
+What cannot be built is refused when the record is read, with the line that
+says it and the reason. A door needs a quarter of wall above it under its
+storey, and so does the head of a window; half of the door shows under the
+eaves (seen from above, eaves hide the top of the front under them: half a
+metre and the pitch for each metre they reach out); a window is a quarter
+narrower than its bay and has an eighth of clear wall beside it; the sills
+lie above the plinth; a slit fits its tower and a turret; a wing holds the
+door, and a porch is wider than it; the least depth of the main block is no
+more than its most, and no less than a chimney is deep; dormers stand clear
+of each other's eaves; the windows and the door of a hall fit under its
+walls. A town wall stands on the east edge of its rectangle, and what
+stands z up casts its shadow 0.4 z to the east, where 1.875 tiles are its
+reach: so a wall with its merlons is no higher than 4.6875, and a tower on
+that wall no wider than its shadow has room for.
+
+A record is not all that a building gets: a house is still laid out in its
+rectangle. Where that has no room, a tower stands lower, a gable to the
+street is narrower, a house has fewer chimneys or dormers, or the house is
+refused with the size it needs (`a house 6 x 4 in the architecture 'steep
+thatch example' needs 5 tiles of height at least`); the towers of a town
+wall get lower roofs, and then stand lower, where their shadows would fall
+out of reach. Every volume stays inside its rectangle on the screen and its
+shadow within the reach, to the east and to the south, in every
+architecture.
+
+Two rules of fronts are lines of the record. The classic architecture lets
+no two of a kind stand alone as a pair (two dormers, two chimneys that are
+mirror images about the middle of their ridge, two lit windows that are
+mirror images about the door: a third joins them, or one goes); `house
+pairs` is how often a house lets such pairs stand, 0 in the classic
+architecture and 1 in the other built-in ones. And every classic front is
+its own mirror image about its door; `weight front` gives `aside` its
+share: the door of the main front then stands a few bays to one side.
+
+**The built-in architectures.** `tilegen architecture --print` writes them
+as they are in the source (`architecture_builtin.cpp`), with a note on every
+line; each says what it changes of the classic one.
+
+| name | what it builds |
+| --- | --- |
+| `classic` | the houses as they always were: roofs of pitch 0.9, storeys of two metres, a window to a metre of front |
+| `steep thatch` | low walls of stone under steep thatch that comes far down; small windows set wide apart; stout round towers |
+| `tall pantiles` | tall narrow fronts of two high storeys with large windows, under shallow roofs of pantiles with hardly any eaves; thin chimneys |
+| `boards and porches` | houses of boards with their gables to the street and a porch before the door, under shakes; tall windows with shutters |
+| `slate spires` | very steep roofs of slate, towers and turrets under tall thin cones, dormers in rows; narrow windows close together in walls of stone |
+| `broad hips` | low wide houses under broad hipped roofs of shallow pitch whose eaves reach far out; wide low windows set far apart; broad low chimneys |
+| `brick rows` | plain houses of brick, two storeys under slate, their windows close together in even rows; dormers in rows and tall chimneys |
+
+**In a map.** A line `architecture NAME` gives every building of the map
+that architecture, and a building may name another, last on its line:
+
+```
+architecture steep thatch
+building house 1 3 6 6
+building house 8 3 7 6 plan tower architecture slate spires
+building house 16 2 6 7 architecture generated-12
+```
+
+The name is a built-in one, one that the map defines itself (`define
+architecture NAME ... end`, anywhere in the map), one of a file read with
+`--archetypes FILE`, `generated-N` (the architecture that seed N makes) or
+`generated` (that of the map's own seed). A name that is not known is
+refused with its line and the names there are. A map that is written
+(`write_map`, `tilegen bake`) carries the records it uses, so that it reads
+back alone and draws the same; the JSON of a baked map says its
+architecture (`"architecture": "steep thatch"`) and that of a building in
+another, and says nothing for the classic one. On the command line,
+`--architecture NAME` puts a sample scene or a map in an architecture: the
+sample scenes are then laid out for it (the lamps of the town and the goods
+of the works stand by the doors the houses and halls have in it). In C++ a
+`Building` holds the number of its architecture (`Building::architecture`, 0
+the classic one, `register_architecture` for a record of one's own),
+`set_architecture` gives a map another one, `sample_map_in` a sample scene
+in one, `read_records` and `write_record` read and write the text, and
+`check_architecture` and `try_architecture` say whether a record can be
+built and how it builds.
+
+**From a seed.** `generated-N` is the architecture that seed N makes, and
+`tilegen architecture --print generated-N` writes it as a record to paste
+and change. The generator draws leanings, pushed away from the middle so
+that a town is steep or shallow, tall or low, rather than something between,
+and works the record out from them over the whole of the ranges above: roofs
+from nearly flat to very steep, storeys from low to very tall (the upper
+floor on its own: a tall floor over a low one, or a low one over a tall),
+eaves from none to far out, windows from slits to large panes and from close
+together to far apart, towers from stubs to tall ones, stout or thin, under
+low caps or tall spires, one chimney or six, dormers alone or twelve in a
+row, pairs kept out or let stand, doors in the middle or to one side; its
+weights lean toward one or two plans, roof shapes, roofings and walls, so
+that a town built in it hangs together. Nothing is held back for its looks:
+no record is turned down or pulled back for being odd, plain or busy. A
+number gives way only where what is built would not be sound, and it gives
+way while the record is worked out, not afterwards:
+
+* a rectangle four tiles high takes a house of one storey with its roof on
+  the screen and its chimney within reach: the pitch, the height of the
+  storey and the rise of the chimney share that room in an order the seed
+  draws, the first taking what it wants (so a town is very steep or very
+  tall, and both only as far as that room goes);
+* a rectangle three tiles wide takes a house under its eaves with a front
+  wide enough for its door: the eaves and the widths of the door and the
+  windows share that room the same way;
+* a door fits under its storey and half of it shows under the eaves, windows
+  and slits fit under their storeys and within their bays, dormers stand
+  clear of each other, a chimney stands within the roof under it;
+* halls, town walls and modules follow the houses as far as the rectangles
+  of the sample scenes have room for them, and a town wall as far as its
+  shadow stays in its reach.
+
+Every length lands on the grid that keeps a front its own mirror image on
+tiles of 16 pixels. The record is then tried on what it builds: 200 settled
+houses from 3 x 4 to 12 x 10 tiles must each fit or be refused with a
+reason, nine in ten at the least must fit, every house that fits must keep
+the invariants of houses (inside its rectangle on the screen, its shadow in
+reach, one door on the street with nothing before it, its fronts and
+dormers laid out as its plan says), and the sample scenes must build in it.
+Only if that trial fails is a record repaired: what takes room is calmed a
+quarter of the way toward the classic numbers, a round at a time, and if
+four rounds are not enough the seed draws again. Of the seeds 1 to 100 none
+needs it: all are kept as they were first drawn, and all 200 houses fit in
+each. All of it is deterministic.
+
+![A piece of the town in twelve generated architectures](docs/tiles/architectures_generated.png)
+
+**With the tool.**
+
+```
+# one street in every built-in architecture at 32 and 16 pixels, a hall, a town wall and a module in each,
+# and a piece of the town in each
+tilegen architecture --out out
+# the same for the architectures of a file of your own; or for one alone
+tilegen architecture --archetypes docs/tiles/architecture_sample.txt --out out
+tilegen architecture --architecture "slate spires" --out out
+# a piece of the town in the architectures that the seeds 1 to 24 make
+tilegen architecture --generate 1-24 --out out
+# the built-in records with a note on every line; one record whole, to paste
+tilegen architecture --print
+tilegen architecture --print generated-7
+# read a file: its architectures, how many of 200 houses fit in each, whether the sample scenes build
+tilegen architecture --check docs/tiles/architecture_sample.txt
+# the town baked in an architecture: built in, from a seed, of a file
+tilegen bake --scene town --architecture "steep thatch" --out out
+tilegen bake --scene walled --architecture generated-7 --tile 16 --out out
+tilegen bake --scene town --archetypes docs/tiles/architecture_sample.txt --architecture "long low barns" --out out
+# the town in an architecture, in every palette
+tilegen buildings --architecture "broad hips" --out out
+```
+
+`docs/tiles/architecture_sample.txt` holds two architectures of one's own to
+start from: one that says what it changes of the classic, one that starts
+`like` a built-in one.
+
+What a record does not hold stays as it was for every architecture: how
+things are drawn (the banded tones, the one light, the shadows in two
+steps, crisp pixels at 16), the one view, the kinds of shape there are (the
+plans, the forms of roofs, of openings and of ornament), and details below
+the reach of a record (the reveals of windows, the window of a gable, how
+far dormers stand back, how far apart chimneys stand, the steps, gutters
+and caps of a house, the fittings of halls, ramparts and modules). The
+tests `architecture_records`, `architecture_classic`,
+`architecture_houses`, `architecture_apart`, `architecture_maps` and
+`architecture_generated` check that every record reads back from the text
+it is written as, that every key and weight is refused out of its range
+with its line, that the classic record is the numbers the houses always had
+and a twin of it under another name draws the same pictures, that houses in
+every built-in architecture and in those of sixty seeds keep the invariants
+of houses (the rules against pairs where the record says so), that every
+pair of built-in architectures differs clearly in what it builds (in two
+measures at the least, one of them of shape and proportion), that maps with
+architectures read back and bake as they are drawn, and that the generator
+keeps its rules for a hundred seeds and repairs a record only when its
+trial fails.
 
 ### Lines
 

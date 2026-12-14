@@ -15,6 +15,7 @@
 
 #include "archetypes_internal.hpp"
 #include "flora_read.hpp"
+#include "architecture_internal.hpp"
 #include "spritegen/detmath.hpp"
 #include "spritegen/tiles/core.hpp"
 #include "spritegen/tiles/details.hpp"
@@ -380,6 +381,8 @@ std::string write_records(const Records& r) {
     // things and crafts (see craft.hpp)
     for (const ObjectRecord& o : r.objects) s += (s.empty() ? "" : "\n") + write_record(o);
     for (const CraftRecord& c : r.crafts) s += (s.empty() ? "" : "\n") + write_record(c);
+    // (the architectures: see architecture.cpp)
+    for (const ArchitectureRecord& a : r.architectures) s += (s.empty() ? "" : "\n") + write_record(a);
     return s;
 }
 
@@ -401,6 +404,9 @@ struct RecordReader::Impl {
     std::map<std::string, int> biome_at, archetype_at, axis_at;
     // things and crafts: their lines are read by a reader of their own (see craft.hpp)
     CraftReader craft;
+    // an architecture being read (its lines are read by ArchitectureReader: see architecture.cpp), and where each is defined
+    ArchitectureReader architecture;
+    std::map<std::string, int> architecture_at;
 
     bool fail(int line, const std::string& why, std::string& error) const {
         error = "line " + std::to_string(line) + ": " + why;
@@ -489,6 +495,13 @@ struct RecordReader::Impl {
     }
 
     bool start_record(int line, const std::vector<std::string_view>& w, std::string& error) {
+        if (w.size() >= 2 && w[1] == "architecture") {
+            // (an architecture: see architecture_line below)
+            std::string why;
+            start = line;
+            if (w.size() < 3) return fail(line, "an architecture starts with `define architecture NAME`", error);
+            return architecture.begin(line, joined(w, 2, w.size()), why) || fail(line, why, error);
+        }
         if (w.size() < 3) return fail(line, "a record starts with `define biome NAME`, `define archetype NAME` or `define axis NAME FIRST SECOND`", error);
         said.clear();
         own = 0;
@@ -523,7 +536,7 @@ struct RecordReader::Impl {
         }
         // things and crafts (see craft.hpp)
         if (w[1] == "object" || w[1] == "craft") return craft.start(line, w, error);
-        return fail(line, "'" + std::string(w[1]) + "' is not a kind of record: define biome, define archetype, define axis, define plant, define object or define craft", error);
+        return fail(line, "'" + std::string(w[1]) + "' is not a kind of record: define biome, define archetype, define axis, define plant, define architecture, define object or define craft", error);
     }
 
     bool number(int line, const std::vector<std::string_view>& w, std::size_t at, const std::string& what, double& v, std::string& error) const {
@@ -761,12 +774,41 @@ struct RecordReader::Impl {
         return true;
     }
 
+    // A line of an architecture that is open, to its `end`: then the record joins the others as a biome does.
+    bool architecture_line(int number, std::string_view text, const std::vector<std::string_view>& w, std::string& error) {
+        std::string why;
+        if (w[0] == "define")
+            return fail(number, "the architecture '" + architecture.record.name + "' (line " + std::to_string(architecture.start) + ") has no end: a record ends with a line that says `end`",
+                        error);
+        if (w[0] != "end") {
+            const auto find = [&](std::string_view name) -> const ArchitectureRecord* {
+                if (const ArchitectureRecord* r = out.architecture(name)) return r;
+                if (known)
+                    if (const ArchitectureRecord* r = known->architecture(name)) return r;
+                return find_architecture_record(name);
+            };
+            return architecture.line(number, text, w, find, why) || fail(number, why, error);
+        }
+        if (w.size() != 1) return fail(number, "`end` stands alone on its line", error);
+        int at = architecture.start;
+        if (!architecture.end(why, at)) return fail(at, why, error);
+        const ArchitectureRecord& r = architecture.record;
+        bool add = true;
+        uint64_t seed = 0;
+        const bool numbered = r.name != "generated" && generated_seed(r.name, 0, seed);
+        if (!generators(r, numbered ? &generated_architecture(seed) : nullptr, "architecture", add, error)) return false;
+        if (add && !may_join(r, "architecture", out.architectures, known ? &known->architectures : nullptr, &builtin_architectures(), architecture_at, start, add, error)) return false;
+        if (add) out.architectures.push_back(r);
+        return true;
+    }
+
     bool line(int number, std::string_view raw, std::string& error) {
         const std::string_view text = trimmed(raw);
         if (text.empty() || text[0] == '#') return true;
         const std::vector<std::string_view> w = words_of(text);
         // a thing or a craft that is open takes the line (see craft.hpp)
         if (craft.open()) return craft.line(number, text, out, known, builtin, error);
+        if (architecture.open) return architecture_line(number, text, w, error);
         // (a plant: see flora.hpp)
         if (plant_open || (kind == kNone && w[0] == "define" && w.size() >= 2 && w[1] == "plant")) return plant_line(number, text, w, error);
         if (w[0] == "define") {
@@ -790,6 +832,8 @@ struct RecordReader::Impl {
             error = craft.unfinished();
             return false;
         }
+        if (architecture.open)
+            return fail(architecture.start, "the architecture '" + architecture.record.name + "' has no end: a record ends with a line that says `end`", error);
         if (kind != kNone)
             return fail(start, "the " + std::string(kind == kBiome ? "biome '" + biome.name : "archetype '" + archetype.name) + "' has no end: a record ends with a line that says `end`",
                         error);
@@ -875,10 +919,11 @@ bool RecordReader::Impl::grows_line(int line, const std::vector<std::string_view
 RecordReader::RecordReader(const Records* known) : impl_(new Impl) { impl_->known = known; }
 RecordReader::~RecordReader() { delete impl_; }
 bool RecordReader::line(int number, std::string_view text, std::string& error) { return impl_->line(number, text, error); }
-bool RecordReader::open() const { return impl_->kind != Impl::kNone || impl_->plant_open || impl_->craft.open(); }
+bool RecordReader::open() const { return impl_->kind != Impl::kNone || impl_->plant_open || impl_->craft.open() || impl_->architecture.open; }
 std::string RecordReader::open_record() const {
     if (impl_->plant_open) return "the plant '" + impl_->plant.name + "' (line " + std::to_string(impl_->start) + ")";
     if (impl_->craft.open()) return impl_->craft.open_record();
+    if (impl_->architecture.open) return "the architecture '" + impl_->architecture.record.name + "' (line " + std::to_string(impl_->architecture.start) + ")";
     if (impl_->kind == Impl::kNone) return "";
     return (impl_->kind == Impl::kBiome ? "the biome '" + impl_->biome.name : "the archetype '" + impl_->archetype.name) + "' (line " + std::to_string(impl_->start) + ")";
 }
@@ -926,6 +971,7 @@ bool merge_records(Records& into, const Records& more, std::string& error) {
         return true;
     };
     if (!merge(into.plants, more.plants, "plant")) return false;
+    if (!merge(into.architectures, more.architectures, "architecture")) return false;
     return merge(into.biomes, more.biomes, "biome") && merge(into.archetypes, more.archetypes, "archetype") && merge(into.axes, more.axes, "axis") &&
            merge(into.objects, more.objects, "object") && merge(into.crafts, more.crafts, "craft");
 }

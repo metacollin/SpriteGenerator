@@ -318,6 +318,8 @@ std::string baked_json(const Baked& b, const std::string& base) {
     s += "  \"frames\": " + num(b.frames) + ",\n";
     s += "  \"frame_ms\": " + num(kFrameMs) + ",\n";
     s += "  \"biome\": " + quoted(b.biome) + ",\n";
+    // (a map in the classic architecture says nothing of it, as maps did before architectures were records)
+    if (b.architecture != "classic") s += "  \"architecture\": " + quoted(b.architecture) + ",\n";
     s += "  \"seed\": " + std::to_string(b.seed) + ",\n";
     // (a map in the classic style says nothing of it, as maps did before there were styles; a mix is said as the map says it)
     s += b.mix.empty() ? style_line(b.seed, b.style) : "  \"style\": " + quoted(write_mix(b.mix)) + ",\n";
@@ -386,6 +388,8 @@ std::string baked_json(const Baked& b, const std::string& base) {
             if (v >= 0 && v < static_cast<int>(c.values.size())) s += ", " + quoted(c.key) + ": " + quoted(c.values[static_cast<std::size_t>(v)]);
         }
         s += ", \"seed\": " + std::to_string(bd.seed);
+        // (its architecture, if it is another than the map's)
+        if (bd.architecture != b.architecture_number) s += ", \"architecture\": " + quoted(architecture_record(bd.architecture).name);
         {
             // the parts of a building besides its main volume
             s += ", \"parts\": [";
