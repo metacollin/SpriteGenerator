@@ -48,35 +48,37 @@ plenty 140
 end
 
 # The biome: the colours of the temperate world, and a flora of its own. It
-# grows the three above, many of the built-in ones, and three species from
+# grows the three above, many of the built-in ones (trees of every build, and
+# plants that are no trees: a giant fungus, organ tubes, crystals, a pad chain,
+# a stump that glows inside, a drifter that floats), and three species from
 # seeds (generated-N is the plant that the seed N makes: tilegen flora
 # --print generated-N writes its record). The number after a name is its
-# share: how much of it grows, against what its record says. A wood of many
-# species gives each a small share: a wood holds only so many plants, and
-# where it is full, those named first take the room.
+# share: how much of it grows, against what its record says. Where a wood is
+# full, each species has its share of it, whatever its place in the list.
 define biome strange
 like temperate
 note a wood of plants that are no known trees
 grows coral 0.5
 grows lantern 0.35
 grows diamond bush 0.5
-grows parasol 0.25
+grows parasol 0.3
 grows weeper 0.3
-grows fountain 0.3
-grows spire 0.3
 grows cloud tree 0.3
-grows candelabra 0.3
-grows pagoda 0.3
-grows corkscrew 0.3
-grows arch 0.4
-grows cane 0.3
-grows wreath 0.4
-grows spring 0.4
-grows tangle 0.3
-grows twin 0.3
-grows hoop tree 0.4
-grows chandelier 0.4
-grows sun wheel 0.4
+grows spire 0.3
+grows giant fungus 0.6
+grows cap stack 0.5
+grows shelf tower 0.5
+grows lantern stalk 0.5
+grows organ tubes 0.7
+grows crystal cluster 0.6
+grows bead column 0.5
+grows ribbed column 0.5
+grows pad chain 0.7
+grows glow stump 0.6
+grows seed orb 0.5
+grows stilt crown 0.4
+grows drifter 0.5
+grows cap patch 0.7
 grows generated-8 0.3
 grows generated-15 0.4
 grows generated-21 0.4
