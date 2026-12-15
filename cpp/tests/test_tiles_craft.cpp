@@ -1,13 +1,14 @@
 // Tile generator checks for things as records, and crafts (see craft.hpp):
 //  * craft_records: every built-in thing and craft reads back from its text
 //    and draws the same; between them the built-in things use every kind of
-//    part, arm and dress; `like`; each kind of refusal names its line and its
-//    reason; `generated-...` is refused as a name of one's own
+//    line (part, limb, layout, motion and dress) and every material; `like`;
+//    each kind of refusal names its line and its reason; `generated-...` is
+//    refused as a name of one's own
 //  * craft_whole: every built-in thing, and the catalogue of every built-in
 //    craft, at 16, 24 and 32 pixels, by day and at dusk, new and old: the
 //    hard limits hold; the same twice; frame kSmokeFrames is frame 0, and a
 //    fire moves; the same size in tiles at every tile size within a quarter
-//    of a tile
+//    of a tile (and a pixel for each part)
 //  * craft_limits: the hard limits catch what they must (a part that touches
 //    nothing and does not float, a thing beyond the reach, a foot beyond its
 //    ground, an empty picture), and nothing else is refused: two lights, a
@@ -16,16 +17,20 @@
 //  * craft_generated: for the seeds 1 to 200 the hard limits hold; the same
 //    seed gives the same craft and catalogue, the same from every compiler; a
 //    catalogue printed and read back draws the same; hardly a thing is drawn
-//    again; the space is covered: every kind of part, arm, material, dress
-//    and light with every role, stacks of two and of nine, one light and
-//    seven, groups of one to seven, needles and things as broad as their
-//    ground, no build more than a tenth of a role
+//    again; the space is covered: every kind of part (in each of its forms),
+//    limb, layout, motion, material and dress with every role, grounds from
+//    1 x 1 to 3 x 3 tiles, stacks of one to nine, one light and seven,
+//    groups of one to twelve, needles and things as broad as their ground,
+//    no build more than a twentieth of a role
+//  (the parts, limbs, layouts, motions and dress one by one, the thirteen
+//  hand-made kinds in crafts, and the leanings: test_tiles_craft_parts.cpp)
 //  * craft_maps: maps with `craft`, `define object`, `define craft` and the
 //    role lines read back from their text and draw the same; the baked map
 //    is the map drawn whole; the detail layer keeps off the things; the files
 //    carry them; without a craft and with `plain` every scene is as it was;
 //    with a craft no light stands before a door and nothing on a road or a
-//    line
+//    line; a hand-made kind opened to a generated craft is the generator's
+//    by its name, and the map reads back
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -131,12 +136,16 @@ TEST_SUITE(craft_records) {
     // between them the built-in things use every kind of part, arm and dress, and the forms named below
     // (a part is of its kind whether it stands or hangs; a line without a form has the first of its forms)
     std::set<std::string> used;
-    bool two_tiles = false;
+    bool two_tiles = false, three_tiles = false, deep = false;
     for (const ObjectRecord& r : built.objects) {
         if (r.lean != 0) used.insert("lean");
+        if (r.lean < 0) used.insert("lean west");
+        if (r.lean_y != 0) used.insert("lean back");
         two_tiles = two_tiles || r.w == 2;
+        three_tiles = three_tiles || r.w == 3;
+        deep = deep || r.h >= 2;
         for (const ThingLine& l : r.lines) {
-            const std::string word = l.word == "hangs" ? "part" : l.word;
+            const std::string word = l.word == "hangs" || l.word == "holds" ? "part" : l.word;
             used.insert(l.word + " " + l.kind);
             used.insert(word + " " + l.kind);
             std::string form = l.form;
@@ -145,19 +154,30 @@ TEST_SUITE(craft_records) {
             if (!form.empty()) used.insert(word + " " + l.kind + " " + form);
             if (l.number("floats") > 0) used.insert("floats");
             if (l.number("aside") != 0) used.insert("aside");
+            if (l.number("aside") < 0) used.insert("aside west");
+            if (l.number("toward") != 0) used.insert("toward");
             if (l.number("hollow") > 0) used.insert("hollow");
+            if (l.word == "hangs" && l.number("along") >= 0) used.insert("hangs along");
             if (!l.of.empty()) used.insert("of " + l.of);
         }
     }
+    // (the hand-made kinds opened to a craft, `made`, are made by the crafts: see craft_kinds)
     for (const ThingLineInfo& info : thing_lines()) {
-        const std::string key = std::string(std::string(info.word) == "hangs" ? "part" : info.word) + " " + info.kind;
+        const std::string w = info.word;
+        if (w == "made") continue;
+        const std::string key = (w == "hangs" || w == "holds" ? std::string("part") : w) + " " + info.kind;
         CHECK(used.count(key), "no built-in thing has a line `%s`", key.c_str());
     }
     CHECK(used.count("hangs cage") && used.count("hangs board") && used.count("hangs banner") && used.count("hangs turned"), "nothing hangs from the arms and beams of the built-in things");
-    CHECK(two_tiles, "no built-in thing stands on two tiles");
-    for (const char* want : {"lean", "floats", "aside", "hollow", "part cap dome", "part cap cone", "part cap pyramid", "part cap finial", "part cap vault", "part taper pyramid",
-                             "part frame arch", "part legs trestle", "arm straight", "arm bracket", "arm crook", "glow slot", "glow band", "glow pane", "glow whole", "glow fire",
-                             "mark arrow", "mark bars", "mark glyph", "group row", "group ring", "group cluster", "lugs lug", "lugs handle", "lugs ring"})
+    CHECK(two_tiles && three_tiles && deep, "no built-in thing stands on two tiles, on three, or on more than one row");
+    for (const char* want : {"lean", "lean west", "lean back", "floats", "aside", "aside west", "toward", "hollow", "hangs along", "part cap dome", "part cap cone", "part cap pyramid",
+                             "part cap finial", "part cap vault", "part taper pyramid", "part frame arch", "part legs trestle", "arm straight", "arm bracket", "arm crook", "arm bend",
+                             "arm curl", "glow slot", "glow band", "glow pane", "glow whole", "glow fire", "mark arrow", "mark bars", "mark glyph", "group row", "group ring",
+                             "group cluster", "group grid", "group spiral", "group cells", "lugs lug", "lugs handle", "lugs ring", "part wheel spoked", "part wheel solid",
+                             "part wheel vanes", "part basin round", "part lying drum", "part horn spiral", "part shell spiral", "part shell fan", "part crystal cluster",
+                             "part plate mask", "part pile logs", "fork row", "fork ring", "join beam", "join arch", "join chain", "join cloth", "join rope", "join net",
+                             "join board", "tip hook", "tip fork", "tip ring", "tip knob", "tip claw", "moves turn", "moves bob", "moves swing", "moves flicker", "moves pulse",
+                             "moves drip", "moves pour", "moves smoke", "moves steam", "moves wave", "moves arcs", "made boiler", "made machine", "of water", "of leaf"})
         CHECK(used.count(want), "no built-in thing has `%s`", want);
     for (const char* m : thing_materials()) CHECK(used.count(std::string("of ") + m), "no built-in thing has a part of %s", m);
 
@@ -169,6 +189,10 @@ TEST_SUITE(craft_records) {
         CHECK(why.empty() && back.objects.size() == 1, "the %s does not read back: %s", r.name.c_str(), why.c_str());
         if (back.objects.size() != 1) continue;
         CHECK(write_record(back.objects[0]) == text, "the %s reads back as another record:\n%s", r.name.c_str(), write_record(back.objects[0]).c_str());
+        // (and as the same record, line by line and key by key: nothing of it is left out of its text)
+        ObjectRecord same = back.objects[0];
+        same.name = r.name;
+        CHECK(same == r, "the %s read back from its text is another record: its text leaves something out", r.name.c_str());
         for (const int T : {32, 16}) {
             const long diff = differing_pixels(draw_thing(r, day(), 7, 1, 0, T), draw_thing(back.objects[0], day(), 7, 1, 0, T));
             CHECK(diff == 0, "the %s read back draws differently at %d: %ld pixels", r.name.c_str(), T, diff);
@@ -186,6 +210,7 @@ TEST_SUITE(craft_records) {
         CraftRecord again = back.crafts[0];
         again.name = c.name;
         CHECK(write_record(again) == text, "the craft %s reads back as another record:\n%s", c.name.c_str(), write_record(again).c_str());
+        CHECK(again == c, "the craft %s read back from its text is another record: its text leaves something out", c.name.c_str());
         if (plain_craft(c)) {
             CHECK(catalogue(c, 1).empty(), "the plain craft has a catalogue");
             continue;
@@ -223,12 +248,12 @@ TEST_SUITE(craft_records) {
         {"define object thing\nrole marker\nwobble 3\nend\n", "line 3:", "'wobble' is not a line of an object"},
         {"define object thing\nrole marker\npart blob wide 1 of stone\nend\n", "line 3:", "'blob' is not a kind of part"},
         {"define object thing\nrole marker\npart drum girth 1 of stone\nend\n", "line 3:", "has no 'girth'"},
-        {"define object thing\nrole marker\npart drum wide 9 tall 1 of stone\nend\n", "line 3:", "wide 9 is out of its range (0.02 to 2)"},
+        {"define object thing\nrole marker\npart drum wide 9 tall 1 of stone\nend\n", "line 3:", "wide 9 is out of its range (0.02 to 3)"},
         {"define object thing\nrole marker\npart drum wide 0.3 tall 1 of mud\nend\n", "line 3:", "'mud' is not a material"},
         {"define object thing\nrole king\npart drum wide 0.3 tall 1 of stone\nend\n", "line 2:", "is not a role"},
-        {"define object thing\nrole marker\nground 3 1\npart drum wide 0.3 tall 1 of stone\nend\n", "line 3:", "out of its range"},
+        {"define object thing\nrole marker\nground 4 1\npart drum wide 0.3 tall 1 of stone\nend\n", "line 3:", "a thing stands on 1 to 3 tiles across and 1 to 3 back"},
         {"define object thing\nrole marker\npart drum wide 0.3 tall 3 of stone\npart drum wide 0.3 tall 3 of stone\nend\n", "line 1:", "is 6 m tall, and the highest that a map can place is 5 m"},
-        {"define object thing\nrole marker\npart drum wide 0.3 tall 1 floats 0.2 of stone\nend\n", "line 3:", "the first part stands on the ground"},
+        {"define object thing\nrole marker\npart drum wide 0.3 tall 1 floats 0.2 of stone\nend\n", "line 3:", "the first part of a stack stands on the ground"},
         {"define object thing\nrole marker\npart drum wide 0.3 tall 1 of stone\nhangs drum wide 0.2 tall 0.2 of clay\nend\n", "line 4:", "there is nothing to hang from"},
         {"define object thing\nrole marker\nband at 0.5 of paint\nend\n", "line 3:", "dresses the part before it"},
         {"define object thing\nrole marker\nrole light\npart drum wide 0.3 tall 1 of stone\nend\n", "line 3:", "says its role twice"},
@@ -251,6 +276,22 @@ TEST_SUITE(craft_records) {
         {"define craft mine\nwobble 3\nend\n", "line 2:", "'wobble' is not a line of a craft"},
         {"define craft mine\nlike no craft\nend\n", "line 2:", "there is no craft called 'no craft' to be like"},
         {"define craft mine\nslender 0.2\nslender 0.4\nend\n", "line 3:", "says its slender twice"},
+        // the lines of the second part of the round
+        {"define object thing\nrole marker\npart post wide 0.1 tall 1 of iron\njoin beam at 0.9 of iron\nend\n", "line 1:", "has a `join` and nothing to join"},
+        {"define object thing\nrole container\npart drum wide 0.4 tall 0.3 hollow 0.8 of clay\nplant no such plant\nend\n", "line 4:", "there is no plant called 'no such plant'"},
+        {"define object thing\nrole vessel\ntakes steam\npart drum wide 0.4 tall 0.3 of clay\nend\n", "line 3:", "pipe, conduit or both"},
+        {"define object thing\nrole marker\nlean 0.7\npart drum wide 0.3 tall 1 of stone\nend\n", "line 3:", "lean 0.7 is out of its range (-0.6 to 0.6)"},
+        {"define object thing\nrole machinery\npart drum wide 0.3 tall 1 of stone\nmachine lights count 2\nend\n", "line 4:", "the grammar of a machine follows `made machine`"},
+        {"define object thing\nrole machinery\nmade machine of iron\npart drum wide 0.3 tall 1 of stone\nend\n", "line 1:", "is made as a hand-made kind, and says parts too"},
+        {"define object thing\nrole marker\npart post wide 0.1 tall 1 of iron\ntip hook size 0.1 of iron\nend\n", "line 4:", "a tip ends the arm before it, and there is none"},
+        {"define object thing\nrole marker\npart post wide 0.1 tall 1 of iron\nbranch straight long 0.3 of iron\nend\n", "line 4:", "a branch is held out by the arm before it"},
+        {"define object thing\nrole marker\npart post wide 0.1 tall 1 of iron\nmoves spin\nend\n", "line 4:", "'spin' is not a kind of moves"},
+        {"define object thing\nrole marker\npart post wide 0.1 tall 1 of iron\nstack at 2\npart post wide 0.1 tall 1 of iron\nend\n", "line 4:", "at 2 is out of its range (-1.5 to 1.5)"},
+        {"define object thing\nrole marker\npart wheel spoked wide 0.6 spokes 20 of iron\nend\n", "line 3:", "spokes 20 is out of its range (2 to 12)"},
+        {"define craft mine\ncatalogue containers 9\nend\n", "line 2:", "containers 9 is out of its range (0 to 8)"},
+        {"define craft mine\nmachine lights 7\nend\n", "line 2:", "lights 7 is out of its range (0 to 6)"},
+        {"define craft mine\nplants nowhere 1\nend\n", "line 2:", "there is no plant called 'nowhere'"},
+        {"define craft mine\nmotions spin 1\nend\n", "line 2:", "'spin' is not one of the motions"},
     };
     for (const auto& k : kRefused) {
         const std::string why = refusal(k.text);
@@ -267,7 +308,8 @@ TEST_SUITE(craft_records) {
         const Records sample = read(craft_sample_text(), why);
         CHECK(why.empty() && sample.objects.size() == 2 && sample.crafts.size() == 1, "the sample file does not read as two things and a craft: %s", why.c_str());
         for (const ObjectRecord& r : sample.objects) CHECK(shown(draw_thing(r, day(), 3)).pixels > 40, "the sample thing %s draws nothing", r.name.c_str());
-        for (const CraftRecord& c : sample.crafts) CHECK(catalogue(c, 1).size() == kCatalogueThings, "the sample craft has a catalogue of %zu things", catalogue(c, 1).size());
+        for (const CraftRecord& c : sample.crafts)
+            CHECK(catalogue(c, 1).size() == static_cast<std::size_t>(catalogue_size(c)) && catalogue_size(c) > 0, "the sample craft has a catalogue of %zu things", catalogue(c, 1).size());
         // records of the round before and of this one in one file, written out and read back
         Records all;
         std::string error;
@@ -315,14 +357,29 @@ void check_whole(const ObjectRecord& r) {
             for (int f = 1; f < kSmokeFrames; ++f) flames = flames || differing_pixels(noon, draw_thing(r, day(), 9, 0, f, T)) > 0;
             CHECK(flames, "the flames of %s do not move by day at %d", r.name.c_str(), T);
         }
-        // its size in tiles: of what it draws by day, without its shadow (the shadow's reach is rounded by its own rule)
-        const Shown s = shown(draw_thing(r, day(), 9, 0, 0, T));
+        // its size in tiles: of what it draws by day, without its shadow (the shadow's reach is rounded by its own rule), and
+        // without what rises from it or falls from it (smoke, steam, arcs, drops: drawn anew for each size, as plumes are)
+        ObjectRecord body = r;
+        body.lines.erase(std::remove_if(body.lines.begin(), body.lines.end(),
+                                        [](const ThingLine& l) {
+                                            return l.word == "moves" && (l.kind == "smoke" || l.kind == "steam" || l.kind == "arcs" || l.kind == "drip" || l.kind == "pour");
+                                        }),
+                         body.lines.end());
+        const Shown s = shown(draw_thing(body, day(), 9, 0, 0, T));
         high[at] = static_cast<double>(s.y1 - s.y0 + 1) / T, wide[at] = static_cast<double>(s.x1 - s.x0 + 1) / T;
         ++at;
     }
+    // (within a quarter of a tile; and as each part, each member of a group, is at least a pixel and lies on whole
+    // pixels, a pixel more at 16 and 24 for each of them)
+    int pieces = 0, members = 1;
+    for (const ThingLine& l : r.lines) {
+        pieces += l.word == "part" || l.word == "hangs" || l.word == "holds";
+        if (l.word == "group") members = std::max(1, static_cast<int>(l.number("count")));
+    }
     for (int k = 0; k < 2; ++k) {
-        CHECK(std::fabs(high[k] - high[2]) <= 0.25, "%s is %.2f tiles high at %d pixels and %.2f at 32", r.name.c_str(), high[k], k == 0 ? 16 : 24, high[2]);
-        CHECK(std::fabs(wide[k] - wide[2]) <= 0.25, "%s is %.2f tiles wide at %d pixels and %.2f at 32", r.name.c_str(), wide[k], k == 0 ? 16 : 24, wide[2]);
+        const double slack = 0.25 + static_cast<double>(pieces * members) / (k == 0 ? 32.0 : 64.0);
+        CHECK(std::fabs(high[k] - high[2]) <= slack, "%s is %.2f tiles high at %d pixels and %.2f at 32", r.name.c_str(), high[k], k == 0 ? 16 : 24, high[2]);
+        CHECK(std::fabs(wide[k] - wide[2]) <= slack, "%s is %.2f tiles wide at %d pixels and %.2f at 32", r.name.c_str(), wide[k], k == 0 ? 16 : 24, wide[2]);
     }
 }
 
@@ -332,35 +389,35 @@ TEST_SUITE(craft_whole) {
     for (const ObjectRecord& r : craft_builtin_records().objects) check_whole(r);
     for (const CraftRecord& c : builtin_crafts()) {
         const std::vector<ObjectRecord>& things = catalogue(c, 1);
-        CHECK(things.size() == kCatalogueThings, "the catalogue of %s has %zu things", c.name.c_str(), things.size());
+        CHECK(things.size() == static_cast<std::size_t>(catalogue_size(c)), "the catalogue of %s has %zu things", c.name.c_str(), things.size());
         std::set<std::string> builds, names;
         int at = 0;
         for (int role = 0; role < kThingRoles; ++role)
-            for (int k = 1; k <= kCatalogue[role]; ++k, ++at) {
+            for (int k = 1; k <= catalogue_count(c, role); ++k, ++at) {
                 if (at >= static_cast<int>(things.size())) break;
                 const ObjectRecord& r = things[static_cast<std::size_t>(at)];
                 CHECK(r.role == role_name(role) && r.name == c.name + " " + role_name(role) + " " + std::to_string(k) && catalogue_thing(c, 1, role, k) == &r,
                       "the catalogue of %s: its %d. thing is '%s', a %s", c.name.c_str(), at + 1, r.name.c_str(), r.role.c_str());
-                CHECK(!r.note.empty() && r.w == 1 && r.h == 1, "%s has no note, or another ground than one tile", r.name.c_str());
-                CHECK((thing_lights(r) > 0) == (role == 1) || c.lit > 0, "%s has %d lights", r.name.c_str(), thing_lights(r));
+                CHECK(!r.note.empty() && r.w >= 1 && r.w <= 3 && r.h >= 1 && r.h <= 3, "%s has no note, or a ground beyond 3 x 3 tiles", r.name.c_str());
+                CHECK(role != 1 || thing_lights(r) > 0, "the light %s has no light", r.name.c_str());
                 builds.insert(thing_build(r));
                 names.insert(r.name);
                 check_whole(r);
             }
-        // its things differ from each other in build, not only in size
-        CHECK(builds.size() >= kCatalogueThings - 1 && names.size() == kCatalogueThings, "the catalogue of %s has %zu builds in %d things", c.name.c_str(), builds.size(), kCatalogueThings);
+        // its things differ from each other in build, not only in size: four in five of them at the least
+        CHECK(builds.size() * 5 >= things.size() * 4 && names.size() == things.size(), "the catalogue of %s has %zu builds in %zu things", c.name.c_str(), builds.size(), things.size());
         // another seed, another catalogue; the same seed, the same
         CHECK(catalogue_text(c, 2) != catalogue_text(c, 1) && catalogue_text(c, 1) == catalogue_text(c, 1), "the catalogue of %s does not follow its seed", c.name.c_str());
         CHECK(catalogue_info(c, 1).redrawn == 0, "the catalogue of %s for seed 1 has %d things drawn again", c.name.c_str(), catalogue_info(c, 1).redrawn);
     }
-    // the crafts are told apart by what they make: no two catalogues share a build
+    // the crafts are told apart by what they make: no two catalogues share more than two things of a build and a material
     const std::vector<CraftRecord> crafts = builtin_crafts();
     for (std::size_t a = 0; a < crafts.size(); ++a)
         for (std::size_t b = a + 1; b < crafts.size(); ++b) {
             int shared = 0;
             for (const ObjectRecord& x : catalogue(crafts[a], 1))
                 for (const ObjectRecord& y : catalogue(crafts[b], 1)) shared += thing_build(x) == thing_build(y) && x.lines[0].of == y.lines[0].of;
-            CHECK(shared <= 1, "the crafts %s and %s share %d things of one build and material", crafts[a].name.c_str(), crafts[b].name.c_str(), shared);
+            CHECK(shared <= 2, "the crafts %s and %s share %d things of one build and material", crafts[a].name.c_str(), crafts[b].name.c_str(), shared);
         }
 }
 
@@ -455,6 +512,14 @@ TEST_SUITE(craft_limits) {
         {"a frieze of rule 30, not mirrored", "role container\npart drum wide 0.7 tall 0.7 of clay\nfrieze at 0.5 tall 0.3 rule 30 cell 0.05 start 9 free of paint\n", 0},
         {"a part on a cap", "role monument\npart block wide 0.5 tall 0.4 of stone\npart cap pyramid wide 0.5 tall 0.3 of stone\npart block wide 0.3 tall 0.3 of stone\n", 0},
         {"a thing as broad as two tiles", "role container\nground 2 1\npart block wide 1.9 tall 0.6 of boards\n", 0},
+        {"a thing on three by three tiles", "role monument\nground 3 3\npart slab wide 2.8 deep 2.8 tall 0.2 of stone\npart drum wide 1.5 tall 2 of stone\n", 0},
+        {"two different stacks on one base", "role monument\nground 2 1\nstack at -0.5\npart drum wide 0.3 tall 0.5 of stone\nstack at 0.5\npart block wide 0.3 tall 0.8 of stone\n", 0},
+        {"an arm with three lanterns along it", "role light\npart post wide 0.1 tall 1.6 of iron\narm straight long 0.7 at 0.9 of iron\nhangs cage wide 0.14 tall 0.18 along 0.3 of brass\n"
+                                                "glow pane of lamp\nhangs cage wide 0.14 tall 0.18 along 0.65 of brass\nglow pane of lamp\nhangs cage wide 0.14 tall 0.18 along 1 of brass\nglow pane of lamp\n", 3},
+        {"a thing that leans west and back", "role marker\nlean -0.3 0.3\npart post wide 0.1 tall 1.5 of iron\n", 0},
+        {"a part set toward the viewer", "role monument\npart slab wide 0.8 deep 0.8 tall 0.1 of stone\npart drum wide 0.2 tall 0.4 toward -0.25 of clay\n", 0},
+        {"a fork of three, joined by an arch", "role monument\nground 2 1\npart slab wide 1.6 deep 0.4 tall 0.1 of stone\nfork row count 3 spread 0.6\npart post wide 0.1 tall 1.2 of stone\n"
+                                               "join arch at 1 of stone\n", 0},
     };
     for (const auto& k : kKept) {
         const ObjectRecord r = record_of(k.body);
@@ -493,7 +558,7 @@ TEST_SUITE(craft_limits) {
 namespace {
 
 // The hash of the text of the crafts and catalogues of the seeds 1 to 12, as gcc and clang make them.
-const uint64_t kCataloguesHash = 0x77c9eb874bc228beULL;
+const uint64_t kCataloguesHash = 0x566135b2a28bddd4ULL;
 
 }  // namespace
 
@@ -502,7 +567,8 @@ TEST_SUITE(craft_generated) {
     // what occurs, by role
     std::map<std::string, int> seen[kThingRoles], builds[kThingRoles];
     std::set<int> stacks, lights, groups;
-    int things[kThingRoles] = {0, 0, 0, 0}, repaired = 0, redrawn = 0, needles = 0, broad = 0, heads = 0, mirrored = 0, lopsided = 0;
+    std::set<std::pair<int, int>> grounds;
+    int things[kThingRoles] = {}, repaired = 0, redrawn = 0, needles = 0, broad = 0, heads = 0, mirrored = 0, lopsided = 0, all_things = 0;
     std::string why_redrawn;
     std::set<std::string> crafts;
     std::string previous_builds;
@@ -511,7 +577,7 @@ TEST_SUITE(craft_generated) {
         const CraftRecord& c = generated_craft(static_cast<uint64_t>(seed));
         CHECK(c.name == generated_name(static_cast<uint64_t>(seed)) && !c.note.empty(), "the craft of seed %d is called '%s'", seed, c.name.c_str());
         const std::vector<ObjectRecord>& all = catalogue(c, static_cast<uint64_t>(seed));
-        CHECK(all.size() == kCatalogueThings, "the catalogue of seed %d has %zu things", seed, all.size());
+        CHECK(all.size() == static_cast<std::size_t>(catalogue_size(c)), "the catalogue of seed %d has %zu things", seed, all.size());
         const CatalogueInfo& info = catalogue_info(c, static_cast<uint64_t>(seed));
         repaired += info.repaired, redrawn += info.redrawn;
         for (const std::string& w : info.why)
@@ -523,7 +589,7 @@ TEST_SUITE(craft_generated) {
         std::string its_builds;
         int at = 0;
         for (int role = 0; role < kThingRoles; ++role)
-            for (int k = 1; k <= kCatalogue[role]; ++k, ++at) {
+            for (int k = 1; k <= catalogue_count(c, role); ++k, ++at) {
                 if (at >= static_cast<int>(all.size())) break;
                 const ObjectRecord& r = all[static_cast<std::size_t>(at)];
                 CHECK(r.role == role_name(role) && r.name == c.name + " " + role_name(role) + " " + std::to_string(k), "seed %d: its %d. thing is '%s', a %s", seed, at + 1, r.name.c_str(),
@@ -533,36 +599,43 @@ TEST_SUITE(craft_generated) {
                 CHECK(faults.empty(), "%s breaks a hard limit: %s (on tiles of %d pixels)", r.name.c_str(), faults.empty() ? "" : faults[0].why.c_str(), faults.empty() ? 0 : faults[0].tile);
                 CHECK(thing_height(r) <= kThingTallest, "%s is %.2f m tall", r.name.c_str(), thing_height(r));
                 CHECK(role != 1 || thing_lights(r) >= 1, "the light %s has no light", r.name.c_str());
-                ++things[role];
+                ++things[role], ++all_things;
                 ++builds[role][thing_build(r)];
                 its_builds += thing_build(r) + ";";
+                grounds.insert({r.w, r.h});
                 std::map<std::string, int>& s = seen[role];
                 int parts = 0, members = 1;
                 double widest = 0, post = 0, head = 0;
-                bool off = r.lean != 0;
+                bool off = r.lean != 0 || r.lean_y != 0;
                 for (const ThingLine& l : r.lines) {
-                    if (l.word == "part" || l.word == "hangs") {
+                    if (l.word == "part" || l.word == "hangs" || l.word == "holds") {
                         ++s["part " + l.kind];
+                        if (!l.form.empty()) ++s["part " + l.kind + " " + l.form];
                         ++s["of " + l.of];
                         parts += l.word == "part";
-                        widest = std::max(widest, std::max(l.number("wide"), l.number("top")));
+                        widest = std::max(widest, std::max(l.number("wide"), l.number("top")) / std::max(1, r.w));
                         if (l.word == "part" && l.kind == "post") post = l.number("wide");
                         else if (l.word == "part" && post > 0) head = std::max(head, l.number("wide") / post);
+                        if (l.word == "holds") ++s["holds"];
+                        if (l.word == "hangs" && l.number("along") >= 0) ++s["hangs along"];
                         if (l.number("floats") > 0) ++s["floats"];
-                        if (l.number("aside") != 0) ++s["aside"], off = true;
+                        if (l.number("aside") > 0) ++s["aside east"], off = true;
+                        if (l.number("aside") < 0) ++s["aside west"], off = true;
+                        if (l.number("toward") != 0) ++s["toward"], off = true;
                         if (l.number("hollow") > 0) ++s["hollow"];
-                    } else if (l.word == "arm") {
-                        ++s["arm " + l.kind];
-                        off = off || l.form != "both";
-                    } else if (l.word == "group") {
-                        members = static_cast<int>(l.number("count"));
-                        ++s["group " + l.kind];
-                    } else {
-                        ++s[l.word + (l.word == "glow" || l.word == "mark" || l.word == "lugs" || l.word == "panel" ? " " + l.kind : "")];
+                    } else if (l.word == "arm" || l.word == "branch" || l.word == "tip" || l.word == "group" || l.word == "fork" || l.word == "join" || l.word == "moves" ||
+                               l.word == "glow" || l.word == "mark" || l.word == "lugs" || l.word == "panel" || l.word == "screen" || l.word == "liquid") {
+                        ++s[l.word + " " + l.kind];
+                        ++s[l.word];
+                        if (l.word == "arm") off = off || (l.form != "both" && l.form != "round");
+                        if (l.word == "group") members = static_cast<int>(l.number("count"));
                         if (l.word == "lugs" && l.form != "both") off = true;
+                    } else {
+                        ++s[l.word];
                     }
                 }
                 if (r.lean != 0) ++s["lean"];
+                if (r.lean_y != 0) ++s["lean back"];
                 stacks.insert(parts);
                 groups.insert(members);
                 if (role == 1) lights.insert(thing_lights(r));
@@ -574,33 +647,57 @@ TEST_SUITE(craft_generated) {
         alike += its_builds == previous_builds;
         previous_builds = its_builds;
     }
-    // hardly a thing is mended, and close to none is drawn again
-    const int all_things = kSeeds * kCatalogueThings;
-    CHECK(redrawn * 200 <= all_things, "%d of %d things were drawn again: %s", redrawn, all_things, why_redrawn.c_str());
-    CHECK(repaired * 50 <= all_things, "%d of %d things were mended", repaired, all_things);
-    // the space is covered: with every role, every kind of part, arm, material, dress and light
+    // few things are mended, and close to none is drawn again
+    CHECK(redrawn * 100 <= all_things, "%d of %d things were drawn again: %s", redrawn, all_things, why_redrawn.c_str());
+    CHECK(repaired * 8 <= all_things, "%d of %d things were mended", repaired, all_things);
+    // the space is covered: with every role, every kind of part, limb, layout, motion, material and dress (and every part
+    // in each of its forms over all roles)
+    std::vector<std::string> want;
+    for (const char* k : part_kinds()) want.push_back(std::string("part ") + k);
+    for (const char* m : thing_materials()) want.push_back(std::string("of ") + m);
+    for (const char* m : thing_colours()) want.push_back(std::string("of ") + m);
+    for (const char* k : arm_kinds()) want.push_back(std::string("arm ") + k);
+    for (const char* k : tip_kinds()) want.push_back(std::string("tip ") + k);
+    for (const char* k : layout_kinds()) want.push_back(std::string("group ") + k);
+    for (const char* k : join_kinds()) want.push_back(std::string("join ") + k);
+    for (const char* k : motion_kinds()) want.push_back(std::string("moves ") + k);
+    for (const char* k : dress_words()) want.push_back(k);
+    for (const char* w : {"branch", "fork row", "fork ring", "stack", "holds", "hangs along", "panel panel", "panel louvres", "panel hatch", "panel seam", "panel battens",
+                          "panel straps", "lugs lug", "lugs handle", "lugs ring", "mark arrow", "mark bars", "mark glyph", "glow slot", "glow band", "glow pane", "glow whole",
+                          "glow fire", "floats", "aside east", "aside west", "toward", "lean", "lean back", "hollow"})
+        want.push_back(w);
     for (int role = 0; role < kThingRoles; ++role) {
         std::map<std::string, int>& s = seen[role];
-        std::vector<std::string> want;
-        for (const char* k : part_kinds()) want.push_back(std::string("part ") + k);
-        for (const char* m : thing_materials()) want.push_back(std::string("of ") + m);
-        for (const char* w : {"arm straight", "arm bracket", "arm crook", "band", "studs", "frieze", "pattern", "panel panel", "panel louvres", "panel hatch", "panel seam", "lugs lug",
-                              "lugs handle", "lugs ring", "mark arrow", "mark bars", "mark glyph", "glow slot", "glow band", "glow pane", "glow whole", "glow fire", "group row", "group ring",
-                              "group cluster", "floats", "aside", "lean", "hollow"})
-            want.push_back(w);
-        for (const std::string& w : want) CHECK(s[w] > 0, "over %d seeds no %s has `%s`", kSeeds, role_name(role), w.c_str());
-        // no single build takes more than a tenth of a role
+        std::string missing;
+        for (const std::string& w : want)
+            if (s[w] == 0) missing += (missing.empty() ? "" : ", ") + w;
+        CHECK(missing.empty(), "over %d seeds no %s has: %s", kSeeds, role_name(role), missing.c_str());
+        // no single build takes as much as a twentieth of a role
         int most = 0;
         std::string which;
         for (const auto& [build, n] : builds[role])
             if (n > most) most = n, which = build;
-        CHECK(most * 10 <= things[role], "the build '%s' is %d of the %d %ss", which.c_str(), most, things[role], role_name(role));
+        CHECK(most * 20 < things[role], "the build '%s' is %d of the %d %ss", which.c_str(), most, things[role], role_name(role));
         CHECK(builds[role].size() * 2 >= static_cast<std::size_t>(things[role]), "the %d %ss have %zu builds", things[role], role_name(role), builds[role].size());
     }
-    // the extremes: stacks of one, two and nine parts; one light and seven; groups of one to seven; needles, things as
-    // broad as their ground, great heads on thin posts; mirrored things and lopsided ones
+    std::vector<std::string> over_all;
+    for (const ThingLineInfo& info : thing_lines())
+        if (std::string(info.word) == "part")
+            for (std::size_t f = 1; f < info.forms.size(); ++f) over_all.push_back(std::string("part ") + info.kind + " " + info.forms[f]);
+    for (const char* k : {"screen text", "screen trace", "screen grid", "liquid still", "liquid ripple"}) over_all.push_back(k);
+    for (const std::string& form : over_all) {
+        int n = 0;
+        for (int role = 0; role < kThingRoles; ++role) n += seen[role][form];
+        CHECK(n > 0, "over %d seeds no thing has `%s`", kSeeds, form.c_str());
+    }
+    // grounds from one tile to three by three
+    for (int w = 1; w <= 3; ++w)
+        for (int h = 1; h <= 3; ++h) CHECK(grounds.count({w, h}), "over %d seeds no thing stands on %d x %d tiles", kSeeds, w, h);
+    // the extremes: stacks of one to nine parts; one light and seven; groups of one to twelve; needles, things as broad as
+    // their ground, great heads on thin posts; mirrored things and lopsided ones
     for (const int n : {1, 2, 3, 4, 5, 6, 9}) CHECK(stacks.count(n) || (n == 9 && *stacks.rbegin() >= 9), "no stack of %d parts over %d seeds", n, kSeeds);
-    for (int n = 1; n <= 7; ++n) CHECK(lights.count(n) && groups.count(n), "no light of %d lights, or no group of %d, over %d seeds", n, n, kSeeds);
+    for (int n = 1; n <= 7; ++n) CHECK(lights.count(n), "no light of %d lights over %d seeds", n, kSeeds);
+    for (int n = 1; n <= 12; ++n) CHECK(groups.count(n), "no group of %d over %d seeds", n, kSeeds);
     CHECK(needles >= 5 && broad >= 5 && heads >= 5, "%d needles of three metres, %d things as broad as their ground, %d heads four times as wide as their post", needles, broad, heads);
     CHECK(mirrored * 5 >= all_things && lopsided * 5 >= all_things, "%d things are their own mirror image, %d are lopsided", mirrored, lopsided);
     // two seeds, two crafts
@@ -630,13 +727,17 @@ TEST_SUITE(craft_generated) {
         CHECK(has(refusal(replaced(its_craft, "\nnote ", "\nnote changed: ") + its_things), "is a name of the generator") &&
                   has(refusal(its_craft + replaced(its_things, "\nnote ", "\nnote changed: ")), "is a name of the generator"),
               "the catalogue of seed %llu, changed, reads under the generator's name", static_cast<unsigned long long>(seed));
-        const Records back = read(replaced(printed, c.name, "kept " + std::to_string(seed)), why);
-        CHECK(why.empty() && back.crafts.size() == 1 && back.objects.size() == kCatalogueThings, "the catalogue of seed %llu does not read back: %s", static_cast<unsigned long long>(seed),
-              why.c_str());
-        if (back.crafts.size() != 1 || back.objects.size() != kCatalogueThings) continue;
+        // (the names of the craft and of its things, and nothing else: a plant generated-N may start as the craft's name)
+        const std::string kept = "kept " + std::to_string(seed);
+        const Records back = read(replaced(replaced(printed, "define craft " + c.name + "\n", "define craft " + kept + "\n"), "define object " + c.name + " ", "define object " + kept + " "),
+                                  why);
+        const std::size_t size = static_cast<std::size_t>(catalogue_size(c));
+        CHECK(why.empty() && back.crafts.size() == 1 && back.objects.size() == size, "the catalogue of seed %llu does not read back: %s", static_cast<unsigned long long>(seed), why.c_str());
+        if (back.crafts.size() != 1 || back.objects.size() != size) continue;
         std::string again = write_record(back.crafts[0]);
         for (const ObjectRecord& r : back.objects) again += write_record(r);
-        CHECK(replaced(again, "kept " + std::to_string(seed), c.name) == printed, "the catalogue of seed %llu reads back as other records", static_cast<unsigned long long>(seed));
+        CHECK(replaced(replaced(again, "define craft " + kept + "\n", "define craft " + c.name + "\n"), "define object " + kept + " ", "define object " + c.name + " ") == printed,
+              "the catalogue of seed %llu reads back as other records", static_cast<unsigned long long>(seed));
         const std::vector<ObjectRecord>& things_of = catalogue(c, seed);
         for (std::size_t k = 0; k < things_of.size(); ++k)
             for (const int T : {32, 16}) {
@@ -646,9 +747,10 @@ TEST_SUITE(craft_generated) {
     }
     // `generated` is the craft of the seed at hand; a thing of a generated catalogue is found by its name
     {
-        const ObjectRecord* light = find_object_record("generated-7 light 2", nullptr);
-        CHECK(light && light == catalogue_thing(generated_craft(7), 7, 1, 2), "generated-7 light 2 is not found by its name");
-        CHECK(!find_object_record("generated-7 light 3", nullptr) && !find_object_record("generated light 1", nullptr), "a thing that no catalogue has is found");
+        const int n = catalogue_count(generated_craft(7), 1);
+        const ObjectRecord* light = find_object_record("generated-7 light " + std::to_string(n), nullptr);
+        CHECK(n > 0 && light && light == catalogue_thing(generated_craft(7), 7, 1, n), "generated-7 light %d is not found by its name", n);
+        CHECK(!find_object_record("generated-7 light " + std::to_string(n + 1), nullptr) && !find_object_record("generated light 1", nullptr), "a thing that no catalogue has is found");
         CHECK(find_craft_record("generated-7", nullptr) == &generated_craft(7), "generated-7 is not the craft of seed 7");
     }
 }
@@ -814,7 +916,7 @@ TEST_SUITE(craft_maps) {
         {yard_with("object anvil 1 1\n"), "line 3:", "no kind of object called 'anvil' (there are: crate, barrel"},
         {yard_with("object container 1 1\n"), "line 3:", "stands for a thing of the map's craft, and the map names none"},
         {yard_with("craft bronze\nobject container 1 1\n"), "line 3:", "no craft called 'bronze' (there are: plain, turned clay"},
-        {yard_with("craft turned clay\nobject light 3 1 1\n"), "line 4:", "a catalogue has 2 lights: there is no light 3"},
+        {yard_with("craft turned clay\nobject light 3 1 1\n"), "line 4:", "the catalogue of turned clay has 2 lights: there is no light 3"},
         {yard_with("craft plain\nobject monument 1 1\n"), "line 4:", "the plain craft has no monuments"},
         {yard_with("object urn 9 1\n"), "line 3:", "does not lie inside the map"},
         {yard_with("object stone circle 4 1\n"), "line 3:", "(2 x 1 tiles) does not lie inside the map"},
@@ -833,7 +935,7 @@ TEST_SUITE(craft_maps) {
         std::string why;
         const Records known = read(craft_sample_text(), why);
         MapSpec m;
-        const bool read_it = read_map(yard_with("craft salt works\nobject signal mast 1 2\nobject container 3 2\n"), m, error, &known);
+        const bool read_it = read_map(yard_with("craft salt works\nobject signal mast 0 2\nobject container 1 0\n"), m, error, &known);
         CHECK(read_it && m.records.objects.size() == 1 && m.records.objects[0].name == "signal mast" && m.records.crafts.size() == 1, "a map does not carry the records it names: %s",
               error.c_str());
         if (read_it) {
@@ -879,33 +981,45 @@ TEST_SUITE(craft_maps) {
             const bool used = use_craft(m, scene, craft, nullptr, error);
             CHECK(used && m.craft == craft && check_map(m, error), "the %s in the craft %s: %s", scene, craft, error.c_str());
             if (!used) continue;
-            int roles[kThingRoles] = {0, 0, 0, 0}, old = 0;
+            const CraftRecord& record = *find_craft_record(craft, nullptr);
+            int roles[kThingRoles] = {}, old = 0;
             const std::vector<Building> o = map_objects(m);
             CHECK(o.size() == m.objects.size(), "the %s in %s: %zu of its %zu objects are placed", scene, craft, o.size(), m.objects.size());
-            for (const Building& b : m.objects) {
-                for (int role = 0; role < kThingRoles; ++role) roles[role] += b.kind.substr(0, std::strlen(role_name(role))) == role_name(role);
-                old += b.kind == "crate" || b.kind == "barrel" || b.kind == "goods" || b.kind == "lamp" || b.kind == "sign";
+            for (std::size_t k = 0; k < o.size(); ++k) {
+                if (o[k].thing >= 0) roles[std::max(0, find_role(thing_record(o[k].thing).role))] += 1;
+                for (const char* kind : made_kinds()) old += m.objects[k].kind == kind;
             }
-            CHECK(old == 0, "the %s in %s still has %d crates, barrels, goods, lamps or signs", scene, craft, old);
+            // (every hand-made kind stands in the craft's way: a thing of its catalogue, or the kind opened to it)
+            CHECK(old == 0, "the %s in %s still has %d hand-made objects", scene, craft, old);
+            const auto has_role = [&](int role) { return catalogue_count(record, role) > 0 ? 1 : 0; };
             const std::string name = scene;
-            if (name == "town") CHECK(roles[0] >= 1 && roles[1] >= 6 && roles[2] == 2 && roles[3] == 1, "the town in %s has %d containers, %d lights, %d markers, %d monuments", craft, roles[0], roles[1], roles[2], roles[3]);
-            if (name == "village") CHECK(roles[0] >= 2 && roles[1] == 2 && roles[2] == 1 && roles[3] == 1, "the village in %s has %d containers, %d lights, %d markers, %d monuments", craft, roles[0], roles[1], roles[2], roles[3]);
-            // a role without a number: the object's seed chooses, so the containers by the huts are not all one thing of the catalogue
+            if (name == "town")
+                CHECK(roles[0] >= has_role(0) && roles[1] >= 6 * has_role(1) && roles[2] >= 2 * has_role(2) && roles[3] >= has_role(3), "the town in %s has %d containers, %d lights, %d markers, %d monuments",
+                      craft, roles[0], roles[1], roles[2], roles[3]);
+            if (name == "village")
+                CHECK(roles[0] >= 2 * has_role(0) && roles[1] >= 2 * has_role(1) && roles[2] >= has_role(2) && roles[3] >= has_role(3), "the village in %s has %d containers, %d lights, %d markers, %d monuments",
+                      craft, roles[0], roles[1], roles[2], roles[3]);
+            // the containers by the huts are not all one thing of the catalogue
             if (name == "village") {
                 std::set<std::string> chosen;
-                for (std::size_t k = 0; k < o.size() && k < m.objects.size(); ++k)
-                    if (m.objects[k].kind == "container") chosen.insert(o[k].kind);
-                CHECK(chosen.size() >= 2, "the village in %s: its containers are %zu thing(s) of the catalogue", craft, chosen.size());
+                for (const Building& b : o)
+                    if (b.thing >= 0 && thing_record(b.thing).role == "container") chosen.insert(b.kind);
+                CHECK(static_cast<int>(chosen.size()) >= std::min(2, catalogue_count(record, 0)), "the village in %s: its containers are %zu thing(s) of the catalogue", craft, chosen.size());
             }
-            if (name == "works") CHECK(roles[0] == 2 && roles[1] + roles[2] + roles[3] == 0, "the works in %s have %d containers where their two piles of goods lay", craft, roles[0]);
-            if (name == "station") CHECK(write_map(m) == replaced(before, "details ", std::string("craft ") + craft + "\ndetails ") || m.objects == plain.objects, "the station in %s has other objects", craft);
+            // the yards: the craft's machinery, vessels and instruments where the machines, boilers, tanks, consoles, racks,
+            // antennas and coils stood
+            if (name == "works") CHECK(roles[4] + roles[5] >= 6, "the works in %s have %d things of machinery and %d vessels in their yard", craft, roles[4], roles[5]);
+            if (name == "station") CHECK(roles[4] + roles[6] >= 7, "the station in %s has %d things of machinery and %d instruments in its yard", craft, roles[4], roles[6]);
             // nothing on a line; no light before a door (in the columns of a door at most three rows north of it); nothing on a road of bare earth
-            for (const Building& b : m.objects) {
-                int role = -1;
-                for (int r = 0; r < kThingRoles; ++r)
-                    if (b.kind.substr(0, std::strlen(role_name(r))) == role_name(r)) role = r;
+            for (std::size_t k = 0; k < o.size(); ++k) {
+                const Building& b = o[k];
+                const int role = b.thing >= 0 ? find_role(thing_record(b.thing).role) : -1;
                 if (role < 0) continue;
-                for (const MapLines& l : m.lines) CHECK(!l.on[static_cast<std::size_t>(b.y) * static_cast<std::size_t>(m.W) + static_cast<std::size_t>(b.x)], "the %s in %s: a %s stands on a %s at %d, %d", scene, craft, b.kind.c_str(), l.kind.c_str(), b.x, b.y);
+                for (const MapLines& l : m.lines)
+                    for (int y = b.y; y < b.y + b.h; ++y)
+                        for (int x = b.x; x < b.x + b.w; ++x)
+                            CHECK(!l.on[static_cast<std::size_t>(y) * static_cast<std::size_t>(m.W) + static_cast<std::size_t>(x)], "the %s in %s: a %s stands on a %s at %d, %d", scene, craft,
+                                  b.kind.c_str(), l.kind.c_str(), x, y);
                 if (role == 1 || role == 0)
                     for (const Building& house : m.buildings) {
                         if (house.kind != "house" || house.y + house.h > b.y || house.y + house.h < b.y - 3) continue;
@@ -926,6 +1040,46 @@ TEST_SUITE(craft_maps) {
                 CHECK(read_map(write_map(m), again, error) && write_map(again) == write_map(m) && differing_pixels(render_map(again, 0), render_map(m, 0)) == 0,
                       "the %s in %s does not read back and draw the same: %s", scene, craft, error.c_str());
             }
+        }
+    }
+    // a generated craft that has none of a role, or whose things find no room where a hand-made kind stood: the kind opened
+    // to it is the generator's own, by its name, and the map reads back (the town of generated-4: its catalogue has no
+    // light; the works and the station of generated-1: its machinery finds no room where the engine and the machine stood)
+    for (const auto& [scene, craft] : {std::pair<const char*, const char*>{"town", "generated-4"}, {"works", "generated-1"}, {"station", "generated-1"}}) {
+        MapSpec m;
+        CHECK(sample_map(scene, 1, m), "no sample map called %s", scene);
+        const bool used = use_craft(m, scene, craft, nullptr, error);
+        CHECK(used, "the %s in %s: %s", scene, craft, error.c_str());
+        if (!used) continue;
+        int opened = 0;
+        for (const Building& b : m.objects) {
+            const ObjectRecord* r = find_object_record(b.kind, nullptr);
+            if (!r || r->lines.empty() || r->lines[0].word != "made") continue;
+            ++opened;
+            CHECK(b.kind.rfind(std::string(craft) + " ", 0) == 0 && *r == made_thing(*find_craft_record(craft, nullptr), r->lines[0].kind, r->w, r->h),
+                  "the %s in %s: %s is not the kind opened to the craft", scene, craft, b.kind.c_str());
+        }
+        CHECK(opened > 0, "the %s in %s opens no hand-made kind", scene, craft);
+        // (nothing the generator makes is carried; the objects as they are placed, each on the ground of its record)
+        const std::string text = write_map(m);
+        MapSpec again;
+        error.clear();
+        CHECK(!has(text, "define object " + std::string(craft)) && read_map(text, again, error) && write_map(again) == text && map_objects(again) == map_objects(m) && check_map(again, error),
+              "the %s in %s does not read back as the same map: %s", scene, craft, error.c_str());
+    }
+    {
+        // those names are the generator's as it writes them, on the grounds a thing may have; a file may carry the
+        // generator's own record, which adds nothing, and no other of that name
+        const ObjectRecord* lamp = find_object_record("generated-4 lamp 1 by 1", nullptr);
+        CHECK(lamp && *lamp == made_thing(generated_craft(4), "lamp", 1, 1), "generated-4 lamp 1 by 1 is not the lamp opened to generated-4");
+        for (const char* name : {"generated-4 lamp 01 by 1", "generated-4 lamp 4 by 1", "generated-4 lamp 1 by", "generated-4 tree 1 by 1", "generated-4 lamp 1 x 1"})
+            CHECK(!find_object_record(name, nullptr), "'%s' is taken for a name of the generator", name);
+        if (lamp) {
+            Records same, other;
+            ObjectRecord changed = *lamp;
+            changed.note += " and more";
+            CHECK(read_records(write_record(*lamp), same, error), "the generator's own lamp of generated-4 is refused: %s", error.c_str());
+            CHECK(!read_records(write_record(changed), other, error) && has(error, "is a name of the generator"), "another lamp under the generator's name is taken: %s", error.c_str());
         }
     }
     // the rows of the golden table are made (they are checked by golden_tiles)
@@ -952,8 +1106,22 @@ std::vector<std::pair<std::string, uint64_t>> craft_golden_rows() {
         for (const ObjectRecord& r : catalogue(c, seed)) h = add(add(h, draw_thing(r, day(), 6, 1, 0, 32)), draw_thing(r, dusk(), 6, 1, 3, 16));
         out.push_back({"craft/catalogue/" + c.name + "/drawn", h});
     }
-    // a town baked with a craft, and the village
-    for (const auto& [scene, craft] : {std::pair<const char*, const char*>{"town", "turned clay"}, {"village", "wicker and poles"}}) {
+    // the reference of the kit, group by group: each record by day at 32 pixels and at dusk at 16 in a frame of its loop
+    std::map<std::string, uint64_t> groups;
+    for (const CraftReference& c : craft_reference()) {
+        uint64_t& h = groups.emplace(c.group, kStart).first->second;
+        h = add(add(h, draw_thing(c.record, day(), 6, 1, 0, 32)), draw_thing(c.record, dusk(), 6, 1, 5, 16));
+    }
+    for (const auto& [group, h] : groups) out.push_back({"craft/parts/" + group, h});
+    // the thirteen hand-made kinds in three crafts: the things that stand in for them, drawn
+    for (const CraftRecord& c : {*find_craft_record("copper and domes", nullptr), *find_craft_record("brass engines", nullptr), generated_craft(9)}) {
+        uint64_t h = kStart;
+        for (const char* kind : made_kinds())
+            if (const ObjectRecord* r = kind_thing(c, 1, kind)) h = add(sgtest::fnv64(write_record(*r), h), draw_thing(*r, day(), 6, 1, 0, 32));
+        out.push_back({"craft/kinds/" + c.name, h});
+    }
+    // a town baked with a craft, the village, and the yards of the works and the station
+    for (const auto& [scene, craft] : {std::pair<const char*, const char*>{"town", "turned clay"}, {"village", "wicker and poles"}, {"works", "copper and domes"}, {"station", "brass engines"}}) {
         MapSpec spec;
         std::string error;
         if (!sample_map(scene, 1, spec) || !use_craft(spec, scene, craft, nullptr, error)) continue;

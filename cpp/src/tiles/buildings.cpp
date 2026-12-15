@@ -119,6 +119,8 @@ Inks building_inks(const Tint& t) {
     k.add(iron.ramps[3]);
     k.add(conduit.ramps[1]);
     k.add(conduit.ramps[2]);
+    // water, for the basins and fountains of things (see craft.hpp)
+    k.add(water_inks(t).ramps[0]);
     return k;
 }
 

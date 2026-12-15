@@ -115,7 +115,287 @@ void fill_cells(Plan::Face& f, bool middle, uint64_t salt, bool& valve_left, int
 
 }  // namespace
 
-MachinePlan plan_machine(const Building& b) {
+namespace {
+
+// The plan of a machine in a craft's grammar (see MachineStyle): its body by the craft's weights, its proportions, its
+// sides and its plinth by how often the craft has them, what stands on top by its weights, its faces by its automaton,
+// mirrored or not; lights, a core, pipes, a wheel and fans that turn. Nothing here binds it to look like no face: that
+// is a rule of the hand-made machine.
+MachinePlan plan_styled(const Building& b, const MachineStyle& st) {
+    Plan p;
+    p.w = b.w, p.h = b.h;
+    p.styled = true;
+    p.cell = q64(std::clamp(st.cell, 0.125, 0.5));
+    p.light_ink = st.light;
+    p.rule = st.rule;
+    const double W = b.w, H = b.h, mid0 = W / 2, cs = p.cell;
+    FeatureRng rng(b.seed, salt("machine_style"));
+    // every draw in a fixed order, whatever is made of it
+    const double r_body = rng.uniform(), r_bw = rng.uniform(), r_bd = rng.uniform(), r_bh = rng.uniform(), r_sw = rng.uniform(), r_sh = rng.uniform();
+    const double r_gap = rng.uniform(), r_top = rng.uniform(), r_top2 = rng.uniform(), r_plinth = rng.uniform(), r_mirror = rng.uniform(), r_sides = rng.uniform();
+    const double r_core = rng.uniform(), r_wheel = rng.uniform(), r_fan = rng.uniform(), r_off = rng.uniform(), r_side_way = rng.uniform();
+    const uint64_t cell_bits = rng.next();
+    p.mirrored = r_mirror < st.mirror;
+    const bool wheel_turns = r_wheel < st.wheel, fans = r_fan < st.fan;
+    p.turning = wheel_turns || fans;
+    // the body, by the craft's weights
+    const double all = std::max(1e-9, st.box + st.upright + st.lying);
+    const int body = r_body * all < st.box ? 0 : (r_body * all < st.box + st.upright ? 1 : 2);
+    const bool sides_wanted = r_sides < st.sides && W >= 2, plinth = r_plinth < st.plinth;
+    const double ph = plinth ? q64(0.12 + 0.1 * r_plinth / std::max(0.01, st.plinth)) : 0.0;
+    const double front = H - 0.0625, back = -H + 0.125, D = front - back;
+    // (not mirrored: the body stands aside of the middle, and has a side on one side only)
+    const double mid = p.mirrored ? mid0 : q64(mid0 + (r_off - 0.5) * 0.3 * W);
+    double sw = 0, gap = 0;
+    double bw = q64(std::clamp(W * (st.wide + 0.3 * (r_bw - 0.5)), 0.375, W - 0.125));
+    bool sides = sides_wanted;
+    if (sides) {
+        sw = q64(0.25 + 0.3 * r_sw);
+        gap = q64(0.0625 + 0.0625 * r_gap);
+        const double room = p.mirrored ? W - 2 * (sw + gap) - 0.125 : W - (sw + gap) - 0.125;
+        bw = q64(std::min(bw, room));
+        if (bw < 0.375) sides = false, bw = q64(std::clamp(W * st.wide, 0.375, W - 0.125));
+    }
+    double bd = q64(std::clamp(D * (st.deep + 0.25 * (r_bd - 0.5)), 0.25, D));
+    const double small = std::min(W, 2 * H);
+    Plan::Volume v;
+    v.role = Plan::body;
+    v.z0 = ph;
+    const double cx = std::clamp(mid, bw / 2 + 0.0625, W - bw / 2 - 0.0625);
+    if (body == 0) {
+        v.kind = Plan::box;
+        v.x0 = q64(cx - bw / 2), v.x1 = q64(cx + bw / 2);
+        v.y1 = front, v.y0 = front - bd;
+        v.z1 = v.z0 + q64(std::clamp((0.6 + r_bh * (0.8 + 0.5 * small)) * st.tall, 0.375, 3.4));
+    } else if (body == 1) {
+        const double d = q64(std::min(bw, bd));
+        v.kind = Plan::upright;
+        v.x0 = q64(cx - d / 2), v.x1 = q64(cx + d / 2);
+        v.y1 = front, v.y0 = front - d;
+        v.z1 = v.z0 + q64(std::clamp((0.7 + r_bh * (0.9 + 0.5 * small)) * st.tall, 0.375, 3.4));
+        bw = d, bd = d;
+    } else {
+        const double d = q64(std::clamp(std::min({bd, 1.5 * st.tall, std::max(0.5, bw * 0.75)}), 0.25, 2.0));
+        v.kind = Plan::lying;
+        v.x0 = q64(cx - bw / 2), v.x1 = q64(cx + bw / 2);
+        v.y1 = front, v.y0 = front - d;
+        v.z0 = ph + q64(0.12 + 0.12 * r_bh);
+        v.z1 = v.z0 + d;
+        bd = d;
+    }
+    v.mirror = 0;
+    p.volumes.push_back(v);
+    const Plan::Volume bodyv = v;
+    const double body_h = bodyv.z1 - bodyv.z0;
+    if (sides) {
+        const double sh = q64(std::max(0.375, body_h * (0.3 + 0.5 * r_sh)) + (bodyv.kind == Plan::lying ? bodyv.z0 - ph : 0.0));
+        const double sd = q64(std::min(bd, std::max(0.375, bd * (0.55 + 0.4 * r_sw))));
+        std::vector<double> ways = {1.0, -1.0};
+        if (!p.mirrored) ways = {r_side_way < 0.5 ? 1.0 : -1.0};
+        const int first = static_cast<int>(p.volumes.size());
+        for (const double side : ways) {
+            Plan::Volume sv;
+            sv.kind = bodyv.kind == Plan::upright ? Plan::upright : Plan::box;
+            sv.role = Plan::side;
+            const double inner = (side > 0 ? bodyv.x1 : bodyv.x0) + side * gap, outer = inner + side * sw;
+            sv.x0 = q64(std::max(0.0625, std::min(inner, outer))), sv.x1 = q64(std::min(W - 0.0625, std::max(inner, outer)));
+            if (sv.x1 - sv.x0 < 0.25) continue;
+            const double depth = sv.kind == Plan::upright ? sv.x1 - sv.x0 : sd;
+            sv.y1 = front, sv.y0 = front - depth;
+            sv.z0 = ph, sv.z1 = ph + sh;
+            sv.mirror = p.mirrored && ways.size() == 2 ? first + (side > 0 ? 1 : 0) : static_cast<int>(p.volumes.size());
+            p.volumes.push_back(sv);
+        }
+        if (p.mirrored && p.volumes.size() == static_cast<std::size_t>(first) + 2) p.volumes[static_cast<std::size_t>(first)].mirror = first + 1, p.volumes[static_cast<std::size_t>(first) + 1].mirror = first;
+        else
+            for (std::size_t k = static_cast<std::size_t>(first); k < p.volumes.size(); ++k) p.volumes[k].mirror = static_cast<int>(k);
+    }
+    // what stands on top, by the craft's weights
+    {
+        double total = 0;
+        for (const double t : st.tops) total += std::max(0.0, t);
+        int kind = 0;
+        double run = 0;
+        for (int k = 0; k < 8; ++k) {
+            run += std::max(0.0, st.tops[k]);
+            if (r_top * total < run) {
+                kind = k;
+                break;
+            }
+        }
+        if (total <= 0) kind = 0;
+        const double tcx = (bodyv.x0 + bodyv.x1) / 2, cy = (bodyv.y0 + bodyv.y1) / 2, around = std::min(bw, bd);
+        const double off = p.mirrored ? 0.0 : q64((r_off - 0.5) * 0.4 * bw);
+        Plan::Volume t;
+        t.role = Plan::top;
+        t.mirror = static_cast<int>(p.volumes.size());
+        const double sink = bodyv.kind == Plan::lying ? q64((bodyv.z1 - bodyv.z0) * 0.12) : 0.0;
+        if (kind == 1 || kind == 2) {
+            const double r = q64(bodyv.kind == Plan::upright ? around / 2 : around * 0.4);
+            t.kind = kind == 1 ? Plan::dome : Plan::cone;
+            t.x0 = tcx + off - r, t.x1 = tcx + off + r, t.y0 = cy - r, t.y1 = cy + r;
+            t.z0 = bodyv.z1 - sink, t.z1 = t.z0 + q64(r * (kind == 1 ? 0.3 + 0.4 * r_top2 : 0.5 + 0.8 * r_top2));
+        } else if (kind == 3) {
+            const double r = q64(around * (0.3 + 0.15 * r_top2));
+            t.kind = Plan::hopper;
+            t.x0 = tcx + off - r, t.x1 = tcx + off + r, t.y0 = cy - r, t.y1 = cy + r;
+            t.z0 = bodyv.z1 - sink, t.z1 = t.z0 + q64(0.3 + 0.4 * r_top2);
+        } else if (kind == 4) {
+            const double hw = q64(bw * (0.25 + 0.2 * r_top2)), hd = q64(bd * (0.2 + 0.15 * r_top2));
+            t.kind = Plan::box;
+            t.role = Plan::housing;
+            t.x0 = tcx + off - hw, t.x1 = tcx + off + hw;
+            t.y0 = q64(bodyv.y0 + 0.0625), t.y1 = t.y0 + 2 * hd;
+            t.z0 = bodyv.z1 - sink, t.z1 = t.z0 + sink + q64(0.25 + 0.3 * r_top2);
+        } else if (kind == 5) {
+            const double r = q64(0.0625 + 0.06 * r_top2);
+            t.kind = Plan::stack;
+            t.x0 = tcx + off - r, t.x1 = tcx + off + r;
+            const double sy = q64(bodyv.y0 + bd * 0.35);
+            t.y0 = sy - r, t.y1 = sy + r;
+            t.z0 = bodyv.z1 - sink, t.z1 = bodyv.z1 + q64(0.5 + 0.8 * r_top2);
+        } else if (kind == 6) {
+            const double r = q64(std::min(0.6, around * (0.35 + 0.2 * r_top2)));
+            t.kind = Plan::dish;
+            t.x0 = tcx + off - r, t.x1 = tcx + off + r, t.y0 = cy - r * 0.5, t.y1 = cy + r * 0.5;
+            t.z0 = bodyv.z1 - sink, t.z1 = t.z0 + q64(r * 1.4);
+        } else if (kind == 7) {
+            const double r = q64(std::min(0.7, std::max(0.25, around * (0.35 + 0.25 * r_top2))));
+            t.kind = Plan::wheel;
+            t.x0 = tcx + off - r, t.x1 = tcx + off + r, t.y0 = cy - 0.0625, t.y1 = cy + 0.0625;
+            t.z0 = bodyv.z1 - sink, t.z1 = t.z0 + 2 * r;
+        }
+        if (kind != 0) {
+            t.x0 = q64(std::max(0.0625, t.x0)), t.x1 = q64(std::min(W - 0.0625, t.x1));
+            if (!p.mirrored && off != 0) t.mirror = static_cast<int>(p.volumes.size());
+            p.volumes.push_back(t);
+        }
+    }
+    if (plinth) {
+        double x0 = W, x1 = 0, y0 = front;
+        for (const Plan::Volume& u : p.volumes) x0 = std::min(x0, u.x0), x1 = std::max(x1, u.x1), y0 = std::min(y0, u.y0);
+        Plan::Volume l;
+        l.kind = Plan::box;
+        l.role = Plan::plinth;
+        l.x0 = std::max(0.0625, q64(x0 - 0.0625)), l.x1 = std::min(W - 0.0625, q64(x1 + 0.0625));
+        l.y0 = std::max(back - 0.0625, y0 - 0.0625), l.y1 = H - 0.03125;
+        l.z0 = 0, l.z1 = ph;
+        l.mirror = static_cast<int>(p.volumes.size());
+        p.volumes.push_back(l);
+    }
+    // the faces and their cells
+    uint64_t bits = cell_bits;
+    for (std::size_t k = 0; k < p.volumes.size(); ++k) {
+        const Plan::Volume& u = p.volumes[k];
+        if (u.role == Plan::plinth || u.kind == Plan::dome || u.kind == Plan::cone || u.kind == Plan::hopper || u.kind == Plan::stack || u.kind == Plan::dish || u.kind == Plan::wheel) continue;
+        Plan::Face f;
+        f.volume = static_cast<int>(k);
+        const double margin = 0.0625;
+        if (u.kind == Plan::box) {
+            f.cols = cell((u.x1 - u.x0 - 2 * margin) / cs + 1e-9);
+            f.rows = cell((u.z1 - u.z0 - 2 * margin) / cs + 1e-9);
+            const double fx = (u.x0 + u.x1) / 2;
+            f.u0 = fx - f.cols * cs / 2, f.u1 = fx + f.cols * cs / 2;
+            f.v1 = u.z1 - margin, f.v0 = f.v1 - f.rows * cs;
+        } else if (u.kind == Plan::upright) {
+            const double r = (u.x1 - u.x0) / 2, arc = 2 * r * 0.96;
+            f.cols = cell(arc / cs + 1e-9);
+            f.rows = cell((u.z1 - u.z0 - 2 * margin) / cs + 1e-9);
+            f.u0 = -f.cols * cs / 2, f.u1 = -f.u0;
+            f.v1 = u.z1 - margin, f.v0 = f.v1 - f.rows * cs;
+        } else {
+            const double r = (u.z1 - u.z0) / 2, a0 = r * 0.3, a1 = r * 2.2;
+            f.cols = cell((u.x1 - u.x0 - 2 * margin) / cs + 1e-9);
+            f.rows = cell((a1 - a0) / cs + 1e-9);
+            const double fx = (u.x0 + u.x1) / 2;
+            f.u0 = fx - f.cols * cs / 2, f.u1 = fx + f.cols * cs / 2;
+            f.v0 = a0, f.v1 = a0 + f.rows * cs;
+        }
+        if (f.cols < 1 || f.rows < 1) continue;
+        f.mirror = static_cast<int>(p.faces.size());
+        bits = mix64(bits + 0x9E3779B97F4A7C15ull);
+        // its cells: rows of the craft's automaton, from a start that is its own mirror image unless it is free
+        f.cells.assign(static_cast<std::size_t>(f.cols * f.rows), 0);
+        if (p.mirrored && !st.free) {
+            f.cells = live_cells(f.cols, f.rows, st.rule, static_cast<int>(bits % 3), mix64(bits));
+        } else {
+            std::vector<uint8_t> row(static_cast<std::size_t>(f.cols), 0);
+            for (int c = 0; c < f.cols; ++c) row[static_cast<std::size_t>(c)] = static_cast<uint8_t>((mix64(bits + static_cast<uint64_t>(c)) >> 7) & 1);
+            for (int r = 0; r < f.rows; ++r) {
+                for (int c = 0; c < f.cols; ++c) f.cells[static_cast<std::size_t>(r * f.cols + c)] = row[static_cast<std::size_t>(c)];
+                std::vector<uint8_t> next(row.size(), 0);
+                for (int c = 0; c < f.cols; ++c) {
+                    const int a = c > 0 ? row[static_cast<std::size_t>(c - 1)] : 0, m = row[static_cast<std::size_t>(c)], z = c + 1 < f.cols ? row[static_cast<std::size_t>(c + 1)] : 0;
+                    next[static_cast<std::size_t>(c)] = static_cast<uint8_t>((st.rule >> (a * 4 + m * 2 + z)) & 1);
+                }
+                row.swap(next);
+            }
+        }
+        // what the runs of live cells hold: by their length and their row
+        for (int r = 0; r < f.rows; ++r) {
+            const int kind = static_cast<int>(hash3(bits, r, 5) % 4);
+            for (int c = 0; c < f.cols;) {
+                if (!f.cells[static_cast<std::size_t>(r * f.cols + c)]) {
+                    ++c;
+                    continue;
+                }
+                int e = c;
+                while (e + 1 < f.cols && f.cells[static_cast<std::size_t>(r * f.cols + e + 1)]) ++e;
+                const int len = e - c + 1;
+                uint8_t what = len >= 3 ? (kind == 0 ? Plan::louvres : kind == 1 ? Plan::rivets : kind == 2 ? Plan::meter : Plan::hatch) : (len == 2 ? Plan::hatch : (kind % 2 ? Plan::meter : Plan::pipe));
+                if (fans && len >= 2 && kind == 3) what = Plan::fan;
+                for (int q = c; q <= e; ++q) f.cells[static_cast<std::size_t>(r * f.cols + q)] = what;
+                c = e + 1;
+            }
+        }
+        // its lights: on the first cells of its rows that hold meters or rivets, as many as the craft gives it
+        int lights = st.lights;
+        for (int r = 0; r < f.rows && lights > 0; ++r)
+            for (int c = 0; c < f.cols && lights > 0; ++c) {
+                uint8_t& cl = f.cells[static_cast<std::size_t>(r * f.cols + c)];
+                if (cl == Plan::meter || cl == Plan::rivets || (cl == Plan::panel && hash3(bits, r, c) % 7 == 0)) cl = Plan::light, --lights;
+            }
+        p.faces.push_back(f);
+    }
+    // a core on the body's face
+    if (r_core < st.core && !p.faces.empty() && p.faces[0].volume == 0) {
+        Plan::Face& f = p.faces[0];
+        const bool lying = bodyv.kind == Plan::lying;
+        if (lying || f.rows < 2) {
+            p.core_cols = std::max(1, f.cols - 2), p.core_col = (f.cols - p.core_cols) / 2, p.core_rows = 1, p.core_row = std::min(f.rows - 1, lying ? 1 : f.rows / 3);
+        } else {
+            p.core_cols = f.cols % 2 == 1 ? 1 : 2, p.core_col = (f.cols - p.core_cols) / 2, p.core_rows = std::min(f.rows, 2 + static_cast<int>(cell_bits % 3)), p.core_row = (f.rows - p.core_rows) / 2;
+        }
+        if (p.core_cols > 0 && p.core_rows > 0) {
+            p.core_face = 0;
+            for (int r = p.core_row; r < p.core_row + p.core_rows; ++r)
+                for (int c = p.core_col; c < p.core_col + p.core_cols; ++c) f.cells[static_cast<std::size_t>(r) * f.cols + c] = Plan::core;
+        }
+    }
+    // pipes from the body to its sides, as many as the craft gives it (at rows of the body's face that a side reaches)
+    if (sides && !p.faces.empty() && p.faces[0].volume == 0 && bodyv.kind != Plan::lying && p.volumes.size() > 1 && p.volumes[1].role == Plan::side) {
+        const Plan::Face& f = p.faces[0];
+        int left = st.pipes;
+        for (int r = f.rows - 1; r >= 0 && left > 0; --r) {
+            const double z = f.v1 - (r + 0.5) * cs;
+            for (std::size_t k = 1; k < p.volumes.size() && left > 0; ++k) {
+                const Plan::Volume& sv = p.volumes[k];
+                if (sv.role != Plan::side || z > sv.z1 - 0.125 || z < sv.z0 + 0.0625) continue;
+                const double pr = q64(cs * 0.22);
+                const bool east = sv.x0 > bodyv.x0;
+                const double from = east ? bodyv.x1 - 0.0625 : sv.x1 - 0.0625, to = east ? sv.x0 + 0.0625 : bodyv.x0 + 0.0625;
+                p.pipes.push_back({from, to, front - pr - 0.03125, z, pr, static_cast<int>(p.pipes.size())});
+                --left;
+            }
+        }
+    }
+    return p;
+}
+
+}  // namespace
+
+MachinePlan plan_machine(const Building& b, const MachineStyle* style) {
+    if (style) return plan_styled(b, *style);
     Plan p;
     p.w = b.w, p.h = b.h;
     // (its ground in metres: W across, from y = -H at its back to y = H at its front, a tile two metres back)
@@ -472,9 +752,26 @@ int glow(const Look& look, int at_dusk) { return look.dusk ? at_dusk : at_dusk -
 // that lies, as many as its row of cells shows).
 Paint cell_paint(const Ctx& c, const Plan::Face& face, const Surf& f, uint8_t what, int lu, int lv, int col, int a, int e, int row, int ch) {
     const Scale& S = c.S;
-    const int cs = static_cast<int>(std::lround(kMachineCell * c.T));
+    const int cs = static_cast<int>(std::lround(c.plan.cell * c.T));
     const uint64_t id = c.b.seed;
     const bool first = col == a && lu == 0, last = col == e && lu == cs - 1;
+    if (what == Plan::light) {
+        // a light in a craft's grammar: a lit square in a dark frame
+        const int b0 = S.pick(0, 1, 1);
+        if (lu < b0 || lu > cs - 1 - b0 || lv < b0 || lv > ch - 1 - b0) return c.station ? skin_at(c, f) : paint_at(c.coat, c.metal, f, id, c.look);
+        if (lu == b0 || lu == cs - 1 - b0 || lv == b0 || lv == ch - 1 - b0) return Paint{kSoot, 2};
+        return Paint{c.plan.light_ink, glow(c.look, 7 + (lv == b0 + 1 ? 1 : 0))};
+    }
+    if (what == Plan::fan) {
+        // a fan behind a grille across the run, its blades turned as far as the loop has turned it
+        const double w = (e - a + 1) * cs, u = (col - a) * cs + lu + 0.5 - w / 2, v = lv + 0.5 - ch / 2.0, R = std::min(w, static_cast<double>(ch)) / 2;
+        const double d2 = u * u + v * v;
+        if (d2 > R * R) return c.station ? skin_at(c, f) : paint_at(c.coat, c.metal, f, id, c.look);
+        if (d2 > (R - 1) * (R - 1)) return metal_at(c.metal, f, id, c.look, 1);
+        const double spin = c.plan.turning ? static_cast<double>(c.look.frame) / kSmokeFrames : 0.0;
+        const double a4 = (detmath::atan2_turns(u, v) + spin) * 4;
+        return a4 - std::floor(a4) < 0.45 ? metal_at(c.metal, f, id, c.look, 0) : Paint{kSoot, 2};
+    }
     if (c.station) {
         // the station: vents for louvres, a strip for rivets (lit along its middle where it crosses the middle, alone in
         // its row: a pair of lit strips would stare), readouts for meters (lit rectangles), access panels for hatches. Round
@@ -577,7 +874,7 @@ Paint cell_paint(const Ctx& c, const Plan::Face& face, const Surf& f, uint8_t wh
 // rows of the screen its top and its foot have on the front of the drum, so that it stands as an upright rectangle and
 // its ends show no lit corners above its middle.
 Paint core_paint(const Ctx& c, const Surf& f, double pu, double pv, const std::vector<int>* rows) {
-    const double cs = kMachineCell * c.T;
+    const double cs = c.plan.cell * c.T;
     const Plan::Face& face = c.plan.faces[static_cast<std::size_t>(c.plan.core_face)];
     const Plan::Volume& v = c.plan.volumes[static_cast<std::size_t>(face.volume)];
     const double u0 = c.plan.core_col * cs, u1 = (c.plan.core_col + c.plan.core_cols) * cs;
@@ -607,7 +904,7 @@ Paint core_paint(const Ctx& c, const Surf& f, double pu, double pv, const std::v
 // is seen from above, and more on its front), so that a line of a pixel in them is a row of the screen.
 Paint face_paint(const Ctx& c, const Plan::Face* face, const Surf& f, double cu, double cv, const std::vector<int>* rows = nullptr) {
     if (!face) return skin_at(c, f);
-    const int cs = static_cast<int>(std::lround(kMachineCell * c.T));
+    const int cs = static_cast<int>(std::lround(c.plan.cell * c.T));
     const double px_u = (cu - face->u0) * c.T;
     double px_v = cv * c.T;
     int row = 0, lv = 0, ch = cs;
@@ -650,11 +947,11 @@ ValveWheel valve_wheel(const Scale& S, const Plan& plan, const Projection& V) {
     const Plan::Face& f = plan.faces[static_cast<std::size_t>(plan.valve_face)];
     const Plan::Volume& v = plan.volumes[static_cast<std::size_t>(f.volume)];
     ValveWheel w;
-    w.R = std::max(2.0, kMachineCell * T * 0.62);
+    w.R = std::max(2.0, plan.cell * T * 0.62);
     w.middle.x = (v.x0 + v.x1) / 2 * T;
     if (v.kind == Plan::lying) {
         // on the curve of the drum, at the middle of its cell along the arc from the top
-        const double r = (v.z1 - v.z0) / 2 * T, arc = (f.v0 + (plan.valve_row + 0.5) * kMachineCell) * T, out = S.d(2.0);
+        const double r = (v.z1 - v.z0) / 2 * T, arc = (f.v0 + (plan.valve_row + 0.5) * plan.cell) * T, out = S.d(2.0);
         double s = 0, co = 1;
         detmath::sincos_sym(arc / r / detmath::kTau, s, co);
         w.middle.y = (v.y0 + v.y1) / 2 * T + r * s + out;
@@ -663,7 +960,7 @@ ValveWheel valve_wheel(const Scale& S, const Plan& plan, const Projection& V) {
         // on the south face of a box, or the front of an upright drum
         const double out = S.d(2.5);
         w.middle.y = (v.kind == Plan::upright ? (v.y0 + v.y1) / 2 * T + (v.x1 - v.x0) / 2 * T : v.y1 * T) + out;
-        w.middle.z = (f.v1 - (plan.valve_row + 0.5) * kMachineCell) * T + V.height_of_rows(V.rows_back(out));
+        w.middle.z = (f.v1 - (plan.valve_row + 0.5) * plan.cell) * T + V.height_of_rows(V.rows_back(out));
     }
     return w;
 }
@@ -675,16 +972,16 @@ struct PipeUp {
 };
 
 PipeUp pipe_up(const Scale& S, const Plan& plan, const Plan::Face& f, int col, int r) {
-    const double T = S.T, cs = kMachineCell * T;
+    const double T = S.T, cs = plan.cell * T;
     const Plan::Volume& v = plan.volumes[static_cast<std::size_t>(f.volume)];
     PipeUp u;
-    u.zt = (f.v1 - r * kMachineCell) * T - S.d(1.0), u.zb = v.z0 * T;
+    u.zt = (f.v1 - r * plan.cell) * T - S.d(1.0), u.zb = v.z0 * T;
     u.r = std::max(0.75, cs * 0.22);
     if (v.kind == Plan::box) {
-        u.x = (f.u0 + (col + 0.5) * kMachineCell) * T;
+        u.x = (f.u0 + (col + 0.5) * plan.cell) * T;
         u.y = v.y1 * T + u.r + 0.5;
     } else {
-        const double R = (v.x1 - v.x0) / 2 * T, a = (f.u0 + (col + 0.5) * kMachineCell) * T / R;
+        const double R = (v.x1 - v.x0) / 2 * T, a = (f.u0 + (col + 0.5) * plan.cell) * T / R;
         double s = 0, co = 1;
         detmath::sincos_sym(a / detmath::kTau, s, co);
         u.x = (v.x0 + v.x1) / 2 * T + (R + u.r + 0.5) * s;
@@ -693,10 +990,10 @@ PipeUp pipe_up(const Scale& S, const Plan& plan, const Plan::Face& f, int col, i
     return u;
 }
 
-void draw_machine(const Scale& S, Pic& p, const Building& b, const Look& look) {
-    const Plan plan = plan_machine(b);
+void draw_machine_impl(const Scale& S, Pic& p, const Building& b, const Look& look, const MachineStyle* style) {
+    const Plan plan = plan_machine(b, style);
     const Metal metal = static_cast<Metal>(std::clamp(b.wall, 0, 2));
-    const Grid waves = plan.station ? core_waves(b.seed) : Grid(16, 8);
+    const Grid waves = plan.station || plan.core_face >= 0 ? core_waves(b.seed) : Grid(16, 8);
     Ctx c{S, plan, b, look, metal, coat_of(b.paint), static_cast<double>(S.T), object_view(S, b)};
     Solids so(p, c.V);
     const Projection& V = c.V;
@@ -707,6 +1004,11 @@ void draw_machine(const Scale& S, Pic& p, const Building& b, const Look& look) {
         static const uint8_t kLights[4] = {kLime, kCyan, kCrimson, kAmber};
         c.light = kLights[std::clamp(b.paint, 0, 3)];
         c.waves = &waves;
+    }
+    if (plan.styled) {
+        // (a craft's grammar: its lights, and its core, in the craft's light)
+        c.light = plan.light_ink;
+        if (plan.core_face >= 0) c.waves = &waves;
     }
     const bool station = plan.station;
     const double T = S.T;
@@ -816,7 +1118,7 @@ void draw_machine(const Scale& S, Pic& p, const Building& b, const Look& look) {
                 if (face)
                     for (int k = 0; k <= face->rows; ++k) {
                         double sn = 0, co = 1;
-                        detmath::sincos_sym((face->v0 + k * kMachineCell) * T / r / detmath::kTau, sn, co);
+                        detmath::sincos_sym((face->v0 + k * plan.cell) * T / r / detmath::kTau, sn, co);
                         rows.push_back(static_cast<int>(std::lround(V.row(V3{0, cy + r * sn, axis + r * co}))));
                     }
                 const int top_row = static_cast<int>(std::lround(V.row(V3{0, cy, axis + r})));
@@ -860,6 +1162,31 @@ void draw_machine(const Scale& S, Pic& p, const Building& b, const Look& look) {
                 });
                 break;
             }
+            case Plan::dish: {
+                // a dish on a short mount, its face tilted toward the south: hollow, lit away from the light, its rim lit
+                const double R = (x1 - x0) / 2, depth = std::max(1.0, S.d(2.0));
+                const V3 back{cx, cy, z0 + R * 0.75}, face{cx, cy + depth * 0.7, z0 + R * 0.75 + depth * 0.7};
+                so.cylinder(V3{cx, cy, z0}, std::max(1.0, R * 0.16), R * 0.75, bare);
+                so.rod(back, face, R, [=, &c](const Surf& f) -> Paint {
+                    if (f.face != Face::south) return trim_at(c, f);
+                    const double d = std::sqrt(f.u * f.u + f.v * f.v);
+                    if (d >= R - 1) return trim_at(c, f, 1);
+                    Paint q = station ? skin_at(c, f, 0, false) : paint_at(c.coat, c.metal, f, id, look);
+                    q.tone += (f.u - f.v) / std::max(1.0, R) > 0.1 ? 1 : ((f.u - f.v) / std::max(1.0, R) < -0.3 ? -1 : 0);
+                    return q;
+                });
+                const V3 tip{face.x, face.y + R * 0.55, face.z + R * 0.55};
+                so.rod(face, tip, std::max(0.55, R * 0.08), bare);
+                break;
+            }
+            case Plan::wheel: {
+                // a wheel that stands on top facing the south; it turns if the craft's machines turn
+                const double R = (x1 - x0) / 2, t = std::max(1.0, S.d(2.0));
+                const double turn = plan.turning ? static_cast<double>(look.frame) / kSmokeFrames : 0.0;
+                so.box(V3{cx - std::max(1.0, S.d(1.5)), cy - t, z0}, V3{cx + std::max(1.0, S.d(1.5)), cy + t, z0 + R}, bare);
+                spoked_wheel(so, V3{cx, cy + t + 1, z0 + R}, R, t, 6, turn / 6.0 * 6.0, S.pick(1.0, 1.0, 1.5), S.pick(1.0, 1.0, 1.2), [=, &c](const Surf& f) { return trim_at(c, f, 1); });
+                break;
+            }
             case Plan::stack: {
                 // a lean pipe stack with a cap: its top plain
                 const double r = (x1 - x0) / 2, cap = std::max(1.0, S.d(2.0));
@@ -893,7 +1220,7 @@ void draw_machine(const Scale& S, Pic& p, const Building& b, const Look& look) {
                 const bool joins = f.volume == 0 && (col == 0 || col == f.cols - 1) && [&] {
                     for (const Plan::Pipe& q : plan.pipes)
                         for (int k = r; k <= e; ++k)
-                            if (std::fabs(q.z - (f.v1 - (k + 0.5) * kMachineCell)) < 1e-9) return true;
+                            if (std::fabs(q.z - (f.v1 - (k + 0.5) * plan.cell)) < 1e-9) return true;
                     return false;
                 }();
                 if (!joins) {
@@ -917,6 +1244,8 @@ void draw_machine(const Scale& S, Pic& p, const Building& b, const Look& look) {
     const int ext = inlets(S, so, b, look);
     finish(so, 0, ext);
 }
+
+void draw_machine(const Scale& S, Pic& p, const Building& b, const Look& look) { draw_machine_impl(S, p, b, look, nullptr); }
 
 int machine_height(const Scale& S, const Building& b) {
     const Plan plan = plan_machine(b);
@@ -972,6 +1301,20 @@ std::vector<Round> machine_rounds(const Scale& S, const Building& b, int) {
 bool machine_moves(const Building& b, const Look&) { return plan_machine(b).core_face >= 0; }
 
 }  // namespace
+
+void draw_machine_styled(const Scale& S, Pic& p, const Building& b, const Look& look, const MachineStyle& style) { draw_machine_impl(S, p, b, look, &style); }
+
+int machine_height_styled(const Scale& S, const Building& b, const MachineStyle& style) {
+    const Plan plan = plan_machine(b, &style);
+    double top = 0;
+    for (const Plan::Volume& v : plan.volumes) top = std::max(top, v.z1);
+    return static_cast<int>(std::ceil(top * S.T)) + S.px(4);
+}
+
+bool machine_moves_styled(const Building& b, const MachineStyle& style) {
+    const Plan plan = plan_machine(b, &style);
+    return plan.core_face >= 0 || plan.turning;
+}
 
 const ObjectDef& machine_def() {
     static const ObjectDef def = {

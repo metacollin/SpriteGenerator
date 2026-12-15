@@ -464,6 +464,7 @@ bool check_map(const MapSpec& spec, std::string& error) {
         std::string why;
         if (!check_map_craft(spec, why)) return fail(why);
     }
+    std::vector<Building> placed;  // (as they are placed: a thing stands on the ground its record says)
     for (std::size_t k = 0; k < spec.objects.size(); ++k) {
         // (a thing of a record, or of the map's craft, is the object that is checked: see craft.hpp)
         Building b;
@@ -476,9 +477,9 @@ bool check_map(const MapSpec& spec, std::string& error) {
             if (share(mine, building_ground(c, spec.seed, spec.tile)))
                 return fail(name + " stands on a tile of the " + c.kind + " at " + std::to_string(c.x) + ", " + std::to_string(c.y));
         for (std::size_t o = 0; o < k; ++o)
-            if (share(mine, object_ground(spec.objects[o])))
-                return fail(name + " stands on a tile of the " + spec.objects[o].kind + " at " + std::to_string(spec.objects[o].x) + ", " +
-                            std::to_string(spec.objects[o].y));
+            if (share(mine, object_ground(placed[o])))
+                return fail(name + " stands on a tile of the " + placed[o].kind + " at " + std::to_string(placed[o].x) + ", " + std::to_string(placed[o].y));
+        placed.push_back(b);
     }
     if ((!spec.lines.empty() || !spec.poles.empty()) && spec.view != View::top) return fail("lines and poles stand on top-down maps only");
     for (const MapLines& line : spec.lines) {
@@ -1157,9 +1158,11 @@ LineGrid line_grid(const MapSpec& spec, std::size_t k) {
         // an end of a pipe or a conduit beside an object that takes such a line runs on into it: straight on, else east,
         // south, west, north
         const std::string& line = spec.lines[k].kind;
+        // (the objects as they are placed: a thing of a record, or of the map's craft, takes the lines its record says)
+        const std::vector<Building> placed = map_objects(spec);
         const auto takes = [&](int i, int j) {
-            for (const Building& b : spec.objects)
-                if (object_takes_line(b.kind, line) && i >= b.x && i < b.x + b.w && j >= b.y && j < b.y + b.h) return true;
+            for (const Building& b : placed)
+                if (object_takes(b, line) && i >= b.x && i < b.x + b.w && j >= b.y && j < b.y + b.h) return true;
             return false;
         };
         static const int kDx[4] = {0, 1, 0, -1}, kDy[4] = {-1, 0, 1, 0};  // the sides N, E, S, W: the bits 1, 2, 4, 8 of a mask

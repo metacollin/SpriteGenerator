@@ -54,6 +54,8 @@ enum : uint8_t {
     // the lines that run on into objects, in their own colours (the inlets of objects): a pipe of copper, turned
     // brown, turned green; one of iron, rusted; the casing of a conduit and its dark
     kPipeCopper, kPipeBrown, kPipeGreen, kPipeIron, kPipeRust, kConduitCase, kConduitDark,
+    // water in the things of records (a basin, a fountain), as the water of the ground has it
+    kThingWater,
 };
 
 // What is drawn that stands: not the air, not a shadow on the ground.

@@ -164,6 +164,7 @@ target_sources(spritetiles PRIVATE
   cpp/src/tiles/craft_maps.cpp
   cpp/src/tiles/craft_sample.cpp
   cpp/src/tiles/objects_things.cpp
+  cpp/src/tiles/objects_things_parts.cpp
 )
 
 add_executable(tilegen cpp/tools/tilegen_main.cpp cpp/tools/tilegen_export.cpp cpp/tools/tilegen_lines.cpp cpp/tools/tilegen_objects.cpp
@@ -266,6 +267,11 @@ if(SPRITEGEN_BUILD_TESTS)
   target_sources(spritegen_tests PRIVATE cpp/tests/test_tiles_flora.cpp cpp/tests/test_tiles_flora_kinds.cpp cpp/tests/test_tiles_flora_maps.cpp
                  cpp/tests/test_tiles_flora_generated.cpp cpp/tests/test_tiles_flora_parts.cpp)
   foreach(suite flora_records flora_whole flora_kinds flora_maps flora_stand flora_generated flora_parts)
+    add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
+  endforeach()
+  # things as records, the second part: the kit one by one, the hand-made kinds in crafts, the leanings (see craft.hpp)
+  target_sources(spritegen_tests PRIVATE cpp/tests/test_tiles_craft_parts.cpp)
+  foreach(suite craft_parts craft_kinds craft_leanings)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
 

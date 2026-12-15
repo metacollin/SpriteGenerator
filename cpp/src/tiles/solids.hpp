@@ -241,6 +241,15 @@ public:
     int rod(V3 a, V3 b, double r, const Skin& skin);
     // An upright solid of revolution on its foot: a cone, a dome, a barrel.
     int revolve(V3 foot, double h, const Profile& radius, const Skin& skin);
+    // A round solid swept along a path: from point to point a round cone,
+    // radius[k] round at point k, with a ball at each joint, so that the path
+    // bends as smoothly as its points lie: a bent tube (a crook, a hook, a
+    // ring, a handle, a hoop), a horn that tapers as it curls, a tusk, a coil
+    // of wire. Its round side is Face::side: u the length along its path from
+    // the first point, v the arc round it from the side that faces up most;
+    // its normal turns round its path, so a bend is lit as a bent pipe is. A
+    // ray finds it by steps of its distance to it, then halves the last step.
+    int tube(const std::vector<V3>& path, const std::vector<double>& radius, const Skin& skin);
     // A cone on its foot, of radius r there, its tip h above it.
     int cone(V3 foot, double r, double h, const Skin& skin);
     // A dome cap on its foot: the cap of a sphere, r round at its foot and h high.
@@ -316,8 +325,10 @@ public:
 
 private:
     struct Shape {
-        enum Type : uint8_t { box, cylinder, lying_x, lying_y, revolve, pyramid, disc, rod, wedge, convex } type = box;
+        enum Type : uint8_t { box, cylinder, lying_x, lying_y, revolve, pyramid, disc, rod, wedge, convex, tube } type = box;
         std::vector<HalfSpace> planes;  // a convex shape
+        std::vector<V3> path;           // a tube: its points, and its radius at each
+        std::vector<double> radii;
         V3 a, b;               // box, wedge: lo, hi; cylinder, revolve, pyramid: the foot; lying, rod: its ends; disc: its middle
         double r = 0, h = 0;   // radius (pyramid: half width), height (pyramid: half depth in b.x; rod: its length; wedge: its back)
         V3 axis, across;       // a rod: the way from a to b, and the way round it that u starts from (both of length 1)

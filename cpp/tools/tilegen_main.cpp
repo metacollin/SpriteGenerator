@@ -136,10 +136,12 @@ void usage(FILE* f) {
                  "             --style S (classic, N: the style of seed N, or \"mix lush:0.6 tidy:0.4\"; a map may say so too),\n"
                  "             --freedom F (the loose mode: 0 to 1; or \"B S\", the biome's and the style's apart; a map may say so too),\n"
                  "             --seed N, --biome NAME: these go before what the map says\n"
-                 "             --craft NAME     the craft of its things (see craft): a scene's crates, barrels and goods become the\n"
-                 "                              craft's containers, its lamps its lights, its signs its markers, and a monument\n"
-                 "                              stands on an open place; a map of one's own is given the craft for its lines\n"
-                 "                              `object container X Y` (light, marker, monument). plain: as without\n"
+                 "             --craft NAME     the craft of its things (see craft): every hand-made kind of a scene becomes the\n"
+                 "                              craft's (its crates, barrels and goods its containers, its lamps its lights, its\n"
+                 "                              signs its markers, the kinds of its yards its machinery, vessels and instruments),\n"
+                 "                              and its places get the craft's things of every role; a map of one's own is given\n"
+                 "                              the craft for its lines `object container X Y` (light, marker, monument,\n"
+                 "                              machinery, vessel, instrument, cart). plain: as without\n"
                  "             --architecture NAME  the architecture of its buildings (see `architecture`): a built-in one,\n"
                  "                              generated-N, generated (that of the map's seed) or one of a file given with\n"
                  "                              --archetypes; a map may say so too\n"
@@ -174,17 +176,26 @@ void usage(FILE* f) {
                  "             --parts          every part kind at every place, every body, foot and mark, and every colour, as\n"
                  "                              a reference (flora_parts.png)\n"
                  "  craft    things as records, and crafts: the built-in things by their roles (craft_things.png), a sheet for\n"
-                 "           each craft with its catalogue of three containers, two lights, two markers and a monument at 32\n"
-                 "           and 16 pixels, by day (new and old) and at dusk (craft_NAME.png), the crafts side by side\n"
-                 "           (crafts.png), and a street of the town and the village in each craft (craft_town.png,\n"
-                 "           craft_village.png); the things and crafts of the files given with --archetypes too\n"
+                 "           each craft with its catalogue at 32 and 16 pixels, by day (new and old) and at dusk\n"
+                 "           (craft_NAME.png), the crafts side by side (crafts.png), a street of the town, the village\n"
+                 "           and the yards of the works and the station in each craft (craft_town.png, craft_village.png,\n"
+                 "           craft_works.png, craft_station.png), and the thirteen hand-made kinds in six crafts\n"
+                 "           (craft_kinds.png); the things and crafts of the files given with --archetypes too\n"
                  "             --print          write the built-in things and crafts as they are in the source\n"
                  "             --print NAME     write one thing, or one craft with its catalogue for --seed (generated-N: the\n"
                  "                              craft that seed N makes), as text to paste\n"
                  "             --check FILE     read a file of records: list its things and crafts, or say the first error\n"
                  "                              and its line\n"
                  "             --generate A-B   the crafts that the seeds A to B make, a row each with its catalogue\n"
-                 "                              (craft_generated_A-B.png)\n"
+                 "                              (craft_generated_A-B.png); with --lean and seven numbers from 0 to 1\n"
+                 "                              (round, tall, heavy, ornate, order, glow, then the pull), leaning toward\n"
+                 "                              a world's leanings\n"
+                 "             --parts          every part, limb, layout, motion (eight frames) and dress (craft_parts.png),\n"
+                 "                              and the motions in their loop (craft_motions.gif and .png)\n"
+                 "             --kinds          the thirteen hand-made kinds in six crafts (craft_kinds.png)\n"
+                 "             --yards          the yards of the works and the station in four crafts (craft_works.png,\n"
+                 "                              craft_station.png)\n"
+                 "             --themes         the catalogues of four worlds' leanings, three seeds each (craft_themes.png)\n"
                  "  architecture  how buildings are proportioned, as records: one street (the same lots and seeds) in every\n"
                  "           built-in architecture and in those of the files given with --archetypes, at 32 and at 16 pixels;\n"
                  "           a hall, a town wall and a module in each; a piece of the town in each\n"
@@ -469,17 +480,30 @@ Options parse(int argc, char** argv) {
             o.generate_from = from;
             o.generate_to = to;
         }
-        else if (a == "--parts") o.parts_sheet = true;
+        else if (a == "--parts") {
+            o.parts_sheet = true;  // flora
+            o.craft_sheet = "parts";  // craft
+        }
         else if (a == "--lean") {
-            // the six leanings in the order of the struct, then how strongly they pull: each 0 to 1
-            double v[7] = {};
-            for (double& x : v) {
-                const std::string t = value();
+            // the six leanings in the order of the struct, then how strongly they pull: each 0 to 1, as seven
+            // arguments or as seven numbers in one
+            std::string v = value();
+            if (v.find(' ') == std::string::npos)
+                for (int k = 1; k < 7; ++k) v += " " + value();
+            double x[7] = {};
+            int n = 0;
+            for (std::size_t at = 0; at < v.size();) {
+                while (at < v.size() && v[at] == ' ') ++at;
+                if (at == v.size()) break;
                 char* end = nullptr;
-                x = std::strtod(t.c_str(), &end);
-                if (t.empty() || *end != 0 || !(x >= 0 && x <= 1)) die("--lean takes seven numbers from 0 to 1: round, tall, heavy, ornate, order, glow, and pull");
+                const double d = std::strtod(v.c_str() + at, &end);
+                if (end == v.c_str() + at || (*end != 0 && *end != ' ') || n == 7 || !(d >= 0 && d <= 1))
+                    die("--lean takes seven numbers from 0 to 1: round, tall, heavy, ornate, order, glow, and pull");
+                x[n++] = d;
+                at = static_cast<std::size_t>(end - v.c_str());
             }
-            o.lean = Leanings{v[0], v[1], v[2], v[3], v[4], v[5], v[6]};
+            if (n != 7) die("--lean takes seven numbers from 0 to 1: round, tall, heavy, ornate, order, glow, and pull");
+            o.lean = Leanings{x[0], x[1], x[2], x[3], x[4], x[5], x[6]};
             o.lean_given = true;
         }
         else if (a == "--threads") o.threads = number(1, 256);
@@ -500,6 +524,7 @@ Options parse(int argc, char** argv) {
         else if (a == "--scene") o.scene = value();
         else if (a == "--map") o.map = value();
         else if (a == "--craft") o.craft = value();
+        else if (a == "--kinds" || a == "--yards" || a == "--themes") o.craft_sheet = a.substr(2);
         else if (a == "--details") {
             const std::string v = value();
             char* end = nullptr;

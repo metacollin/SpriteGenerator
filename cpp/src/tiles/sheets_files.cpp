@@ -19,6 +19,12 @@ namespace {
 
 std::string quoted(const std::string& s) { return "\"" + json_escape(s) + "\""; }
 
+// What runs on into a thing of a record where a line ends beside it: "pipe", "conduit", "both", or "" (see craft.hpp).
+std::string thing_takes(const Building& o) {
+    const bool pipe = object_takes(o, "pipe"), conduit = object_takes(o, "conduit");
+    return pipe && conduit ? "both" : pipe ? "pipe" : conduit ? "conduit" : "";
+}
+
 // The line of a JSON that says a style: the number of the seed whose style it
 // is, or, for a registered style, how it was made ("mix lush:0.6 tidy:0.4");
 // nothing for the classic style.
@@ -418,7 +424,11 @@ std::string baked_json(const Baked& b, const std::string& base) {
             const int v = object_choice(o, c.key);
             if (v >= 0 && v < static_cast<int>(c.values.size())) s += ", " + quoted(c.key) + ": " + quoted(c.values[static_cast<std::size_t>(v)]);
         }
-        if (o.thing >= 0) s += ", \"role\": " + quoted(thing_record(o.thing).role);  // (a thing of a record: see craft.hpp)
+        if (o.thing >= 0) {
+            // (a thing of a record: see craft.hpp; and the lines that run on into it, if any)
+            s += ", \"role\": " + quoted(thing_record(o.thing).role);
+            if (!thing_takes(o).empty()) s += ", \"takes\": " + quoted(thing_takes(o));
+        }
         s += ", \"seed\": " + std::to_string(o.seed) + "}" + (k + 1 < b.objects.size() ? ",\n" : "\n");
     }
     s += "  ],\n";
@@ -517,6 +527,7 @@ std::string baked_tmx(const Baked& b, const std::string& base) {
                 if (v >= 0 && v < static_cast<int>(c.values.size())) s += "    <property" + attr("name", c.key) + attr("value", c.values[static_cast<std::size_t>(v)]) + "/>\n";
             }
             if (o.thing >= 0) s += "    <property" + attr("name", "role") + attr("value", thing_record(o.thing).role) + "/>\n";  // (a thing of a record)
+            if (o.thing >= 0 && !thing_takes(o).empty()) s += "    <property" + attr("name", "takes") + attr("value", thing_takes(o)) + "/>\n";
             s += "    <property" + attr("name", "seed") + attr("value", std::to_string(o.seed)) + "/>\n";
             s += "   </properties>\n";
             s += "  </object>\n";

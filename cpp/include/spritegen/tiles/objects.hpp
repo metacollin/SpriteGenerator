@@ -217,6 +217,10 @@ std::vector<Box> object_ground(const Building& b);
 bool object_takes_line(std::string_view kind, std::string_view line);
 // ... a pipe: object_takes_line(kind, "pipe").
 bool object_takes_pipes(std::string_view kind);
+// ... an object as it is placed: a hand-made kind as object_takes_line says; a
+// thing of a record (see craft.hpp) as its record says (`takes`), and a
+// hand-made kind opened to a craft as that kind.
+bool object_takes(const Building& b, std::string_view line);
 // Where a line runs on into an object: the line's end at tile (x, y) of the
 // map, the side of that tile by which it runs on (kLineN, kLineE, kLineS or
 // kLineW of lines.hpp), and the kind and design of the line (see

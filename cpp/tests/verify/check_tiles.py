@@ -23,7 +23,8 @@ For every baked map in DIR (a <base>.json of kind "map"):
     conduit meets the objects it ends beside: a place of a pipe with one
     neighbour on it, next to the ground of a boiler, a tank, an engine or a
     machine (the objects of the JSON), or a place of a conduit next to that
-    of a console, a rack, a coil or a machine, has the side toward it in its
+    of a console, a rack, a coil or a machine (or of a thing of a record whose
+    "takes" says that line, or both), has the side toward it in its
     mask too, straight on if one stands there, else the first of east, south,
     west and north where one does (into() below); its fittings and the
     patterns of its middles lie on straight tiles only, never both on one; the
@@ -33,9 +34,9 @@ For every baked map in DIR (a <base>.json of kind "map"):
     building stands on (its "ground"), each of a size its kind may have (a
     tile of an object's ground is a metre across and two back: most kinds
     stand on one row of tiles; a thing of a record, which the JSON lists with
-    its role, stands on one tile or on two side by side), and the map for
-    Tiled lists them in an
-    object group, each with its kind, its rectangle in pixels and its choices;
+    its role, stands on one to three tiles across and one to three back), and
+    the map for Tiled lists them in an object group, each with its kind, its
+    rectangle in pixels and its choices;
   * every building has one door, the first of its openings, and its openings
     lie inside its rectangle; a house has a plan and parts that a house may
     have, a hall, a module or a rampart the parts that its kind may have.
@@ -154,8 +155,13 @@ def into(on, objects, i, j, line="pipe"):
     if not at(i, j) or len(near) != 1:
         return 0
     kinds = TAKES.get(line, ())
+    def taker(o):
+        # (a thing of a record says what runs on into it: a pipe, a conduit, or both)
+        if "role" in o:
+            return o.get("takes") in (line, "both")
+        return o["kind"] in kinds
     def takes(x, y):
-        return any(o["kind"] in kinds and o["x"] <= x < o["x"] + o["w"] and o["y"] <= y < o["y"] + o["h"] for o in objects)
+        return any(taker(o) and o["x"] <= x < o["x"] + o["w"] and o["y"] <= y < o["y"] + o["h"] for o in objects)
     frm = near[0]
     for s in [(frm + 2) % 4, 1, 2, 3, 0]:
         if s != frm and takes(i + ways[s][0], j + ways[s][1]):
@@ -427,8 +433,8 @@ def check_map(ck, folder, name, meta):
     for o in objects:
         name = f"the {o['kind']} at {o['x']}, {o['y']}"
         ck.expect(o["w"] >= 1 and o["h"] >= 1 and 0 <= o["x"] and o["x"] + o["w"] <= W and 0 <= o["y"] and o["y"] + o["h"] <= H, f"{where}: {name} does not lie on the map")
-        # (a thing of a record, which the JSON lists with its role, stands on 1 x 1 or 2 x 1 tiles)
-        (w0, w1), (h0, h1) = ((1, 2), (1, 1)) if "role" in o else SIZES.get(o["kind"], ((0, -1), (0, -1)))
+        # (a thing of a record, which the JSON lists with its role, stands on 1 x 1 to 3 x 3 tiles)
+        (w0, w1), (h0, h1) = ((1, 3), (1, 3)) if "role" in o else SIZES.get(o["kind"], ((0, -1), (0, -1)))
         ck.expect(w0 <= o["w"] <= w1 and h0 <= o["h"] <= h1, f"{where}: {name} is {o['w']} x {o['h']} tiles, not a size its kind may have")
         for j in range(o["y"], o["y"] + o["h"]):
             for i in range(o["x"], o["x"] + o["w"]):

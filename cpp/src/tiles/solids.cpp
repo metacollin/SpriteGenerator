@@ -298,6 +298,24 @@ int Solids::revolve(V3 foot, double h, const Profile& radius, const Skin& skin) 
     return add(std::move(s), skin);
 }
 
+int Solids::tube(const std::vector<V3>& path, const std::vector<double>& radius, const Skin& skin) {
+    Shape s;
+    s.type = Shape::tube;
+    s.path = path;
+    s.radii = radius;
+    s.radii.resize(path.size(), radius.empty() ? 0.5 : radius.back());
+    if (path.empty()) return -1;
+    V3 lo = path[0], hi = path[0];
+    for (std::size_t k = 0; k < path.size(); ++k) {
+        const double r = s.radii[k];
+        lo = V3{std::min(lo.x, path[k].x - r), std::min(lo.y, path[k].y - r), std::min(lo.z, path[k].z - r)};
+        hi = V3{std::max(hi.x, path[k].x + r), std::max(hi.y, path[k].y + r), std::max(hi.z, path[k].z + r)};
+    }
+    s.lo = lo;
+    s.hi = hi;
+    return add(std::move(s), skin);
+}
+
 int Solids::cone(V3 foot, double r, double h, const Skin& skin) {
     return revolve(foot, h, [r, h](double s) { return r * (1 - s / h); }, skin);
 }
@@ -373,6 +391,62 @@ bool in_revolve(const V3& q, const V3& foot, double h, const Profile& radius, do
     return dx * dx + dy * dy <= r * r;
 }
 
+// How far a point is from the surface of a tube (below 0 inside it), the length along its path to the point of its axis
+// nearest to it, and the way out from that point (not of length 1), with the way along the path there.
+struct TubeNear {
+    double d = kInf, along = 0;
+    V3 out, axis{0, 0, 1};
+    double r = 0;
+};
+TubeNear tube_near(const std::vector<V3>& path, const std::vector<double>& radii, const V3& p) {
+    TubeNear best;
+    double run = 0;
+    for (std::size_t k = 0; k + 1 < path.size(); ++k) {
+        const V3& a = path[k];
+        const V3& b = path[k + 1];
+        const V3 ab{b.x - a.x, b.y - a.y, b.z - a.z};
+        const double l2 = ab.x * ab.x + ab.y * ab.y + ab.z * ab.z, len = std::sqrt(l2);
+        const double t = l2 > 1e-12 ? std::clamp(((p.x - a.x) * ab.x + (p.y - a.y) * ab.y + (p.z - a.z) * ab.z) / l2, 0.0, 1.0) : 0.0;
+        const V3 c{a.x + ab.x * t, a.y + ab.y * t, a.z + ab.z * t};
+        const V3 e{p.x - c.x, p.y - c.y, p.z - c.z};
+        const double r = radii[k] + (radii[k + 1] - radii[k]) * t;
+        const double d = std::sqrt(e.x * e.x + e.y * e.y + e.z * e.z) - r;
+        if (d < best.d) {
+            best.d = d, best.along = run + len * t, best.out = e, best.r = r;
+            if (len > 1e-9) best.axis = V3{ab.x / len, ab.y / len, ab.z / len};
+        }
+        run += len;
+    }
+    if (path.size() == 1) {
+        const V3 e{p.x - path[0].x, p.y - path[0].y, p.z - path[0].z};
+        best.d = std::sqrt(e.x * e.x + e.y * e.y + e.z * e.z) - radii[0], best.out = e, best.r = radii[0];
+    }
+    return best;
+}
+
+// Does the ray o + t d meet a tube between t0 and t1 (going from t0 toward t1, either way)? Where first, in `hit`.
+bool tube_meets(const std::vector<V3>& path, const std::vector<double>& radii, const V3& o, const V3& d, double t0, double t1, double& hit) {
+    const double way = t1 >= t0 ? 1.0 : -1.0, scale = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+    double t = t0, last = t0;
+    for (int k = 0; k < 600; ++k) {
+        if ((t - t1) * way > 0) return false;
+        const double dist = tube_near(path, radii, along(o, d, t)).d;
+        if (dist <= 0) {
+            // halved between the last step outside and this one
+            double in = t, out = last;
+            for (int j = 0; j < 14; ++j) {
+                const double m = 0.5 * (in + out);
+                (tube_near(path, radii, along(o, d, m)).d <= 0 ? in : out) = m;
+            }
+            hit = in;
+            return true;
+        }
+        last = t;
+        t += way * std::max(0.06, 0.8 * dist) / std::max(1e-9, scale);
+    }
+    return false;
+}
+
 }  // namespace
 
 void Solids::draw(int id, const Skin& skin) {
@@ -430,6 +504,34 @@ void Solids::draw(int id, const Skin& skin) {
                     f.u = arc(detmath::atan2_turns(ex, ey), r);
                     f.v = h;
                 }
+            } else if (s.type == Shape::tube) {
+                // from the near end of its box toward the far end, by steps of its distance; the first point inside
+                if (o.x < s.lo.x - 0.5 || o.x > s.hi.x + 0.5) continue;
+                double lo = -kInf, hi = kInf;
+                const double ends[2][3] = {{o.y, dir.y, 0}, {o.z, dir.z, 1}};
+                bool miss = false;
+                for (const auto& e : ends) {
+                    const double l = e[2] == 0 ? s.lo.y - 0.5 : s.lo.z - 0.5, h = e[2] == 0 ? s.hi.y + 0.5 : s.hi.z + 0.5;
+                    if (e[1] == 0) {
+                        miss = miss || e[0] < l || e[0] > h;
+                        continue;
+                    }
+                    double p0 = (l - e[0]) / e[1], p1 = (h - e[0]) / e[1];
+                    if (p0 > p1) std::swap(p0, p1);
+                    lo = std::max(lo, p0), hi = std::min(hi, p1);
+                }
+                lo = std::max(lo, above_floor(s.floor_x0, s.floor_y0, s.floor_z0, s.floor_sx, s.floor_slope, o, dir));
+                if (miss || hi < lo || !tube_meets(s.path, s.radii, o, dir, hi, lo, t)) continue;
+                seen = true;
+                f.p = along(o, dir, t);
+                const TubeNear near = tube_near(s.path, s.radii, f.p);
+                const V3 out = minus(near.out, scaled(near.axis, dot(near.out, near.axis)));
+                const V3 up = std::fabs(near.axis.z) > 0.999 ? V3{0, 1, 0} : V3{0, 0, 1};
+                const V3 across = unit(minus(up, scaled(near.axis, dot(up, near.axis)))), other = cross(near.axis, across);
+                f.face = Face::side;
+                f.n = unit(near.out);
+                f.u = near.along;
+                f.v = arc(detmath::atan2_turns(dot(out, other), dot(out, across)), std::max(0.5, near.r));
             } else if (s.type == Shape::disc) {
                 t = (s.a.z - o.z) / dir.z;
                 f.p = along(o, dir, t);
@@ -624,6 +726,11 @@ bool Solids::lit(const V3& q, int except, const V3& L) const {
                 if (in_revolve(along(q, L, t), s.a, s.h, s.profile, s.floor_x0, s.floor_y0, s.floor_z0, s.floor_sx, s.floor_slope)) return false;
             continue;
         }
+        if (s.type == Shape::tube) {
+            double hit = 0;
+            if (tube_meets(s.path, s.radii, q, L, std::max(b0, 1e-6), b1, hit)) return false;
+            continue;
+        }
         if (s.type == Shape::disc) {
             const double t = (s.a.z - q.z) / L.z;
             if (t <= 1e-6) continue;
@@ -715,6 +822,9 @@ void Solids::shadow(int first, int last, uint8_t core_ink, uint8_t fringe_ink) {
                 bool hit = false;
                 if (s.type == Shape::revolve) {
                     for (double t = b0; t <= b1 && !hit; t += 0.25) hit = in_revolve(along(g, L, t), s.a, s.h, s.profile, s.floor_x0, s.floor_y0, s.floor_z0, s.floor_sx, s.floor_slope);
+                } else if (s.type == Shape::tube) {
+                    double at = 0;
+                    hit = tube_meets(s.path, s.radii, g, L, std::max(b0, 1e-6), b1, at);
                 } else if (s.type == Shape::disc) {
                     const double t = (s.a.z - g.z) / L.z;
                     const V3 at = along(g, L, t);

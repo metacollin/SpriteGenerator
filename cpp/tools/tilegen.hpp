@@ -52,6 +52,9 @@ struct Options {
     bool parts_sheet = false;
     bool lean_given = false;
     spritegen::tiles::Leanings lean;
+    // craft: a sheet of its own (--parts, --kinds, --yards, --themes); empty: none. Its --generate leans as
+    // flora's does, by --lean (above)
+    std::string craft_sheet;
 };
 
 // A biome the tool draws: its number (see register_biome) and what it is.
@@ -126,6 +129,10 @@ spritegen::Image crafts_sheet(const Options& o, bool page);
 spritegen::Image craft_generated_sheet(const Options& o, uint64_t from, uint64_t to, bool page);
 spritegen::Image craft_town_sheet(const Options& o, const std::vector<std::string>& crafts, bool both);
 spritegen::Image craft_village_sheet(const Options& o, const std::vector<std::string>& crafts, bool both);
+spritegen::Image craft_parts_sheet(const Options& o, bool page);
+spritegen::Image craft_kinds_sheet(const Options& o, const std::vector<std::string>& crafts);
+spritegen::Image craft_yard_sheet(const Options& o, const char* scene, const std::vector<std::string>& crafts, bool both);
+spritegen::Image craft_themes_sheet(const Options& o);
 void craft_gallery(const Options& o);
 // tilegen_architecture.cpp
 void run_architecture(const Options& o);

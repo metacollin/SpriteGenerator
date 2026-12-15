@@ -41,6 +41,17 @@ std::string file_name(std::string name) {
     return name;
 }
 
+// How many things of each role a craft's catalogue holds, in words: "3 containers, 2 lights, ...".
+std::string catalogue_words(const CraftRecord& craft) {
+    std::string s;
+    for (int role = 0; role < kThingRoles; ++role) {
+        const int n = catalogue_count(craft, role);
+        if (n == 0) continue;
+        s += (s.empty() ? "" : ", ") + std::to_string(n) + " " + role_name(role) + (n == 1 || std::string(role_name(role)) == "machinery" ? "" : "s");
+    }
+    return s;
+}
+
 // Text in lines of about `width` characters, broken at spaces.
 std::vector<std::string> lines_of(const std::string& text, std::size_t width) {
     std::vector<std::string> out;
@@ -67,16 +78,25 @@ int rows_above(const std::vector<ObjectRecord>& things) {
     return static_cast<int>(std::ceil(tallest)) + 1;
 }
 
-// A row of things on a patch of ground, each on its own tiles, a tile apart: what the sheets show them on.
+// The rows of tiles of the deepest ground of a row of things.
+int rows_deep(const std::vector<ObjectRecord>& things) {
+    int deep = 1;
+    for (const ObjectRecord& r : things) deep = std::max(deep, r.h);
+    return deep;
+}
+
+// A row of things on a patch of ground, each on its own tiles, a tile apart, their fronts on one row: what the sheets
+// show them on.
 MapSpec strip_map(const std::vector<ObjectRecord>& things, const World& w, int T, uint64_t seed, int above) {
     MapSpec spec;
     int x = 1;
+    const int deep = rows_deep(things);
     for (const ObjectRecord& r : things) {
-        spec.objects.push_back(thing_object(r, x, above));
+        spec.objects.push_back(thing_object(r, x, above + deep - r.h));
         x += r.w + 1;
     }
     spec.W = x;
-    spec.H = above + 2;
+    spec.H = above + deep + 1;
     spec.tile = T;
     spec.seed = seed;
     spec.biome = w.biome;
@@ -233,8 +253,7 @@ Image craft_sheet(const Options& o, const CraftRecord& craft) {
     so.text_scale = 1;
     so.gap = 10;
     so.columns = 3;
-    return make_sheet("The craft '" + craft.name + "': its catalogue for seed " + std::to_string(o.seed) + " (three containers, two lights, two markers, a monument)",
-                      draw_wanted(wanted, o.seed, o.threads), so);
+    return make_sheet("The craft '" + craft.name + "': its catalogue for seed " + std::to_string(o.seed) + " (" + catalogue_words(craft) + ")", draw_wanted(wanted, o.seed, o.threads), so);
 }
 
 // Crafts side by side, a row each: the catalogue at 32 pixels by day and at 16 pixels at dusk, with the craft's note;
@@ -245,7 +264,7 @@ Image crafts_rows(const std::vector<std::pair<CraftRecord, uint64_t>>& crafts, c
         parallel_for(static_cast<int>(crafts.size()), threads, [&](int k) {
             const auto& [craft, s] = crafts[static_cast<std::size_t>(k)];
             const std::vector<ObjectRecord>& things = catalogue(craft, s);
-            std::vector<std::string> caption = {craft.name + (k == 0 ? ": three containers, two lights, two markers, a monument (at 32 pixels by day; at 16 by day over dusk)" : "")};
+            std::vector<std::string> caption = {craft.name + ": " + catalogue_words(craft) + (k == 0 ? " (at 32 pixels by day; at 16 by day over dusk)" : "")};
             for (const std::string& l : lines_of(craft.note, 130)) caption.push_back(l);
             items[static_cast<std::size_t>(k)] = {page_row(things, seed, rows_above(things), false), caption, 1};
         });
@@ -278,16 +297,38 @@ Image crafts_sheet(const Options& o, bool page) {
     for (const CraftRecord& c : crafts_of(o)) crafts.push_back({c, o.seed});
     return crafts_rows(crafts,
                        page ? "Crafts: the way a world makes its things"
-                            : "Crafts: the way a world makes its things. The catalogue of each for seed " + std::to_string(o.seed) + ": three containers, two lights, two markers, a monument",
+                            : "Crafts: the way a world makes its things. The catalogue of each for seed " + std::to_string(o.seed) + ", in the order of the roles",
                        o.seed, o.threads, page);
 }
 
+namespace {
+
+// The leanings that --lean gives (none: pull 0, which leans nowhere).
+Leanings leanings_of(const Options& o) {
+    Leanings l;
+    if (o.lean_given) l = o.lean;
+    return l;
+}
+
+// The craft that a seed makes under the leanings of --lean: the generator's own, generated-N, without them.
+CraftRecord leaned_craft(const Options& o, uint64_t seed) { return !o.lean_given ? generated_craft(seed) : generate_craft(seed, leanings_of(o)); }
+
+}  // namespace
+
 Image craft_generated_sheet(const Options& o, uint64_t from, uint64_t to, bool page) {
     std::vector<std::pair<CraftRecord, uint64_t>> crafts;
-    for (uint64_t seed = from; seed <= to; ++seed) crafts.push_back({generated_craft(seed), seed});
+    for (uint64_t seed = from; seed <= to; ++seed) crafts.push_back({leaned_craft(o, seed), seed});
+    std::string leaning;
+    if (o.lean_given) {
+        char text[160];
+        std::snprintf(text, sizeof text, ", leaning round %.2f, tall %.2f, heavy %.2f, ornate %.2f, order %.2f, glow %.2f with a pull of %.2f", o.lean.round, o.lean.tall, o.lean.heavy,
+                      o.lean.ornate, o.lean.order, o.lean.glow, o.lean.pull);
+        leaning = text;
+    }
     return crafts_rows(crafts,
-                       page ? "Crafts from a seed: the seeds " + std::to_string(from) + " to " + std::to_string(to)
-                            : "Generated crafts, seeds " + std::to_string(from) + " to " + std::to_string(to) + ": each a craft drawn from the whole space of the model, and its catalogue",
+                       page ? "Crafts from a seed: the seeds " + std::to_string(from) + " to " + std::to_string(to) + leaning
+                            : "Generated crafts, seeds " + std::to_string(from) + " to " + std::to_string(to) + leaning +
+                                  ": each a craft drawn from the whole space of the model, and its catalogue",
                        o.seed, o.threads, page);
 }
 
@@ -355,6 +396,224 @@ Image craft_village_sheet(const Options& o, const std::vector<std::string>& craf
                              "The village in each craft: its monument on the square with a light at two corners, its containers by the huts, its marker by the road", 0, 1, 24, 13);
 }
 
+// ---------------------------------------------------------- reference sheets --
+
+namespace {
+
+// A row of buildings (objects of a map, hand-made kinds or things) on a patch of ground, a tile apart, their fronts on one
+// row; as a sheet's strip shows things.
+Image objects_strip(const std::vector<Building>& objects, const World& w, int T, uint64_t seed, int above, int frame = 0, const Records* records = nullptr) {
+    MapSpec spec;
+    int x = 1, deep = 1;
+    for (const Building& b : objects) deep = std::max(deep, b.h);
+    for (Building b : objects) {
+        b.x = x, b.y = above + deep - b.h;
+        spec.objects.push_back(b);
+        x += b.w + 1;
+    }
+    spec.W = x, spec.H = above + deep + 1, spec.tile = T, spec.seed = seed, spec.biome = w.biome, spec.style = 0, spec.weather = w.weather, spec.details = 0;
+    if (records) spec.records = *records;
+    spec.layers = {{"town", std::vector<uint8_t>(static_cast<std::size_t>((spec.W + 1) * (spec.H + 1)), 1)}};
+    std::string error;
+    if (!check_map(spec, error)) fail("a row of objects: " + error);
+    return render_map(spec, frame);
+}
+
+// Eight frames of a thing side by side: its loop.
+Image loop_strip(const ObjectRecord& r, const World& w, int T, uint64_t seed) {
+    const int above = std::max(2, static_cast<int>(std::ceil(thing_height(r))) + 1);
+    std::vector<Image> frames;
+    for (int f = 0; f < kSmokeFrames; ++f) {
+        const Image whole = strip({r}, w, T, seed, above, f);
+        frames.push_back(crop(whole, T / 2, 0, whole.width - T, whole.height));
+    }
+    Image out = frames.front();
+    for (int f = 1; f < kSmokeFrames; ++f) out = joined(out, frames[static_cast<std::size_t>(f)], false, 4);
+    return out;
+}
+
+}  // namespace
+
+// Every part, limb, layout, motion and dress of the reference (craft_reference()), labelled: the motions as strips of
+// their eight frames at dusk; the rest at 32 pixels by day, and (`page` aside) at 16 pixels at dusk.
+Image craft_parts_sheet(const Options& o, bool page) {
+    struct Row {
+        std::vector<ObjectRecord> things;
+        std::string group, names;
+        bool motion = false;
+    };
+    std::vector<Row> rows;
+    const std::vector<CraftReference>& ref = craft_reference();
+    for (const char* group : {"parts", "limbs", "layouts", "dress", "materials", "motions"}) {
+        std::vector<const CraftReference*> of;
+        for (const CraftReference& c : ref)
+            if (c.group == group) of.push_back(&c);
+        if (std::string(group) == "motions") {
+            // two to a row
+            for (std::size_t k = 0; k < of.size(); k += 2) {
+                Row row{{of[k]->record}, group, of[k]->name, true};
+                if (k + 1 < of.size()) row.things.push_back(of[k + 1]->record), row.names += " and " + of[k + 1]->name;
+                rows.push_back(row);
+            }
+            continue;
+        }
+        const std::size_t per = page ? 12 : 10, lines = (of.size() + per - 1) / per;
+        for (std::size_t l = 0; l < lines; ++l) {
+            Row row;
+            row.group = group;
+            for (std::size_t k = of.size() * l / lines; k < of.size() * (l + 1) / lines; ++k) {
+                row.things.push_back(of[k]->record);
+                row.names += (row.names.empty() ? "" : ", ") + of[k]->name;
+            }
+            rows.push_back(row);
+        }
+    }
+    std::vector<SheetItem> items(rows.size());
+    parallel_for(static_cast<int>(rows.size()), o.threads, [&](int k) {
+        const Row& r = rows[static_cast<std::size_t>(k)];
+        std::vector<std::string> caption = lines_of(r.group + ": " + r.names, page ? 120 : 140);
+        if (r.motion) {
+            caption = {"motions: " + r.names + (r.things.size() > 1 ? ", their eight frames at dusk, at 32 pixels" : ", its eight frames at dusk, at 32 pixels")};
+            Image img = loop_strip(r.things.front(), kDusk, 32, o.seed);
+            if (r.things.size() > 1) img = joined(img, loop_strip(r.things.back(), kDusk, 32, o.seed), false, 24);
+            items[static_cast<std::size_t>(k)] = {img, caption, 1};
+            return;
+        }
+        Image img = strip(r.things, kDay, 32, o.seed, rows_above(r.things));
+        img = crop(img, 16, 0, img.width - 32, img.height);
+        if (!page) {
+            Image small = strip(r.things, kDusk, 16, o.seed, rows_above(r.things));
+            img = joined(img, crop(small, 8, 0, small.width - 16, small.height), false, 12);
+        }
+        items[static_cast<std::size_t>(k)] = {img, caption, 1};
+    });
+    SheetOptions so;
+    so.zoom = 1;
+    so.text_scale = 1;
+    so.gap = 8;
+    so.columns = 1;
+    if (!page && !items.empty()) items.front().caption.push_back("(at 32 pixels by day; at 16, at their own size, at dusk)");
+    return make_sheet("What a thing may be: every part in each of its forms, every limb, layout, dress, material and motion", items, so);
+}
+
+namespace {
+
+// The motions of the reference in their loop, side by side: the frames of an animation.
+std::vector<Image> craft_motion_frames(const Options& o, int T) {
+    std::vector<ObjectRecord> things;
+    for (const CraftReference& c : craft_reference())
+        if (c.group == "motions") things.push_back(c.record);
+    std::vector<Image> frames(kSmokeFrames);
+    parallel_for(kSmokeFrames, o.threads, [&](int f) { frames[static_cast<std::size_t>(f)] = strip(things, kDusk, T, o.seed, rows_above(things), f); });
+    return frames;
+}
+
+// The crafts of the sheet of the thirteen kinds, and of the yards: plain, and crafts far apart.
+std::vector<std::string> kinds_crafts() { return {"plain", "copper and domes", "brass engines", "turned clay", "crystal cages", generated_name(9)}; }
+std::vector<std::string> yard_crafts() { return {"plain", "copper and domes", "brass engines", generated_name(9)}; }
+
+}  // namespace
+
+// The thirteen hand-made kinds as each craft makes them, a row each: as they are (plain), or the craft's things that
+// stand in for them (kind_thing).
+Image craft_kinds_sheet(const Options& o, const std::vector<std::string>& crafts) {
+    std::vector<SheetItem> items(crafts.size() * 2);
+    parallel_for(static_cast<int>(items.size()), o.threads, [&](int k) {
+        const std::string& name = crafts[static_cast<std::size_t>(k) / 2];
+        const bool small = k % 2 == 1;
+        const CraftRecord* craft = find_craft_record(name, &o.records);
+        if (!craft) fail("no craft called " + name);
+        std::vector<Building> objects;
+        Records own;
+        for (const char* kind : made_kinds()) {
+            const ObjectRecord* r = kind_thing(*craft, o.seed, kind);
+            if (r) {
+                objects.push_back(thing_object(*r));
+                continue;
+            }
+            Building b;
+            b.kind = kind;
+            const ObjectKind* info = find_object_kind(kind);
+            b.w = info ? info->w : 1, b.h = info ? info->h : 1;
+            objects.push_back(b);
+        }
+        const Image img = objects_strip(objects, small ? kDusk : kDay, small ? 16 : 32, o.seed, 5, 0, &own);
+        items[static_cast<std::size_t>(k)] = {crop(img, small ? 8 : 16, 0, img.width - (small ? 16 : 32), img.height),
+                                              {name + (small ? ", 16 px (twice as large), at dusk" : ": crate, barrel, lamp, sign, goods, boiler, tank, engine, machine, console, rack, antenna, coil")},
+                                              small ? 2 : 1};
+    });
+    SheetOptions so;
+    so.zoom = 1;
+    so.text_scale = 1;
+    so.gap = 8;
+    so.columns = 2;
+    return make_sheet("The thirteen hand-made kinds as six crafts make them (plain: as they were)", items, so);
+}
+
+// The yard of the works or of the station in each of the crafts named, a row each, at 32 pixels by day and at 16 at dusk:
+// the craft's machinery, vessels and instruments where the kinds stood, the pipes and conduits running on into them.
+Image craft_yard_sheet(const Options& o, const char* scene, const std::vector<std::string>& crafts, bool both) {
+    const bool works = std::string(scene) == "works";
+    const int x0 = 0, y0 = works ? 13 : 18, x1 = works ? 30 : 28, y1 = works ? 23 : 26;
+    std::vector<std::pair<std::string, int>> pieces;
+    for (const std::string& c : crafts) {
+        pieces.push_back({c, 32});
+        if (both) pieces.push_back({c, 16});
+    }
+    std::vector<SheetItem> items(pieces.size());
+    parallel_for(static_cast<int>(pieces.size()), o.threads, [&](int k) {
+        const auto& [craft, T] = pieces[static_cast<std::size_t>(k)];
+        items[static_cast<std::size_t>(k)] = {scene_piece(o, scene, craft, T == 16 ? kDusk : kDay, T, x0, y0, x1, y1), {craft + ", " + size_name(T) + (T == 16 ? ", at dusk" : ", by day")}, T == 16 ? 2 : 1};
+    });
+    SheetOptions so;
+    so.zoom = 1;
+    so.text_scale = 1;
+    so.gap = 8;
+    so.columns = both ? 2 : 1;
+    if (!items.empty())
+        items.front().caption.push_back(std::string("(the craft's machinery, vessels and instruments where the kinds stood; the ") + (works ? "pipes" : "conduits") +
+                                        " run on into what they feed)");
+    return make_sheet(std::string("The yard of the ") + (works ? "works" : "station") + " in " + std::to_string(crafts.size()) + " crafts", items, so);
+}
+
+namespace {
+
+// The four worlds whose leanings stand far apart, three seeds each: the leanings and what they are called.
+const std::vector<std::pair<std::string, Leanings>>& theme_leanings() {
+    static const std::vector<std::pair<std::string, Leanings>> all = {
+        // (each two of them apart on three of the six axes at least: the first and the second on all six, as the third and
+        // the fourth)
+        {"round, low, heavy, ornate, ordered, dark", Leanings{0.95, 0.1, 0.9, 0.9, 0.9, 0.1, 0.8}},
+        {"angular, tall, light, plain, wild, glowing", Leanings{0.05, 0.95, 0.1, 0.1, 0.1, 0.95, 0.8}},
+        {"angular, low, massive, plain, ordered, glowing", Leanings{0.05, 0.05, 0.95, 0.1, 0.9, 0.9, 0.8}},
+        {"round, tall, light, ornate, wild, dark", Leanings{0.95, 0.9, 0.1, 0.95, 0.1, 0.05, 0.8}},
+    };
+    return all;
+}
+
+}  // namespace
+
+// The catalogues of four worlds' leanings, three seeds each, at 32 pixels by day: a row each.
+Image craft_themes_sheet(const Options& o) {
+    std::vector<std::pair<CraftRecord, std::string>> rows;
+    for (const auto& [name, lean] : theme_leanings())
+        for (const uint64_t seed : {1, 2, 3}) rows.push_back({generate_craft(seed, lean), name + ": seed " + std::to_string(seed)});
+    std::vector<SheetItem> items(rows.size());
+    parallel_for(static_cast<int>(rows.size()), o.threads, [&](int k) {
+        const auto& [craft, caption] = rows[static_cast<std::size_t>(k)];
+        const uint64_t seed = static_cast<uint64_t>(k % 3 + 1);
+        const std::vector<ObjectRecord>& things = catalogue(craft, seed);
+        const Image img = strip(things, kDay, 32, o.seed, rows_above(things));
+        items[static_cast<std::size_t>(k)] = {crop(img, 16, 0, img.width - 32, img.height), lines_of(caption + " -- " + craft.note, 150), 1};
+    });
+    SheetOptions so;
+    so.zoom = 1;
+    so.text_scale = 1;
+    so.gap = 8;
+    so.columns = 1;
+    return make_sheet("Four worlds' leanings (pull 0.8), three seeds each", items, so);
+}
+
 namespace {
 
 // A record, or the records, of a name: a thing, a craft (with its catalogue, if it is the generator's), as text.
@@ -415,19 +674,54 @@ void run_craft(const Options& o) {
         return;
     }
     const std::string dir = o.out + "/";
+    if (o.craft_sheet == "parts") {
+        save(dir + "craft_parts.png", craft_parts_sheet(o, false));
+        std::printf("craft_parts.png  every part in each of its forms, every limb, layout, dress and material, at 32 pixels by day and at 16 at dusk; every motion in its eight frames\n");
+        for (const int T : {32, 16}) {
+            std::vector<Image> frames = craft_motion_frames(o, T);
+            for (Image& f : frames) f = upscale(f, T == 16 ? 4 : 2);
+            const std::string name = std::string("craft_motions") + (T == 32 ? "" : "_t16");
+            save_animation(dir + name, frames, kFrameMs / 10);
+            std::printf("%s.gif (and .png)  every motion of the kit in its loop at dusk, %d frames, at %d pixels\n", name.c_str(), kSmokeFrames, T);
+        }
+        return;
+    }
+    if (o.craft_sheet == "kinds") {
+        save(dir + "craft_kinds.png", craft_kinds_sheet(o, kinds_crafts()));
+        std::printf("craft_kinds.png  the thirteen hand-made kinds in six crafts, at 32 pixels by day and at 16 at dusk\n");
+        return;
+    }
+    if (o.craft_sheet == "yards") {
+        for (const char* scene : {"works", "station"}) {
+            const std::string file = std::string("craft_") + scene + ".png";
+            save(dir + file, craft_yard_sheet(o, scene, yard_crafts(), true));
+            std::printf("%s  the yard of the %s in four crafts, at 32 pixels by day and at 16 at dusk\n", file.c_str(), scene);
+        }
+        return;
+    }
+    if (o.craft_sheet == "themes") {
+        save(dir + "craft_themes.png", craft_themes_sheet(o));
+        std::printf("craft_themes.png  the catalogues of four worlds' leanings, three seeds each, at 32 pixels:\n");
+        for (const auto& [name, l] : theme_leanings())
+            std::printf("  %s: round %.2f, tall %.2f, heavy %.2f, ornate %.2f, order %.2f, glow %.2f, pull %.2f\n", name.c_str(), l.round, l.tall, l.heavy, l.ornate, l.order, l.glow,
+                        l.pull);
+        return;
+    }
     if (o.generate_from > 0) {
         const std::string file = "craft_generated_" + std::to_string(o.generate_from) + "-" + std::to_string(o.generate_to) + ".png";
         save(dir + file, craft_generated_sheet(o, o.generate_from, o.generate_to, false));
         int repaired = 0, redrawn = 0;
+        std::size_t things = 0;
         for (uint64_t seed = o.generate_from; seed <= o.generate_to; ++seed) {
-            const CraftRecord& c = generated_craft(seed);
+            const CraftRecord c = leaned_craft(o, seed);
             const CatalogueInfo& info = catalogue_info(c, seed);
             repaired += info.repaired, redrawn += info.redrawn;
+            things += catalogue(c, seed).size();
             std::printf("  %s: %s\n", c.name.c_str(), c.note.c_str());
         }
         std::printf("%s  the crafts of the seeds %llu to %llu, a row each: of their %llu things %d were made smaller or set back, %d drawn again\n", file.c_str(),
                     static_cast<unsigned long long>(o.generate_from), static_cast<unsigned long long>(o.generate_to),
-                    static_cast<unsigned long long>((o.generate_to - o.generate_from + 1) * kCatalogueThings), repaired, redrawn);
+                    static_cast<unsigned long long>(things), repaired, redrawn);
         return;
     }
     save(dir + "craft_things.png", craft_things_sheet(o, true));
@@ -445,6 +739,13 @@ void run_craft(const Options& o) {
     std::printf("craft_town.png  one street of the town in each craft, at 32 pixels by day and at 16 at dusk\n");
     save(dir + "craft_village.png", craft_village_sheet(o, {}, true));
     std::printf("craft_village.png  the village in each craft, at 32 pixels by day and at 16 at dusk\n");
+    for (const char* scene : {"works", "station"}) {
+        const std::string file = std::string("craft_") + scene + ".png";
+        save(dir + file, craft_yard_sheet(o, scene, craft_names_of(o), true));
+        std::printf("%s  the yard of the %s in each craft, at 32 pixels by day and at 16 at dusk\n", file.c_str(), scene);
+    }
+    save(dir + "craft_kinds.png", craft_kinds_sheet(o, kinds_crafts()));
+    std::printf("craft_kinds.png  the thirteen hand-made kinds in six crafts\n");
 }
 
 // What the gallery keeps of things and crafts: the built-in things, the built-in crafts, twelve crafts from seeds, one
@@ -459,6 +760,9 @@ void craft_gallery(const Options& o) {
     report("crafts.png", crafts_sheet(o, true), "the built-in crafts, a row each: what each makes");
     report("craft_generated.png", craft_generated_sheet(o, 1, 12, true), "the crafts of the seeds 1 to 12, and what each makes");
     report("craft_town.png", craft_town_sheet(o, {"turned clay", "cut stone", "iron and glass", generated_name(9)}, false), "one street of the town in four crafts");
+    report("craft_parts.png", craft_parts_sheet(o, true), "every part, limb, layout, dress, material and motion of the kit");
+    report("craft_works.png", craft_yard_sheet(o, "works", {"plain", "copper and domes", generated_name(9)}, false), "the yard of the works in three crafts");
+    report("craft_station.png", craft_yard_sheet(o, "station", {"plain", "brass engines", generated_name(9)}, false), "the yard of the station in three crafts");
     save_text(dir + "craft_sample.txt", craft_sample_text());
     std::printf("%-22s             %s\n", "craft_sample.txt", "two things and a craft of one's own");
 }

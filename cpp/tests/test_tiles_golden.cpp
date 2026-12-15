@@ -45,7 +45,9 @@
 //                                     which grows species of its own
 //   craft/...                         things as records, and crafts (see craft.hpp): every built-in thing drawn, the
 //                                     catalogue of every built-in craft and of three generated ones as text and
-//                                     drawn, the town and the village baked with a craft
+//                                     drawn, the reference of the kit group by group, the thirteen hand-made kinds
+//                                     in three crafts, the town, the village and the yards of the works and the
+//                                     station baked with a craft
 // Every row but the styled ones is made in the classic style (style 0), so that
 // a round of styles shows that it left the classic look alone.
 #include <cinttypes>

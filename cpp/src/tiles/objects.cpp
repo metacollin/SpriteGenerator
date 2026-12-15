@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "objects_internal.hpp"
+#include "spritegen/tiles/craft.hpp"
 #include "spritegen/rng.hpp"
 #include "spritegen/tiles/details.hpp"
 #include "spritegen/tiles/lines.hpp"
@@ -209,8 +210,14 @@ Image drawn_object(const Scale& S, const Building& s, const Tint& tint, const In
     Look look = look_of(tint, weather, frame, s.seed);
     look.tile = S.T;
     look.inlets = inlets;
+    // (what is drawn over it once it is rendered: the plants in the pots of a thing)
+    std::vector<Overlay> overlays;
+    look.tint = &tint;
+    look.overlays = &overlays;
     d->draw(S, p, s, look);
-    return render(p.c, inks, sprite_smoothing(S.T));
+    Image img = render(p.c, inks, sprite_smoothing(S.T));
+    for (const Overlay& o : overlays) over_at(img, o.image, o.x + p.M, o.y + p.M);
+    return img;
 }
 
 std::vector<Round> round_things(const Scale& S, const Building& s, int frame) {
@@ -337,6 +344,16 @@ bool object_takes_line(std::string_view kind, std::string_view line) {
 }
 
 bool object_takes_pipes(std::string_view kind) { return object_takes_line(kind, "pipe"); }
+
+bool object_takes(const Building& b, std::string_view line) {
+    if (b.thing < 0) return object_takes_line(b.kind, line);
+    const ObjectRecord& r = thing_record(b.thing);
+    if (r.takes == "both") return line == "pipe" || line == "conduit";
+    if (!r.takes.empty()) return r.takes == line;
+    for (const ThingLine& l : r.lines)
+        if (l.word == "made") return object_takes_line(l.kind, line);
+    return false;
+}
 
 bool object_moves(const Building& b, const Tint& tint, uint64_t map_seed) {
     const Building s = settled_object(b, map_seed);

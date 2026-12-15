@@ -40,6 +40,13 @@ struct Inlet {
     int design = 0;        // the line's design: a pipe of iron (0) or copper (1); a conduit cyan (0) or amber (1)
 };
 
+// A picture drawn over an object after it is rendered (a plant in a pot of a
+// thing: see craft.hpp), at (x, y) of the object's rectangle.
+struct Overlay {
+    Image image;
+    int x = 0, y = 0;
+};
+
 // The world an object is drawn in.
 struct Look {
     int weather = 0;  // 0 new, 1 worn, 2 old
@@ -48,6 +55,8 @@ struct Look {
     uint64_t seed = 1;  // the object's own
     int tile = 32;      // the pixels to a tile it is drawn for (the grain of its rust and flaking)
     std::vector<Inlet> inlets;  // the lines that run on into it
+    const Tint* tint = nullptr;              // the world's colours, for what is drawn over it (null: nothing is)
+    std::vector<Overlay>* overlays = nullptr;  // where what is drawn over it goes
 };
 
 // The view an object is drawn in: the view of what stands, anchored at the
@@ -226,13 +235,16 @@ int spoked_wheel(Solids& so, V3 c, double R, double t, int spokes, double turn, 
 // solid of `so` stands nearer than a puff, the puff is hidden behind it.
 void steam(const Scale& S, Pic& p, V3 mouth, int frame, const Solids& so);
 
+// The side of a cell of a machine's face, in tiles (see kMachineCell).
+constexpr double kMachineCellSize = 0.25;
+
 // The machine of a seed (see objects.hpp): its volumes and the cells of its
 // faces, in metres (a tile of its rectangle a metre across and two back), so
 // the same at every size of tile. x runs east from the west edge of the
 // rectangle, y south on the ground of the view (from -h at its back edge to h
 // at its front edge), z up; the middle of the machine is x = w / 2.
 struct MachinePlan {
-    enum Kind : uint8_t { box, upright, lying, dome, cone, hopper, stack };
+    enum Kind : uint8_t { box, upright, lying, dome, cone, hopper, stack, dish, wheel };
     enum Role : uint8_t { body, side, top, plinth, housing };
     struct Volume {
         Kind kind = box;
@@ -240,8 +252,8 @@ struct MachinePlan {
         double x0 = 0, x1 = 0, y0 = 0, y1 = 0, z0 = 0, z1 = 0;  // the box round it
         int mirror = -1;  // the volume that is its mirror image (itself if it stands on the middle)
     };
-    // What a cell of a face holds.
-    enum Cell : uint8_t { panel, louvres, meter, hatch, valve, rivets, pipe, core };
+    // What a cell of a face holds (a fan and a light only in a craft's grammar).
+    enum Cell : uint8_t { panel, louvres, meter, hatch, valve, rivets, pipe, core, fan, light };
     // A face that shows, cut into cells: the south face of a box, the front of
     // an upright drum (its columns along the arc from the front), the south
     // side of a drum lying east and west (its rows along the arc from the
@@ -277,9 +289,36 @@ struct MachinePlan {
     // on the middle, or a band across it; never round). No core: core_face -1.
     bool station = false;
     int core_face = -1, core_row = 0, core_rows = 0, core_col = 0, core_cols = 0;
+    // In a craft's grammar: the cell's size, whether its faces are mirrored, the ink of its lights, whether its wheel
+    // and its fans turn.
+    double cell = kMachineCellSize;
+    bool styled = false, mirrored = true, turning = false;
+    uint8_t light_ink = kCyan;
 };
-// The plan of a settled machine (its choices made).
-MachinePlan plan_machine(const Building& b);
+// The grammar of a machine as a craft has it (see craft.hpp): how often its body
+// is a box, an upright drum or a drum that lies, what stands on top, how often
+// it is its own mirror image, its proportions, the automaton of its faces, its
+// lights, its pipes, what turns. A machine without one is drawn as it always
+// was.
+struct MachineStyle {
+    double box = 1, upright = 1, lying = 1;
+    double tops[8] = {2, 1, 1, 1, 1, 1, 0, 0};  // none, dome, cone, hopper, housing, stack, dish, wheel
+    double mirror = 1, tall = 1, wide = 0.75, deep = 0.8, sides = 0.5, plinth = 0.3;
+    int rule = 90;
+    bool free = false;
+    double cell = 0.25;
+    int lights = 0;
+    double core = 0;
+    uint8_t light = kCyan;
+    int pipes = 1;
+    double wheel = 0, fan = 0;
+};
+// The plan of a settled machine (its choices made), in a craft's grammar if one is given.
+MachinePlan plan_machine(const Building& b, const MachineStyle* style = nullptr);
+// A settled machine drawn in a craft's grammar (see draw of machine_def()).
+void draw_machine_styled(const Scale& S, Pic& p, const Building& b, const Look& look, const MachineStyle& style);
+int machine_height_styled(const Scale& S, const Building& b, const MachineStyle& style);
+bool machine_moves_styled(const Building& b, const MachineStyle& style);
 // The cell of a quarter of a tile, the side of a cell of a machine's face.
 constexpr double kMachineCell = 0.25;
 // ---------------------------------------------------- the station's kinds --
