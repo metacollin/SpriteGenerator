@@ -40,8 +40,9 @@
 //   flora/...                         plants as records (see flora.hpp): the built-in records and the sample as
 //                                     text; every built-in species (its eight individuals, top-down at 32 and at 16
 //                                     pixels and from the side, with foot and room); three plants from seeds (record
-//                                     and pictures); the woods baked in the biome of the sample, which grows
-//                                     species of its own
+//                                     and pictures); the records the generator makes with four sets of leanings
+//                                     far apart (see leanings.hpp); the woods baked in the biome of the sample,
+//                                     which grows species of its own
 //   craft/...                         things as records, and crafts (see craft.hpp): every built-in thing drawn, the
 //                                     catalogue of every built-in craft and of three generated ones as text and
 //                                     drawn, the town and the village baked with a craft
@@ -208,6 +209,19 @@ void flora_rows(Rows& out) {
     for (const uint64_t seed : {8, 15, 21}) {
         const PlantRecord& p = generated_plant(seed);
         out.push_back({"flora/generated/" + p.name, pictures(add(kStart, write_record(p)), p)});
+    }
+    // the generator with leanings: the records of the seeds 1 to 8 with four sets of leanings far apart
+    const struct {
+        const char* name;
+        Leanings lean;
+    } kThemes[] = {{"glass", {0.05, 0.85, 0.25, 0.55, 0.95, 0.95, 0.8}},
+                   {"fungal", {0.95, 0.15, 0.9, 0.3, 0.5, 0.3, 0.8}},
+                   {"thread", {0.5, 0.95, 0.05, 0.1, 0.05, 0.05, 0.8}},
+                   {"ornate", {0.75, 0.5, 0.5, 1.0, 0.9, 0.55, 0.8}}};
+    for (const auto& theme : kThemes) {
+        uint64_t h = kStart;
+        for (uint64_t seed = 1; seed <= 8; ++seed) h = add(h, write_record(generate_plant(seed, theme.lean).record));
+        out.push_back({std::string("flora/leaned/") + theme.name, h});
     }
     Records sample;
     std::string error;

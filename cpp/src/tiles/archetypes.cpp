@@ -861,7 +861,7 @@ bool RecordReader::Impl::plant_line(int line, std::string_view text, const std::
     if (w[0] == "end") {
         if (w.size() != 1) return fail(line, "`end` stands alone on its line", error);
         plant_open = false;
-        const std::string fault = plant_fault(plant);
+        const std::string fault = plant_fit(plant);  // (too large: set to the largest there may be)
         if (!fault.empty()) return fail(start, "the plant '" + plant.name + "': " + fault, error);
         bool add = true;
         uint64_t seed = 0;

@@ -117,7 +117,9 @@ add_library(spritetiles STATIC
   cpp/src/tiles/flora_draw.cpp
   cpp/src/tiles/flora_generated.cpp
   cpp/src/tiles/flora_grow.cpp
+  cpp/src/tiles/flora_marks.cpp
   cpp/src/tiles/flora_sample.cpp
+  cpp/src/tiles/flora_solids.cpp
   cpp/src/tiles/draw.cpp
   cpp/src/tiles/engine.cpp
   cpp/src/tiles/lab.cpp
@@ -262,8 +264,8 @@ if(SPRITEGEN_BUILD_TESTS)
   endforeach()
   # plants as records (see flora.hpp)
   target_sources(spritegen_tests PRIVATE cpp/tests/test_tiles_flora.cpp cpp/tests/test_tiles_flora_kinds.cpp cpp/tests/test_tiles_flora_maps.cpp
-                 cpp/tests/test_tiles_flora_generated.cpp)
-  foreach(suite flora_records flora_whole flora_kinds flora_maps flora_generated)
+                 cpp/tests/test_tiles_flora_generated.cpp cpp/tests/test_tiles_flora_parts.cpp)
+  foreach(suite flora_records flora_whole flora_kinds flora_maps flora_stand flora_generated flora_parts)
     add_test(NAME ${suite} COMMAND spritegen_tests ${suite})
   endforeach()
 

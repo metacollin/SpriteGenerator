@@ -870,8 +870,9 @@ void run_gallery(const Options& o) {
         report("loose.png", make_sheet("The loose mode: the village at freedom 0, 0.5 and 1, for four seeds", items, page),
                "a piece of the village at freedom 0, 0.5 and 1, for the seeds 1 to 4");
     }
-    // Plants as records (see flora.hpp): the built-in species; plants from the seeds 1 to 24; the woods in the biome
-    // of the sample records, which grows species of its own; and those records as text.
+    // Plants as records (see flora.hpp): the built-in species; plants from the seeds 1 to 40; the kit of parts; the
+    // woods in the biome of the sample records, which grows species of its own; themes of leanings, and the woods of
+    // a theme beside the woods of plants without one; and the sample records as text.
     {
         Records records;
         std::string why;
@@ -879,9 +880,12 @@ void run_gallery(const Options& o) {
         const Tint classic{0, seed, 0};
         report("flora.png", flora_page(builtin_plants(), classic, seed, 2, "Plants as records: the built-in species, a small, a middle and a large individual of each, at 32 pixels and at 16 shown twice as large"),
                "the built-in species of plants: three individuals of each, at 32 and at 16 pixels");
-        report("flora_generated.png", flora_generated_sheet(1, 24, classic, seed, 2, o.threads, "Plants from a seed: generated-1 to generated-24, at 32 pixels and at 16 shown twice as large"),
-               "the generated plants of the seeds 1 to 24, with their notes");
+        report("flora_generated.png", flora_generated_sheet(1, 40, classic, seed, 2, o.threads, "Plants from a seed: generated-1 to generated-40, at 32 pixels and at 16 shown twice as large"),
+               "the generated plants of the seeds 1 to 40, with their notes");
+        report("flora_parts.png", flora_parts_sheet(classic, seed, o.threads), "the kit of plants: every kind of part at every place, every body, foot, mark and colour");
         report("strange_woods.png", flora_place(records, "strange", "woods", seed, 32, 0, 0, 22, 14), "the woods in the sample biome 'strange', which grows species of its own");
+        report("flora_themes.png", flora_themes_sheet(classic, seed, o.threads), "four themes: the species of eight seeds drawn with four sets of leanings far apart");
+        report("theme_woods.png", flora_theme_woods(seed, o.threads), "the woods in a generated biome: six species of one theme beside six without leanings");
         save_text(dir + "flora_sample.txt", flora_sample_text());
         std::printf("%-22s             %s\n", "flora_sample.txt", "the records of strange_woods.png: three plants of one's own and a biome that grows them");
     }

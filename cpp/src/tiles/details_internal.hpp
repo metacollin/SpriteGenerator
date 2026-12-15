@@ -44,6 +44,8 @@ enum Ramps : uint8_t {
     kBark, kBarkPine, kBarkPale,                  // trunks: of broadleaved trees, of pines, of dead wood
     kFruit,                                       // what hangs in a tree
     kSnow, kSnowShade,                            // snow that lies on a thing: in the light, and turned from it
+    // the colours of plants that are no trees (see flora.hpp): what glows from inside, crystal, the flesh of fungi
+    kGlow, kCrystal, kFlesh,
     kRampCount
 };
 

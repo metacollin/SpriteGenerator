@@ -233,8 +233,8 @@ TEST_SUITE(flora_maps) {
             for (const Detail& d : mine.details()) kinds.insert(d.kind);
             for (const PlantRecord& p : builtin_plants()) CHECK(kinds.count(p.name) == 1, "the set of the biome of all plants holds no %s", p.name.c_str());
         }
-        // (in a biome that grows everything, a broad plant finds no room: where the wood is full, the species named
-        // first take it. The few that did not stand there are looked at in a biome that grows them alone.)
+        // (in a biome that grows everything, each species has a small share of the room. The few that did not stand
+        // there are looked at in a biome that grows them alone.)
         const auto stand = [&](Tint in) {
             for (const Case& sc : cases)
                 for (uint64_t seed = 1; seed <= 2; ++seed) {
@@ -258,7 +258,13 @@ TEST_SUITE(flora_maps) {
         };
         stand(tint);
         const std::size_t together = stood.size();
-        CHECK(together + 6 >= builtin_plants().size(), "%zu of %zu species stand on the maps of a biome that grows them all", together, builtin_plants().size());
+        std::string missing;
+        for (const PlantRecord& p : builtin_plants())
+            if (!stood.count(p.name)) missing += p.name + ", ";
+        // (a stand is shared by the shares of what it may hold: in a biome of seventy-odd species each has so small a
+        // share that a few of those with the least plenty may not stand on these few maps; they stand where they are
+        // grown alone, below)
+        CHECK(together * 5 >= builtin_plants().size() * 4, "%zu of %zu species stand on the maps of a biome that grows them all", together, builtin_plants().size());
         if (together < builtin_plants().size()) {
             std::string rest = "define biome the rest\nlike temperate\n";
             for (const PlantRecord& p : builtin_plants())
@@ -268,7 +274,9 @@ TEST_SUITE(flora_maps) {
             if (!few.biomes.empty()) other.biome = register_biome(few.biomes[0]);
             stand(other);
         }
-        if (sgtest::print_mode()) std::printf("flora_maps: %zu of %zu species stand in a biome that grows them all; %ld plants on the maps in all\n", together, builtin_plants().size(), plants);
+        if (sgtest::print_mode()) {
+            std::printf("flora_maps: %zu of %zu species stand in a biome that grows them all (not: %s); %ld plants on the maps in all\n", together, builtin_plants().size(), missing.c_str(), plants);
+        }
         CHECK(plants >= 400 && off_ground == 0, "%ld plants on the maps, %ld of them on ground that is not theirs", plants, off_ground);
         CHECK(undressed == 0, "%ld plants are not drawn for the ground they stand on", undressed);
         for (const PlantRecord& p : builtin_plants()) CHECK(stood.count(p.name) == 1, "no %s stands on any of the maps, even in a biome that grows little else", p.name.c_str());
@@ -299,4 +307,56 @@ TEST_SUITE(flora_maps) {
         if (sgtest::print_mode()) std::printf("flora_maps: from the side %ld plants, %ld of them on bare earth\n", side_plants, deep);
         CHECK(side_plants >= 30 && side_off == 0, "from the side: %ld plants, %ld of them on ground that is not theirs (%ld on bare earth)", side_plants, side_off, deep);
     }
+}
+
+// flora_stand: a wood shows all its species. A biome that grows twenty species of every breadth and habit (the
+// four known kinds among them, named first or last), each of which wants as much of the ground as the others (the
+// same plenty, on the same grounds: each a copy of a built-in species with those lines its own), has each of them
+// on the woods about as often as its share says: no species fewer than a third of its share of the plants that
+// stand, none more than three times; the order in which the biome names them hardly matters; and one with a share
+// of three stands about three times as often as it would with a share of one.
+TEST_SUITE(flora_stand) {
+    const std::vector<std::string> names = {"tree",       "pine",   "bare tree", "bush",          "star tree",  "table tree", "giant fungus", "cap stack", "crystal cluster", "organ tubes",
+                                            "pad chain",  "reed",   "seed orb",  "stilt crown",   "drum tower", "glow stump", "tangle",       "spire",     "bulb bell",       "carousel"};
+    std::string plants;
+    for (const std::string& n : names) plants += "define plant s-" + n + "\nlike " + n + "\non grass forest\nthick forest\nplenty 100\ndrifts 700\nend\n";
+    const auto stand = [&](const std::vector<std::string>& order, const std::string& more) {
+        std::string text = plants + "define biome twenty\nlike temperate\n";
+        for (const std::string& n : order) text += "grows s-" + n + (n == more ? " 3" : "") + "\n";
+        const Records r = read_ok(text + "end\n");
+        std::map<std::string, int> count;
+        for (uint64_t seed = 1; seed <= 3; ++seed) {
+            MapSpec spec;
+            if (!sample_map("woods", seed, spec)) continue;
+            spec.biome = "twenty";
+            spec.style = 0;
+            spec.tile = 16;
+            std::string why;
+            if (!carry_records(spec, r, why) || !check_map(spec, why)) {
+                CHECK(false, "the woods in a biome of twenty species: %s", why.c_str());
+                continue;
+            }
+            for (const auto& [kind, n] : kinds_on(bake(spec))) count[kind.substr(0, 2) == "s-" ? kind.substr(2) : kind] += n;
+        }
+        return count;
+    };
+    const std::map<std::string, int> first = stand(names, "");
+    std::vector<std::string> reversed(names.rbegin(), names.rend());
+    const std::map<std::string, int> last = stand(reversed, "");
+    long all = 0;
+    for (const std::string& n : names) all += first.count(n) ? first.at(n) : 0;
+    const double fair = static_cast<double>(all) / static_cast<double>(names.size());
+    std::string table;
+    for (const std::string& n : names) {
+        const int a = first.count(n) ? first.at(n) : 0, b = last.count(n) ? last.at(n) : 0;
+        table += n + " " + std::to_string(a) + "/" + std::to_string(b) + ", ";
+        CHECK(a >= fair / 3 && a <= fair * 3, "%s: %d of %ld plants stand in the woods of a biome of twenty species (its share: %.0f)", n.c_str(), a, all, fair);
+        CHECK(b >= fair / 3 && b <= fair * 3, "%s, named in the other order: %d (its share: %.0f)", n.c_str(), b, fair);
+    }
+    CHECK(all >= 200, "%ld plants in the woods of a biome of twenty species", all);
+    // a share of three: about three times as many (between twice and five times)
+    const std::map<std::string, int> more = stand(names, "spire");
+    const int spires = more.count("spire") ? more.at("spire") : 0, usual = first.count("spire") ? first.at("spire") : 0;
+    CHECK(spires >= 2 * usual && spires <= 5 * std::max(1, usual), "with a share of three there are %d spires, with a share of one %d", spires, usual);
+    if (sgtest::print_mode()) std::printf("flora_stand: %ld plants, %.0f to a species: %s; spires with a share of three: %d (of one: %d)\n", all, fair, table.c_str(), spires, usual);
 }

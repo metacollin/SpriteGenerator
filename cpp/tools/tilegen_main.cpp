@@ -169,6 +169,10 @@ void usage(FILE* f) {
                  "                              whether every individual stands in one piece; or the first error and its line\n"
                  "             --generate A-B   the plants that the seeds A to B make (generated-A ...): three individuals each\n"
                  "                              at 32 and 16 pixels, with their notes (flora_generated_A-B.png)\n"
+                 "             --lean R T H O G P PULL   ... drawn with leanings (round, tall, heavy, ornate, order, glow, each\n"
+                 "                              0 to 1, and how strongly they pull): a theme (flora_lean_A-B.png)\n"
+                 "             --parts          every part kind at every place, every body, foot and mark, and every colour, as\n"
+                 "                              a reference (flora_parts.png)\n"
                  "  craft    things as records, and crafts: the built-in things by their roles (craft_things.png), a sheet for\n"
                  "           each craft with its catalogue of three containers, two lights, two markers and a monument at 32\n"
                  "           and 16 pixels, by day (new and old) and at dusk (craft_NAME.png), the crafts side by side\n"
@@ -464,6 +468,19 @@ Options parse(int argc, char** argv) {
                 die("--generate takes the seeds of the generated biomes to draw, A-B (1-40), at most a thousand of them, from 1 on");
             o.generate_from = from;
             o.generate_to = to;
+        }
+        else if (a == "--parts") o.parts_sheet = true;
+        else if (a == "--lean") {
+            // the six leanings in the order of the struct, then how strongly they pull: each 0 to 1
+            double v[7] = {};
+            for (double& x : v) {
+                const std::string t = value();
+                char* end = nullptr;
+                x = std::strtod(t.c_str(), &end);
+                if (t.empty() || *end != 0 || !(x >= 0 && x <= 1)) die("--lean takes seven numbers from 0 to 1: round, tall, heavy, ornate, order, glow, and pull");
+            }
+            o.lean = Leanings{v[0], v[1], v[2], v[3], v[4], v[5], v[6]};
+            o.lean_given = true;
         }
         else if (a == "--threads") o.threads = number(1, 256);
         else if (a == "--check") o.check = value();

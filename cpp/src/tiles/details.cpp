@@ -109,6 +109,13 @@ Inks inks(View view, const Tint& t) {
     const Inks snow = snow_inks(t);
     k.ramps[kSnow] = snow.ramps[0];
     k.ramps[kSnowShade] = snow.ramps[1];
+    // The colours of plants that are no trees, each from a stuff the biome paints, so that a biome of its own (or one
+    // from a seed, which turns every stuff by its scheme) paints them too: what glows takes the hue of the flowers,
+    // lightened to a light (the accent of a generated biome's scheme); crystal that of the ice, pale and cool (the
+    // hue of its water); the flesh of fungi that of the earth, pale (the hue of its soil); moss is the moss's.
+    k.ramps[kGlow] = ramp_of(t, Stuff::bloom, 0.800, 0.165, 72 + gj);
+    k.ramps[kCrystal] = ramp_of(t, Stuff::ice, 0.700, 0.085, 282 + 2 * gj, 1.25);
+    k.ramps[kFlesh] = ramp_of(t, Stuff::earth, 0.760, 0.055, 60 + gj);
     return k;
 }
 
@@ -371,6 +378,38 @@ std::vector<Candidate> thin(const std::vector<Candidate>& all, int cell) {
     return out;
 }
 
+// A full stand: where the plants that may stand at a place want more of it than the small things leave, each plant
+// gets its part of what is left by its part of what is wanted, weighed by the room it takes. (A broad plant loses more
+// of its candidates to the others in the way: the room it takes, against that of the others, is what it is weighed by,
+// so that it ends with about its share of the plants of the stand.) The parts of the plants are `want` (0 where a
+// kind does not apply there); `room` what the small things leave; `reach` the room each takes, in pixels. Where the
+// plants want no more than the room, their parts stay as they are.
+void share_the_stand(std::vector<int64_t>& want, const std::vector<int>& family, const std::vector<double>& reach, int64_t room) {
+    int64_t plants = 0;
+    double mean = 0;
+    for (std::size_t k = 0; k < want.size(); ++k)
+        if (family[k] != 0 && want[k] > 0) plants += want[k], mean += static_cast<double>(want[k]) * reach[k];
+    if (plants <= room || room <= 0 || plants <= 0) return;
+    mean /= static_cast<double>(plants);
+    std::vector<double> weight(want.size(), 0.0);
+    double total = 0;
+    for (std::size_t k = 0; k < want.size(); ++k) {
+        if (family[k] == 0 || want[k] <= 0) continue;
+        // how much room it takes among the others, against what one of the mean takes
+        double mine = 0, mid = 0;
+        for (std::size_t b = 0; b < want.size(); ++b) {
+            if (family[b] == 0 || want[b] <= 0) continue;
+            const double w = static_cast<double>(want[b]);
+            mine += w * (reach[k] + reach[b]) * (reach[k] + reach[b]);
+            mid += w * (mean + reach[b]) * (mean + reach[b]);
+        }
+        weight[k] = static_cast<double>(want[k]) * (mid > 0 ? mine / mid : 1.0);
+        total += weight[k];
+    }
+    for (std::size_t k = 0; k < want.size(); ++k)
+        if (family[k] != 0 && want[k] > 0) want[k] = static_cast<int64_t>(static_cast<double>(room) * weight[k] / total);
+}
+
 std::vector<Placed> in_order(std::vector<Candidate> kept) {
     std::sort(kept.begin(), kept.end(), [](const Candidate& a, const Candidate& b) {
         if (a.flat != b.flat) return a.flat;
@@ -431,6 +470,21 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
         if (times < 1.0 && rules[k].drift >= 0) low[k] += static_cast<int>(std::lround(-80 * detmath::log2(times)));
     }
     std::vector<Candidate> all;
+    // (the plants of a full stand: their families, and the room the things of each take, by dress)
+    std::vector<int> family(rules.size(), 0);
+    std::vector<double> reach(rules.size() * detail::kDressCount, 0.0);
+    for (std::size_t k = 0; k < rules.size(); ++k) {
+        family[k] = rules[k].family;
+        for (int d = 0; d < detail::kDressCount; ++d) {
+            const std::vector<int>& things = of[k * detail::kDressCount + static_cast<std::size_t>(d)];
+            double sum = 0;
+            for (const int i : things) sum += made[static_cast<std::size_t>(i)].radius;
+            reach[k * detail::kDressCount + static_cast<std::size_t>(d)] = things.empty() ? 0.0 : sum / static_cast<double>(things.size());
+        }
+    }
+    std::vector<int64_t> want(rules.size(), 0);
+    std::vector<double> reach_here(rules.size(), 0.0);
+    const int64_t kRoom = 1000LL * 1024 * 1024;
 
     if (top) {
         // Two grounds are one for a thing that stands on them if they are of one
@@ -481,15 +535,27 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
                 const int deep = depth.v[static_cast<std::size_t>(y) * w + x];
                 const detail::Dress dress = on == "grass" ? detail::kInGrass : (on == "water" ? detail::kInWater : (on == "snow" ? detail::kInSnow : detail::kBare));
                 const int64_t lot = static_cast<int64_t>((hash >> 8) % 1000) * 1024 * 1024;
+                // what each kind wants of the place (and, where the plants want more than is left, their shares of it)
+                int64_t small = 0;
+                for (std::size_t k = 0; k < rules.size(); ++k) {
+                    const KindRule& rule = rules[k];
+                    want[k] = 0;
+                    if (!listed(rule.on, on) || deep < S.px(rule.inside_min) || (rule.inside_max > 0 && deep > S.px(rule.inside_max))) continue;
+                    if (of[k * detail::kDressCount + dress].empty()) continue;
+                    const bool thick = listed(rule.thick, on);
+                    const int most = thick ? thick_mille[k] : per_mille[k];
+                    want[k] = static_cast<int64_t>(most) * scale * share(rule, thick ? low[k] - kThickWider : low[k], seed, wx, wy, drift_cell);
+                    if (rule.family == 0) small += want[k];
+                    reach_here[k] = reach[k * detail::kDressCount + dress];
+                }
+                share_the_stand(want, family, reach_here, kRoom - small);
                 int64_t sum = 0;
                 for (std::size_t k = 0; k < rules.size(); ++k) {
                     const KindRule& rule = rules[k];
                     if (!listed(rule.on, on) || deep < S.px(rule.inside_min) || (rule.inside_max > 0 && deep > S.px(rule.inside_max))) continue;
                     const std::vector<int>& choice = of[k * detail::kDressCount + dress];
                     if (choice.empty()) continue;
-                    const bool thick = listed(rule.thick, on);
-                    const int most = thick ? thick_mille[k] : per_mille[k];
-                    sum += static_cast<int64_t>(most) * scale * share(rule, thick ? low[k] - kThickWider : low[k], seed, wx, wy, drift_cell);
+                    sum += want[k];
                     if (lot >= sum) continue;
                     const int which = choice[static_cast<std::size_t>((hash >> 24) % choice.size())];
                     // room for what it stands on (but a kind that keeps to the border of its ground stands where it is put)
@@ -507,14 +573,26 @@ std::vector<Placed> DetailSet::scatter(const Grid& grounds, const std::vector<Gr
         const auto lottery = [&](int x, int y, int wx, int wy, int hangs, uint64_t pick, int side) {
             const std::string_view on = material(x, y);
             const int64_t lot = static_cast<int64_t>((pick >> 8) % 1000) * 1024 * 1024;
+            // (as top-down: where the plants want more of the place than is left, each has its share of it)
+            const std::size_t dress = hangs == 0 && on == "soil" ? detail::kInGrass : detail::kBare;
+            int64_t small = 0;
+            for (std::size_t k = 0; k < rules.size(); ++k) {
+                const KindRule& rule = rules[k];
+                want[k] = 0;
+                if (rule.hangs != hangs || !listed(rule.on, on) || of[k * detail::kDressCount + dress].empty()) continue;
+                want[k] = static_cast<int64_t>(per_mille[k]) * scale * share(rule, low[k], seed, wx, wy, drift_cell);
+                if (rule.family == 0) small += want[k];
+                reach_here[k] = reach[k * detail::kDressCount + dress];
+            }
+            share_the_stand(want, family, reach_here, kRoom - small);
             int64_t sum = 0;
             for (std::size_t k = 0; k < rules.size(); ++k) {
                 const KindRule& rule = rules[k];
                 if (rule.hangs != hangs || !listed(rule.on, on)) continue;
                 // (what stands on soil stands in its turf)
-                const std::vector<int>& choice = of[k * detail::kDressCount + (hangs == 0 && on == "soil" ? detail::kInGrass : detail::kBare)];
+                const std::vector<int>& choice = of[k * detail::kDressCount + dress];
                 if (choice.empty()) continue;
-                sum += static_cast<int64_t>(per_mille[k]) * scale * share(rule, low[k], seed, wx, wy, drift_cell);
+                sum += want[k];
                 if (lot >= sum) continue;
                 const int which = choice[static_cast<std::size_t>((pick >> 24) % choice.size())];
                 const Made& m = made[static_cast<std::size_t>(which)];

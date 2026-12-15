@@ -64,7 +64,9 @@ Level level_of(const Clump& c) {
     // so that its clumps still show their tones)
     static const uint8_t kWhiteTones[kLevelCount] = {1, 2, 3, 4, 5, 6, 8};
     if (role == PlantRole::white) return Level{kWhite, kWhiteTones[level]};
-    return Level{flower_ramp(role), static_cast<uint8_t>(2 + level)};
+    if (role == PlantRole::yellow || role == PlantRole::pink || role == PlantRole::violet || role == PlantRole::red) return Level{flower_ramp(role), static_cast<uint8_t>(2 + level)};
+    // (any other colour: one ramp, its steps; what glows, a step brighter at dusk)
+    return Level{role_ramps(role).plain, static_cast<uint8_t>(std::min(8, 2 + level + (c.lit ? 1 : 0)))};
 }
 
 const double kFlat = 1.2;  // a clump is this much wider than high
@@ -373,7 +375,8 @@ Crown lay_crown(int w, int h, std::vector<Clump> clumps) {
 // two steps, two tones darker and then one, on the bough below and to the
 // right of it, and its rim is a tone lighter where it faces the light over a
 // lower one. The rim of the whole crown is dark where it turns from the light.
-void draw_crown(Sprite& s, const Crown& k, FeatureRng r, const Style& style, const Grid* before) {
+void draw_crown(Sprite& s, const Crown& k, FeatureRng r, const Style& style, const Grid* before, bool dusk) {
+    (void)dusk;  // (what glows is marked so on its clumps)
     const auto clump_at = [&](int x, int y) -> const Clump* { return k.at(x, y) < 0 ? nullptr : &k.clumps[static_cast<std::size_t>(k.at(x, y))]; };
     for (int y = 0; y < k.h; ++y)
         for (int x = 0; x < k.w; ++x) {
@@ -459,7 +462,7 @@ void draw_crown(Sprite& s, const Crown& k, FeatureRng r, const Style& style, con
 // back to front. In the snow, snow lies on every tier: white on the boughs
 // in the light, blue on those in shade; the ends of the boughs hang out from
 // under it, and so does what lies in the shadow of the tier above.
-void draw_tiers(const Scale& S, Sprite& s, Grid& body, FeatureRng r, const std::vector<TierShape>& tiers, int first, PlantRole role, double sag, const Style& style, bool snowy) {
+void draw_tiers(const Scale& S, Sprite& s, Grid& body, FeatureRng r, const std::vector<TierShape>& tiers, int first, PlantRole role, double sag, const Style& style, bool snowy, bool dusk) {
     const int W = s.w(), H = s.h(), count = static_cast<int>(tiers.size());
     Grid mine(W, H);   // 1 + the tier that shows at a pixel
     Grid part(W, H);   // of a bough: 1 its end, 2 the gap beside it, 3 the rim of a plate, 0 the rest
@@ -535,8 +538,13 @@ void draw_tiers(const Scale& S, Sprite& s, Grid& body, FeatureRng r, const std::
             body.at(x, y) = static_cast<uint8_t>(std::min(255, first + me));
             const auto over = [&](int dx, int dy) { return mine.open(x + dx, y + dy) != 0 && mine.open(x + dx, y + dy) < me; };  // a tier above this one
             const int facing = shade.at(x, y);
+            const bool flower = role == PlantRole::yellow || role == PlantRole::pink || role == PlantRole::violet || role == PlantRole::red;
+            // (any other colour: one ramp; what glows is lit from inside, its boughs bright all round, brighter at dusk)
+            const Level other = role == PlantRole::glow ? Level{role_ramps(role).plain, static_cast<uint8_t>(std::min(8, 7 - facing / 2 + (dusk ? 1 : 0)))}
+                                                        : Level{role_ramps(role).plain, static_cast<uint8_t>(7 - facing)};
             const Level level = role == PlantRole::needle ? kNeedleBough[facing]
-                                : (role == PlantRole::leaf ? kLeafBough[facing] : (role == PlantRole::white ? kWhiteBough[facing] : Level{flower_ramp(role), static_cast<uint8_t>(7 - facing)}));
+                                : (role == PlantRole::leaf ? kLeafBough[facing]
+                                                           : (role == PlantRole::white ? kWhiteBough[facing] : (flower ? Level{flower_ramp(role), static_cast<uint8_t>(7 - facing)} : other)));
             int tone = level.tone;
             if (over(0, -1) || over(-1, -1)) tone -= 2;       // in the shadow of the tier above
             else if (!S.small() && (over(0, -2) || over(-1, -2) || over(-2, -2))) tone -= 1;
@@ -709,12 +717,51 @@ void draw_wild(const Scale& S, Sprite& s, Grid& mine, const Grid& g, int x, int 
         }
 }
 
-uint8_t bark_ramp(PlantRole role) { return role == PlantRole::pine_bark ? kBarkPine : (role == PlantRole::pale_bark ? kBarkPale : kBark); }
+uint8_t bark_ramp(PlantRole role) {
+    if (role == PlantRole::bark || role == PlantRole::pine_bark || role == PlantRole::pale_bark) return role == PlantRole::pine_bark ? kBarkPine : (role == PlantRole::pale_bark ? kBarkPale : kBark);
+    return role_ramps(role).plain;  // (a body of any other colour)
+}
+
+RoleRamps role_ramps(PlantRole role) {
+    switch (role) {
+        case PlantRole::leaf: return {kLeafDeep, kLeaf, kLeafLit};
+        case PlantRole::needle: return {kNeedle, kNeedle, kNeedleLit};
+        case PlantRole::bark: return {kBark, kBark, kBark};
+        case PlantRole::pine_bark: return {kBarkPine, kBarkPine, kBarkPine};
+        case PlantRole::pale_bark: return {kBarkPale, kBarkPale, kBarkPale};
+        case PlantRole::fruit: return {kFruit, kFruit, kFruit};
+        case PlantRole::white: return {kWhite, kWhite, kWhite};
+        case PlantRole::yellow: return {kYellow, kYellow, kYellow};
+        case PlantRole::pink: return {kPink, kPink, kPink};
+        case PlantRole::violet: return {kViolet, kViolet, kViolet};
+        case PlantRole::red: return {kRed, kRed, kRed};
+        case PlantRole::glow: return {kGlow, kGlow, kGlow};
+        case PlantRole::crystal: return {kCrystal, kCrystal, kCrystal};
+        case PlantRole::flesh: return {kFlesh, kFlesh, kFlesh};
+        default: return {kMoss, kMoss, kMoss};
+    }
+}
+
+Ink role_ink(PlantRole role, int band, uint8_t kind) {
+    const int b = std::clamp(band, 1, 8);
+    const RoleRamps r = role_ramps(role);
+    if (role == PlantRole::leaf) {
+        // the hue turns with the light, as the clumps of a mass do
+        if (b <= 3) return Ink{r.shade, static_cast<uint8_t>(b + 1), kind};
+        if (b <= 5) return Ink{r.plain, static_cast<uint8_t>(b), kind};
+        return Ink{r.sun, static_cast<uint8_t>(b), kind};
+    }
+    if (role == PlantRole::needle) return Ink{b >= 6 ? r.sun : r.plain, static_cast<uint8_t>(b), kind};
+    // (the light tones of the white ramp lie close together: its steps lower on it)
+    if (role == PlantRole::white) return Ink{r.plain, static_cast<uint8_t>(b == 8 ? 8 : std::max(1, b - 1)), kind};
+    return Ink{r.plain, static_cast<uint8_t>(b), kind};
+}
 
 Ink tier_inside(PlantRole role) {
     if (role == PlantRole::needle) return Ink{kNeedle, 2, kTop};
     if (role == PlantRole::leaf) return Ink{kLeafDeep, 3, kTop};
-    return Ink{flower_ramp(role), 2, kTop};
+    if (role == PlantRole::white || role == PlantRole::yellow || role == PlantRole::pink || role == PlantRole::violet || role == PlantRole::red) return Ink{flower_ramp(role), 2, kTop};
+    return Ink{role_ramps(role).plain, 2, kTop};
 }
 
 }  // namespace spritegen::tiles::detail

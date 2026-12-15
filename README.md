@@ -1097,15 +1097,19 @@ says of it.
 
 A plant of the detail layer is not a drawing of its own. It is a record in
 text: a skeleton that bears parts. The code keeps a kit of parts that are
-drawn well (stems and arms painted as tapering strokes of bark, masses of
-leaf clusters, tiers of boughs, fruit); a record says which of them a
-species has, how many, where, and in what proportions. A record is written
-by hand or drawn from a seed, and nothing in it has to be a plant that
-exists: a stem wound as a spring, arms that turn up at a right angle, a
-perfect fork, a crown that is a cube, a closed ring of leaf, an arch that
-comes back to the ground, a cage of bare arcs over a low bush. Fifty species
-are built in. Four of them are the known kinds (`tree`, `pine`, `bare tree`,
-`bush`), which are records like the others.
+drawn well (stems and arms painted as tapering strokes or built as solids
+with a cross-section; masses of leaf clusters, tiers of boughs, caps,
+shelves, plates, pods, tubes, bells, spikes, orbs of threads; feet, marks,
+fruit); a record says which of them a species has, how many, where, in what
+proportions and in what colours. A record is written by hand or drawn from a
+seed, and nothing in it has to be a plant that exists, nor a tree: a stem
+wound as a spring, a perfect fork, a crown that is a cube, a closed ring of
+leaf, a cage of bare arcs over a low bush; a giant fungus, a stack of caps, a
+fluted column with square arms, a chain of pads, organ tubes, a cluster of
+crystals with no stem, a stump that glows inside, a round body that floats
+over the ground with its tentacles hanging. Seventy-four species are built
+in. Four of them are the known kinds (`tree`, `pine`, `bare tree`, `bush`),
+which are records like the others.
 
 ![The built-in species: a small, a middle and a large individual of each, at 32 pixels and at 16 shown twice as large](docs/tiles/flora.png)
 
@@ -1124,11 +1128,28 @@ drawn.
   the picture and shows half as long, and a wheel of level arms shows its
   tips on an ellipse twice as wide as tall; from the side, where depth does
   not show.
-* **Stems**: one, or several from one foot that lean apart. A stem runs
+* **Stems**: one, or several from one foot that lean apart; or none (height
+  0: what the plant bears stands on the ground itself). A stem runs
   straight, leans, bows, swings in waves, steps in a zigzag, winds as a
   spiral that passes before and behind its axis, or comes back to the ground
-  as an arch. It tapers, may swell (low: a bottle; at its top: a club), and
-  may have joints, rings across it at even steps.
+  as an arch. Its girth runs from a thread to more than a tile (it may be
+  thicker than it is tall); it tapers, may swell (low: a bottle; at its top:
+  a club), may have joints, and may run as beads (a chain of balls or of
+  spindles), as drums (a stack, each narrower or wider than the one below,
+  their tops showing), with a waist (an hourglass) or as a club.
+* **Bodies that are not trunks**: a stem has a cross-section (round,
+  square, flat, a ribbon or a board that may twist as it rises, ribbed, a
+  star of ribs as a column cactus has, hollow, a tube open at its top, its
+  dark inside and light rim showing) and a top (as a stroke ends, round,
+  flat, open: a cup). Or it is a chain of flat pads, each grown from the
+  upper edge of the one below, alone or forking. Arms have a cross-section
+  of their own. A body that a stroke cannot show (square, flat, ribbed,
+  hollow, beads, drums, a top that is not a point; and every pad) is built as
+  a solid where it is three pixels thick at least; a thinner one is painted.
+* **Feet**: roots (plain), flared, fins (buttresses), stilts (thin roots
+  that arch from a way up the stem out and down to the ground around; the
+  stem below them is gone), a bulb, a mound; or none at all: the plant
+  floats a given gap over the ground, its shadow below it.
 * **Arms**: none; a wheel from the top; whorls up the stem; alternately to
   the left and the right; a fork in two, again and again, by one angle and
   one shrink; or wild limbs grown by diffusion-limited aggregation, as the
@@ -1146,8 +1167,25 @@ drawn.
   tone across their width, light on the side of the light, with streaks of
   bark along them or rings at their joints; the far ones first. A stem
   stands on roots.
-* A plant **bears** up to three parts, each at a place: on the top of each
-  stem, at the tips of the arms, along the arms, or around the stem. A
+* **Solids** (bodies with a cross-section, pads, the parts of the other
+  kinds, fins, bulbs and mounds) are surfaces: a cross-section swept along a
+  path, its radius running as the kind says, sampled finer than a pixel. A
+  sample is put where it is nearer the viewer than what is drawn there, by
+  the painter's own depth of every pixel (the one the painted limbs keep),
+  so a limb before a cap hides it and a cap before a limb hides that,
+  whatever was drawn first; tiers and masses come after, by the same depth.
+  When all are put, each pixel is shaded from the normal of what shows
+  there, in the bands of the one light from the north-west above (as the
+  buildings and objects are), so that a flat face is one tone; the inside of
+  a hollow dark, its rim light. (The class `Solids` of the buildings casts
+  its rays from the ground, which the side view, where depth does not show,
+  has none of, and its shapes are upright or straight, where a stem bows,
+  waves and winds: the plants have a sampler of their own in
+  `flora_solids.cpp`.)
+* A plant **bears** up to six parts (the generator writes three), each at a
+  place: on the top of each stem, at the tips of the arms, along the arms,
+  around the stem, on the ground around the foot, or hanging under the tips
+  (and under what sits there). A
   **mass** is a body of leaf clusters whose outline is a superellipse: a
   star of four points, a diamond, round, or a square with round corners;
   wider than tall or taller than wide; cut flat below or above; hollow, as a
@@ -1155,16 +1193,47 @@ drawn.
   flat plates of leaf, in a profile (cone, column, lens, funnel, hourglass),
   close as in a pine or spaced so that the stem shows between them. All the
   masses of a plant are laid and lit together, the nearer over the farther,
-  and they shade the limbs under and behind them. **Fruit** sits in the
-  masses, on the tiers of a plant without masses, or at the ends of bare
-  limbs. A plant may bear nothing at all.
-* A part names its colour by its role (leaf, needle, or a flower's: white,
-  yellow, pink, violet, red), and the bark names its own (bark, pine bark,
-  pale bark). The biome paints the roles, so a species belongs to whatever
-  biome grows it.
+  and they shade the limbs under and behind them. The **other kinds** are
+  solids: a **cap** (a dome, a disc, a bell, a cone, a funnel open above, an
+  umbrella with a brim; its rim turned under, in shade), a **shelf** (a half
+  disc that stands out from a stem, on one side, alternately or in a
+  spiral), a **plate** (a level disc: a table on a tip), a **pod** (a ball,
+  an egg, a drop, a spindle, sitting on its place or hanging from it), a
+  **tube** (upright and open above, straight or widening to a trumpet; a
+  cluster of them of other heights), a **bell** (a tube that hangs mouth
+  down, flared), a **spike** (a prism of three to eight faces with a point:
+  alone, in a fan, or a burst in all directions, a star) and an **orb of
+  threads** (thin rays from a point with a dot at the end of each: a seed
+  head as large as a crown). Caps and plates around a stem are threaded on
+  it: a stack. Any part may float a gap off what carries it. **Fruit** sits
+  in the masses, on the tiers of a plant without masses, or at the ends of
+  bare limbs. A plant may bear nothing at all.
+* **Marks** lie on a body or on a part, in a colour of their own: streaks,
+  rings, scales, spots, ribs, bands, thorns (short spikes on the outline),
+  veins. Where a mark has a layout, an automaton decides it: bands by an
+  elementary rule (cells along the body, a band round it where a cell is set
+  after a few steps), spots by a rule that grows a cell beside each seed and
+  a majority rule that rounds them, veins by aggregation from the foot. On
+  small tiles their cells are larger: fewer, larger features.
+* **Any colour on anything**: a body, a part, a mark, a foot and fruit each
+  name a role: leaf, needle, bark, pine bark, pale bark, fruit, a flower's
+  (white, yellow, pink, violet, red), and four that are no tree's: **glow**
+  (lit from inside: brightest where it faces the viewer, banded toward its
+  rim, a step brighter at dusk, in a biome whose lamps are lit, and shaded
+  by nothing), **crystal** (hard facets: each face one tone by its angle to
+  the light, a highlight on its edges toward the light; a round crystal is
+  cut into facets), **flesh** (the caps and bodies of fungi) and **moss**.
+  The biome paints the roles, so a species belongs to whatever biome grows
+  it. The four new ones come from stuffs a biome already turns: glow from
+  the flowers (`bloom`), lightened to a light; crystal from `ice`; flesh from
+  `earth`, pale; moss is the moss's. So a biome of one's own paints them, and
+  a generated biome, whose scheme turns every stuff, paints them with its
+  scheme: glow with its accent, crystal with the hue of its water, flesh with
+  that of its soil, moss with its greens.
 * Shadows fall by the light of the poles, in two steps, from the heights of
-  the limbs, the masses and the tiers. From the side nothing is cast on the
-  ground.
+  the limbs, the masses, the tiers and the solids. A cap, a plate or a shelf
+  shades what lies under it, as leaves and tiers do. From the side nothing
+  is cast on the ground. What floats casts its shadow from where it floats.
 
 **A record.** In the format of the biomes and archetypes (`define ... end`,
 `note`, `like NAME` first), read and written by the same reader and writer:
@@ -1186,24 +1255,31 @@ end
 ```
 
 The lines of a plant, in any order but `like`, each at most once but `bears`
-(up to three). What a record does not say is as in the last column:
+(up to six). What a record does not say is as in the last column:
 
 | line | what it says | if left out |
 | --- | --- | --- |
 | `note TEXT` | what it is, in a sentence; it changes nothing | |
 | `like NAME` | first, if at all: it starts as a copy of that plant (built in, `generated-N`, or defined before it), and the lines after it change the copy; a `bears` line of its own takes the place of all the parts copied | |
 | `habit tree` or `shrub` | whether it stands among the trees (nothing small is put behind it, and in side view it wants the open sky) or among the bushes. A style weighs a plant by what it is: a shrub with the bushes (the knob `bushes`), a tree that bears tiers with the conifers (`conifers`), the others with the trees | `tree` |
-| `height LO [HI]` | how tall a stem is, from foot to top, 0.05 to 3.2 tiles; the eight individuals spread over the range, and every other size of the record is that of an individual in the middle of it and goes with the height | 1.2 |
+| `height LO [HI]` | how tall a stem is, from foot to top, 0 to 3.2 tiles; the eight individuals spread over the range, and every other size of the record is that of an individual in the middle of it and goes with the height. `height 0`: no stem; what it bears stands on the ground itself (and its individuals are smaller and larger all the same) | 1.2 |
 | `stems N [M] [spread S]` | N to M stems from one foot, nine at most, whose tops stand up to S tiles from the middle; the first is the tallest. Arches from one foot run each in its own direction | 1 |
-| `stem girth G [taper T] [swell AT BY] [joints N]` | the stem: its width at the foot (0.02 to 1.5 tiles: from a thread to a trunk as thick as the plant); how much of it it has lost at its top; a swelling AT that share of its height, where it is 1 + BY times as thick; N joints (to 24) | girth 0.14, taper 0.3 |
+| `stem girth G [taper T] [swell AT BY] [joints N] [RUN]` | the stem: its width at the foot (0.02 to 2 tiles: from a thread to more than a tile); how much of it it has lost at its top; a swelling AT that share of its height, where it is 1 + BY times as thick; N joints (to 24); and how its girth runs beyond that, one of: `beads N [spindles]` (a chain of N balls or spindles, 2 to 24), `drums N [by K]` (a stack of N drums, to 16, each K times as wide as the one below, 0.5 to 1.5, their tops showing), `waist K` (K as wide in its middle), `club K` (K times as thick at its top, to 5) | girth 0.14, taper 0.3 |
+| `section KIND ...` | the cross-section of the stem: `round`; `square` (a corner toward the viewer); `flat [thin K] [twist T]` (a ribbon or a board K as thick as wide, twisting T turns as it rises, -4 to 4); `ribbed N [deep D]` (a star of N ribs, 3 to 16, grooves D deep); `hollow [K] [inside COLOUR]` (a tube, K of its girth open, its inside dark or of a colour of its own); `pads N [fork] [thick K]` (a chain of N flat pads, to 8, each grown from the edge of the one below; with `fork`, two from each, N levels to 5) | `round` |
+| `top point` | how a stem ends: `point` (as a stroke ends; a solid narrows to a point), `round`, `flat`, `open` (a cup; a hollow stem is always open) | `point` |
+| `foot plain` | how it stands: `plain` (roots), `flared [K]` (1 + K times as thick at the ground), `fins N [tall H]` (2 to 12 buttresses), `stilts N [from F]` (2 to 16 thin roots that arch from F of the way up out and down to the ground; the stem below them is gone), `bulb [K]` (K times as wide as the stem), `mound [K]` (K tiles wide), `floats GAP` (no foot: it floats GAP tiles over the ground); then `of COLOUR` for what the foot adds | `plain` |
 | `course straight` | how the stem runs; or one of: `lean BY` (its top stands BY of its height aside), `bow BY` (its middle does, and the top comes back over the foot), `wavy BY [bends N]`, `zigzag BY [bends N]`, `spiral BY [turns N]` (to ten turns), `arch SPAN` (it comes back to the ground SPAN tiles away, 0.1 to 3.5; its height is that of its crest) | `straight` |
-| `arms none` | no arms; or one of: `top N [M] long L [HOW]` (a wheel of N to M arms, 16 at most, from the top of the stem, each L tiles long), `whorls W [W2] of N [M] long L [from F] [shrink K] [HOW]` (W whorls, 8 at most, up the stem from the share F of its height, each a wheel of N arms, 12 at most, each next whorl K times as long), `alternate N [M] long L [from F] [shrink K] [HOW]` (N arms, 16 at most, to the left and the right in turn), `fork LEVELS long L angle A [shrink K]` (the stem forks in two at its top, A degrees to each side, and each arm forks again, six levels at most), `wild long L wide W` (limbs grown in a field L tall and W to each side: no two alike). `HOW` an arm leaves the stem: `rise DEGREES` (-80 to 89; below 0 it runs down and out), `level`, `droop D [crest C]` (it rises to a crest C of its length high, then hangs D of its length below where it starts), `square [up U]` (out level, then straight up U tiles) | `none` |
+| `arms none` | no arms; or one of: `top N [M] long L [HOW]` (a wheel of N to M arms, 16 at most, from the top of the stem, each L tiles long), `whorls W [W2] of N [M] long L [from F] [shrink K] [HOW]` (W whorls, 8 at most, up the stem from the share F of its height, each a wheel of N arms, 12 at most, each next whorl K times as long), `alternate N [M] long L [from F] [shrink K] [HOW]` (N arms, 16 at most, to the left and the right in turn), `fork LEVELS long L angle A [shrink K]` (the stem forks in two at its top, A degrees to each side, and each arm forks again, six levels at most), `wild long L wide W` (limbs grown in a field L tall and W to each side: no two alike). `HOW` an arm leaves the stem: `rise DEGREES` (-80 to 89; below 0 it runs down and out), `level`, `droop D [crest C]` (it rises to a crest C of its length high, then hangs D of its length below where it starts), `square [up U]` (out level, then straight up U tiles). Last, `section KIND ...`: the cross-section of the arms, as the stem's (not pads) | `none` |
 | `order K` | how strict the growth is: 1 strict, 0 wild (see above) | 1 |
 | `bears mass WHERE wide W tall H ... of COLOUR` | a mass of leaf clusters, W wide and H tall (0.05 to 3 tiles each), with any of: `deep D` (as deep as wide if it does not say), `shape S` (the exponent of its outline, 0.6 to 10: below 1 a star, 1 a diamond, 2 round, 4 and more a square), `flat below B` and `flat above A` (cut off so far from its middle, in shares of half its height), `hollow K` (open in its middle over K of its width: a closed ring) with `open SIDE [G]` (open to `below`, `above`, `left` or `right` over G of its round: a horseshoe, a crescent), `shrink K` (of several up a stem or out an arm, each K times the size of the one before) | |
 | `bears tiers WHERE wide W ... of COLOUR` | tiers of boughs, the widest W wide, with any of: `tall H` (how tall a stack over a top or a tip stands, or one tier on an arm is), `profile cone`, `column`, `lens`, `funnel` or `hourglass`, `spaced G` (G of each step is bare stem between two tiers), `plates` (flat plates of leaf, not boughs that end in points) | profile `cone`, close |
+| `bears KIND WHERE [N [M]] wide W ... of COLOUR` | a part of the other kinds, each a solid, N to M at the place (to 24): `cap` (`dome`, `disc`, `bell`, `cone`, `funnel`, `umbrella`), `shelf` (`alternate`, `side`, `spiral`), `plate`, `pod` (`ball`, `egg`, `drop`, `spindle`; `hangs`), `tube` (`straight`, `trumpet`), `bell`, `spike` (`single`, `fan`, `burst`; `faces N`, 3 to 8; its length is `long L`), `orb` (`rays N`, 3 to 64); W wide and `tall H` (left out: by the kind, a cap half as tall as wide, a tube three times), `deep D`, `shrink K` | the first form; H by the kind |
+| `... float G` | any part floats G tiles (to 2) off what carries it: up from a top, out from a tip, down from what it hangs under | 0 |
+| `... marks KIND [N] in COLOUR` | a mark on a part, as on the body (`marks` below) | none |
 | `bears nothing` | it bears no parts (which takes away those that `like` brought) | |
-| `fruit N [on K] of COLOUR` | N fruit (1 to 24, on tiles of 32; fewer on smaller ones) on K of the eight individuals; `fruit` or a flower's colour | none |
-| `bark streaks` or `plain`, `of COLOUR` | the bark of its limbs: `bark`, `pine bark` or `pale bark` | `streaks of bark` |
+| `fruit N [on K] of COLOUR` | N fruit (1 to 24, on tiles of 32; fewer on smaller ones) on K of the eight individuals, of any colour | none |
+| `bark streaks` or `plain`, `of COLOUR` | the skin of its body (stems, arms, pads, stilts), with streaks along it or plain, of any colour: `bark`, `pine bark`, `pale bark`, or a stem of leaf, of a flower's colour, of crystal, glowing | `streaks of bark` |
+| `marks KIND [N] in COLOUR` | a mark on its body: `streaks`, `rings`, `scales`, `spots`, `ribs`, `bands`, `thorns`, `veins`; N how many (rings, bands, ribs, thorns, veins) or how dense (streaks, spots, scales), by its size if left out; `marks none` | none |
 | `on GROUNDS` | the grounds its foot may stand on, top-down: `grass`, `forest`, `dirt`, `sand`, `cracked`, `snow`. In side view it grows from the turf, and from bare earth too if it stands on dirt, sand or cracked earth | `grass forest` |
 | `thick GROUNDS` or `thick nowhere` | where it stands thick: three times as many, and nearly everywhere, not in its drifts alone | `forest` |
 | `plenty TOP [SIDE]` | how many of a thousand candidates on its ground become one of it where its drift is full, top-down and in side view | 100 140 |
@@ -1212,18 +1288,31 @@ The lines of a plant, in any order but `like`, each at most once but `bears`
 `WHERE` a part sits: `at top` (one on each stem), `at tips` (one on every
 arm that ends free), `along arms N` (N on every arm; on a drooping arm from
 its crest down, the arm running through them), `around stem N [from F]` (N
-up the stem from the share F of its height; on an arch, along its back).
-Tiers take a range, `around stem N [M]`, and the larger individuals have
-more; `at top [N [M]]` and `at tips [N [M]]` stand a stack of tiers around a
-spike. Any part may sit at any place on any skeleton: a plant without arms
-bears what sits at tips on the tops of its stems and what sits along arms
-along its stems, and wild limbs bear on their twigs.
+up the stem from the share F of its height; on an arch, along its back),
+`at foot N` (N on the ground round the foot, beyond what the foot adds),
+`under [N]` (hanging under every tip, and under what sits there, on a stalk
+if what sits there reaches below the tip). Tiers take a range, `around stem
+N [M]`, and the larger individuals have more; `at top [N [M]]` and `at tips
+[N [M]]` stand a stack of tiers around a spike, `at foot` a skirt of tiers
+round the foot. Any part may sit at any place on any skeleton, and a place
+a skeleton lacks falls back to one it has: a plant without arms bears what
+sits at tips on the tops of its stems, what sits along arms along its stems
+and what hangs under the tips under the tops; a plant without a stem bears
+what sits up the stem round its foot; wild limbs bear on their twigs. So any
+mix of the lines of two records reads and draws: a record is written one
+setting (or one part) to a line, every line readable on its own.
 
 A record is refused, with its line and the reason, only for what cannot be
-read (an unknown word, a number outside its range, a line said twice) or
-drawn: a plant whose picture would be more than 4 tiles wide or tall, or
-that would bear more than 400 parts. Nothing is refused for how it looks:
-closed rings, lone pairs, bare skeletons and parts that hide each other are
+read (an unknown word, a number outside its range, a line said twice). A
+plant whose picture would be more than 4 tiles wide or tall, or that would
+bear more than 400 parts, is set to the largest there may be as it is read,
+as the generator sets its own: its counts are lowered first, the largest of
+them by one, again and again; then all its lengths by one factor, so that
+its proportions stay. So a mix of two records is never refused for its size:
+of 120 crossings of built-in species, line by line, every one reads and
+draws, three of them set to the largest (of a thousand, every one reads and
+draws as well). Nothing is refused for how it looks: closed rings, lone
+pairs, bare skeletons, things that float and parts that hide each other are
 all plants. A plant may not take the name of a built-in one, nor a name of
 the generator (`generated-N`); a copy of such a record under its own name is
 that record and adds nothing. `tilegen flora --print` writes the built-in
@@ -1285,11 +1374,40 @@ words under the picture above):
 | `carousel` | straight | a wheel of 6, running down | a mass at top, in bloom; a mass at tips, in bloom; plates around stem (cone, spaced) |
 | `spider` | 5 stems, arch | none | a mass around stem |
 | `lyre` | straight | none | a ring open above at top |
+| `giant fungus` | waisted, round top, on a bulb; of flesh | none | an umbrella cap at top, red with white spots |
+| `cap stack` | straight, thin | none | five disc caps around the stem, each smaller: a stack |
+| `shelf tower` | ribbed (9), open top; of moss | none | seven shelves around the stem in a spiral |
+| `plate tree` | straight | a fork of 2 levels, square arms | plates at tips |
+| `lantern stalk` | bow; rings | a wheel of 6, drooping | glowing drops hanging under every tip |
+| `organ tubes` | no stem | none | nine to twelve banded tubes at top |
+| `crystal cluster` | no stem | none | a fan of crystal spikes at top; a ring of them at foot |
+| `crystal tree` | square, a point; of crystal | none | spikes around the stem; a spike at top |
+| `star stalk` | straight, thin | none | a burst of three-sided spikes at top |
+| `bead column` | eight beads, round top; of moss; rings | none | nothing |
+| `ribbed column` | ribbed (10), round top; of leaf; thorns | 1 whorl of 3, square, square arms | nothing |
+| `pad chain` | pads (3 levels, forking); of leaf; spots | none | eggs at tips |
+| `glow stump` | hollow, glowing inside; on fins | none | shelves around the stem, alternately |
+| `stilt crown` | on eight stilts | none | a mass at top that floats over it |
+| `ribbon` | flat, twisting two turns, wavy; violet with white veins | none | a pod at top |
+| `seed orb` | straight, thin | none | an orb of 28 threads at top |
+| `bulb bell` | bow, thin; on a bulb of moss | none | a bell at top |
+| `drum tower` | five square drums, flat top; scales | none | a plate at top |
+| `funnel cup` | a club, flat top; of leaf; ribs | none | a banded funnel cap at top; spindles of fruit at foot |
+| `drifter` | round top, floating; of flesh, veined with glow | a wheel of 7, drooping | glowing balls at tips |
+| `cap patch` | no stem, on a mound of moss | none | dome caps at foot; a glowing spindle floating at top |
+| `thorn whip` | 4 stems, bow, thin; thorns | none | drops at top |
+| `trumpet tree` | flared; streaks | 4 alternate, level | trumpets along arms |
+| `cone hat` | jointed | a wheel of 3, level | a cone cap at top; bell caps at tips |
 
 Between them they use every course, every way of branching and every way an
-arm leaves the stem, masses and tiers at every place, every profile of
-tiers, closed rings and rings open to the side, below and above, and nine
-skeletons that bear nothing.
+arm leaves the stem, every kind of part and every place (26 of the 60 pairs
+of a kind and a place; the kit below shows all of them), every profile of
+tiers, closed rings and rings open to the side, below and above, eleven
+skeletons that bear nothing; every section, run of the girth, top, foot and
+mark, every colour, plants without a stem and plants (and parts) that
+float.
+
+![The kit of plants: every kind of part at every place, the forms of the parts, every body, foot and mark, and every colour; at 32 pixels, at 16 shown twice as large, and from the side](docs/tiles/flora_parts.png)
 
 **A biome grows species.** A biome record names its plants (here the
 sample's biome, with four of its lines):
@@ -1314,59 +1432,96 @@ works for a species as for any other kind of thing. A biome record carries
 the records of the plants of one's own that it grows, so a registered biome
 is complete in itself, and a map written out carries the plants it needs
 (the built-in ones and those of seeds are known everywhere and are not
-written). A wood holds only so many plants: where it is full, the species
-named first take the room, so a biome of many species gives each a small
-share. `--archetypes FILE` brings plants as it brings biomes, and a map may
-define them among its lines (`define plant ... end`).
+written). `--archetypes FILE` brings plants as it brings biomes, and a map
+may define them among its lines (`define plant ... end`).
+
+**A wood shows all its species.** A place of the map is a candidate for one
+thing: the small things first (stones, grass, flowers), then the plants. In
+a full stand, where the plants that may stand at a place want more of it
+than the small things leave, each plant gets its part of what is left by
+its part of what is wanted (its plenty, times its share), weighed by the
+room it takes against the others there (a broad plant loses more of its
+candidates to those in its way, so it gets more of them), and plants are of
+one order, whatever their habit: where two want the same room, neither a
+tree nor a shrub wins by being one. So a species named last, a broad one or
+a shrub among trees stands about as often as its share says. Where the
+plants want no more than is left, nothing changes. Twenty species that want
+the same in one wood stand between 8 and 31 times each on the woods of
+three seeds (16 to a species), named in either order, and one with a share
+of three stands about three times as often: 41 times, where it stands 14
+times with a share of one (`flora_stand`).
 
 `docs/tiles/flora_sample.txt` holds three plants of one's own (`coral`,
 like the fork tree and in pink bloom; `lantern`, a club of a stem with a
 square crown on square arms; `diamond bush`) and the biome `strange`, which
-grows them with seventeen of the built-in species and three from seeds. The
-woods in it:
+grows them with eighteen of the built-in species (fourteen of them plants
+that are no trees) and three from seeds. The woods in it:
 
 ![The woods in a biome that grows species of its own](docs/tiles/strange_woods.png)
 
 **From a seed.** `generated-N` is the plant that the seed N makes: a biome
 may say `grows generated-17`, and `tilegen flora --print generated-17`
 writes its record, ready to edit and keep under a name of one's own. The
-generator draws from everything the model can draw. There is no table of
-which parts suit which skeleton and no rule of form yet: a habit, a course,
-a way of branching and how the arms leave the stem are each drawn alone;
-then none to three parts, each of either kind at any of the four places;
-then every number of every setting over its whole range, four times in five
-within its usual part, else anywhere in the range or at one of its ends. So
-the seeds run from crystal order to a tangle and from a thread of a stem to
-a trunk as thick as the plant, with closed rings, bare skeletons, lone pairs
-and parts that hide each other among them. A plant has a size of its own
-(the larger of the width and the height of its largest individual: half a
-tile to nearly four tiles, mostly one to two and a half; a shrub a third of
-a tile to two, mostly a half to one), to which all its lengths are set by
-one factor, so that the proportions drawn stay. The note
-says in words what came out ("a spiral jointed stem, loosely grown, four to
-seven spaced plates in a column along the stem").
+generator draws from everything the model can draw, at full range. There is
+no table of which parts suit which skeleton: a habit, a course, a way of
+branching, how the arms leave the stem, a section of the stem and of its
+arms, a run of its girth, a top, a foot, a mark and a colour of its body are
+each drawn alone (now and then no stem at all, or a plant that floats); then
+none to three parts, each of any of the ten kinds at any of the six places,
+in any form and any colour, with a mark of any kind or none, floating off
+its place now and then; then every number of every setting over its whole
+range, four times in five within its usual part, else anywhere in the range
+or at one of its ends. A plant has a size of its own (the larger of the
+width and the height of its largest individual: half a tile to nearly four
+tiles, mostly one to two and a half; a shrub a third of a tile to two,
+mostly a half to one), to which all its lengths are set by one factor, so
+that the proportions drawn stay. The note says in words what came out ("a
+zigzag square club-headed stem, on four stilts of crystal, three whorls of
+five drooping arms, grown as a tangle, bare").
 
-Nothing is drawn again for how it looks. A record is drawn again, from a
-fork of its seed, only if it is broken: on tiles of 16, 24 or 32 pixels, in
-one of the views, nothing is drawn of an individual, it falls into pieces or
-does not stand on its foot, a limb is lost, or its picture is larger than 4
-tiles. Of the seeds 1 to 1200 none is. Over the seeds 1 to 200 every course
-comes 24 to 35 times, every way of branching 27 to 39 times and each of the
-eight kinds of part and place 20 to 61 times; 21 plants bear nothing, 24
-masses are closed rings and 20 are open to a side, 98 plants grow in strict
-order and 39 are tangles; there are 190 different combinations of course,
-branching and parts, and the commonest comes twice.
+Nothing is drawn again for how it looks: not for being unlike a plant,
+bare, busy, lopsided, a pair, a closed ring or hard to name. A record is
+drawn again, from a fork of its seed, only if it is technically broken: a
+picture with nothing in it, or one larger than the detail layer places (4
+tiles), on tiles of 16, 24 or 32 pixels in one of the views. Over the seeds
+1 to 400, one is drawn again (the first draw of the seed 271 had no stem,
+no arms and nothing to bear but fruit, which then has nowhere to hang: an
+empty picture); 26 have no stem, 39 float and 69 parts float off their
+places, 52 bear nothing, 200 grow in strict order and 61 are tangles; every
+value of every setting occurs (every section, run, top, foot and mark, every
+colour of a body, a part and a mark, every kind of part at every place and
+in every form), and of the 228 combinations of a body, a way of branching
+and a first part the commonest comes 7 times.
 
-![Plants from the seeds 1 to 24, with their notes](docs/tiles/flora_generated.png)
+![Plants from the seeds 1 to 40, with their notes](docs/tiles/flora_generated.png)
 
-Its limits for now. The parts are the two that exist, masses and tiers, in
-today's leaf and wood; caps, pods, fronds and spikes are not made yet. There
-are no rules of form: every setting is drawn alone, so that many seeds give
-a low mound or a plant whose parts hide each other, and the species of a
-biome are not yet made to belong together. The small growth (grass, flowers,
-mushrooms) is as it was. The limbs of `arms wild` are grown on the grid of
-pixels, so such a plant has other limbs, and a few more or fewer parts on
-them, on tiles of another size.
+**Leanings.** The generator can be steered toward a theme by the leanings
+of a world (`leanings.hpp`): six numbers from 0 to 1 (round, tall, heavy,
+ornate, order, glow) and how strongly they pull. Every option of every
+choice has a place on the axes it means something on (a cap or a pod is
+round, a spike or a square section angular; whorls and perfect forks are
+ordered, wild limbs wild; a thread is light and a bulb heavy; marks and many
+parts are ornate; the glow role glows), and its weight is multiplied by
+exp(4 pull (closeness - 0.5)); a number that means something on an axis (a
+height on tall, a girth on heavy, a count of marks or parts on ornate) is
+pushed toward the leaning by 0.8 pull of the way. No weight becomes 0 and
+both ends of every range stay reachable, so a theme moves the odds and
+never removes a form; at pull 0 the generator draws what it draws without
+leanings, to the bit. The worlds round sets the leanings of a seed, so that
+its plants, buildings and things belong together; `tilegen flora --generate
+A-B --lean R T H O G P PULL` draws plants with leanings of one's own.
+
+![Four themes: the species of eight seeds drawn with four sets of leanings far apart](docs/tiles/flora_themes.png)
+
+![The woods in a generated biome: six species of one theme beside six without leanings](docs/tiles/theme_woods.png)
+
+Its limits for now. Fronds, blades, hanging threads, fans and membranes
+between arms are not made yet, and growth written as rewriting rules is not
+either (both come next). The small growth (grass, flowers, mushrooms) is as
+it was. The limbs of `arms wild` are grown on the grid of pixels, so such a
+plant has other limbs, and a few more or fewer parts on them, on tiles of
+another size. A body thinner than three pixels is painted as a stroke, so a
+thin square or hollow stem shows as round on small tiles.
 
 **`tilegen flora`** writes a sheet of every species known (built in, and of
 the files given with `--archetypes`): eight individuals of each, top-down
@@ -1377,21 +1532,27 @@ biome that grows species of its own, at 32 and at 16 pixels
 (`flora_places_strange.png`). `--generate A-B` writes a sheet of the plants
 of the seeds A to B (`flora_generated_A-B.png`: three individuals each at 32
 and at 16 pixels, with name and note) and lists them, with how many were
-drawn again. `--print` writes the built-in records with the note that
-explains every line, `--print NAME` one record, and `--check FILE` reads a
-file and says what it holds (for each plant whether every individual stands
-in one piece at every size, and what of its structure does not show at 16
-pixels, which is a measure and no fault), or why it is refused. The sheets
-take about a quarter of a minute.
+drawn again; with `--lean R T H O G P PULL` it draws them with those
+leanings (`flora_lean_A-B.png`). `--parts` writes the kit: every kind of
+part at every place on a plain stem, the forms of the parts, every body,
+foot and mark, and every colour (`flora_parts.png`). `--print` writes the
+built-in records with the note that explains every line, `--print NAME` one
+record, and `--check FILE` reads a file and says what it holds (for each
+plant whether every individual stands in one piece at every size, and what
+of its structure does not show at 16 pixels, which is a measure and no
+fault), or why it is refused. The sheets take about a quarter of a minute.
 
 In C++ (`tiles/flora.hpp`), `PlantRecord` is a species; `builtin_plants()`
-and `find_plant_record` give the built-in ones, `generate_plant(seed)` and
-`generated_plant(seed)` those of a seed; `plant_fault` says why a record
-cannot be drawn, if it cannot; `draw_plant(record, tint, seed, individual,
-view, tile, dress)` draws one individual and says what it measures (its
-foot, its room, how many limbs, masses and tiers show); `flora_of(tint)` is
-what a biome grows, and a `DetailSet` holds the individuals of each of those
-species.
+and `find_plant_record` give the built-in ones, `generate_plant(seed, lean)`
+and `generated_plant(seed)` those of a seed; `plant_fault` says why a record
+cannot be drawn, if it cannot, `plant_fit` sets one that is too large to the
+largest (as the reader does), and `plant_broken` says whether its pictures
+are empty or too large; `draw_plant(record, tint, seed, individual, view, tile,
+dress)` draws one individual and says what it measures (its foot, its room,
+how many limbs, masses, tiers and parts of the other kinds show, the pixels
+of its body, its foot, each part and its marks, whether it floats);
+`flora_of(tint)` is what a biome grows, and a `DetailSet` holds the
+individuals of each of those species.
 
 ### Buildings
 
@@ -3412,44 +3573,71 @@ that share it.
   widened ranges, that the look moves further from freedom 0 the looser it
   is, and that maps with freedom read back, bake to the map drawn whole, and
   say their freedom in the JSON.
-* Plants as records. `flora_records` reads the fifty built-in species from
+* Plants as records. `flora_records` reads the 74 built-in species from
   their text, writes each and reads it again (the same record, which draws
   the same), checks that the note before them explains every line, `like`,
   what lies at the ends of what a record can say (closed rings, lone pairs,
-  bare skeletons, a tangle, arms that run down, nine stems, three parts: all
-  of them plants), thirty-nine broken texts each refused on its line with
-  its reason, the generator's names, and that a biome grows plants, carries
-  those of one's own and reads back. `flora_whole` draws every species and
+  bare skeletons, a tangle, arms that run down, nine stems, three parts; no
+  stem with 24 spikes and 24 caps at its foot, a floating cloud, an orb
+  that floats off its stem, a chain of 24 beads on twelve fins, a fork of
+  pads, a hollow tower of sixteen drums on sixteen stilts, a twisted
+  ribbon: all of them plants), 56 broken texts each refused on its line with
+  its reason, three plants too large or with too many parts set to the
+  largest as they are read (their proportions kept), 120 records crossed
+  line by line from two built-in species that all read and draw, the
+  generator's names, and that a biome grows plants, carries those of one's
+  own and reads back; and that every value of every new line occurs among
+  the built-in species. `flora_whole` draws every species and
   individual at 16, 24 and 32 pixels, in both views and all its dresses
-  (4992 pictures): one piece that includes its foot, the foot on the lowest
-  rows of what is drawn, a clear pixel around, the same twice and another
-  for another seed, one size in tiles at every tile size within a quarter of
-  a tile, the shadow no further than the height allows and none from the
-  side, no limb thinner than a pixel and none lost, flat tones, and as many
-  masses and tiers at 16 pixels as at 32, within one (species with wild
-  limbs apart, which are grown on the pixels). `flora_kinds` tells the
-  species apart by a measure of outlines (how full the 8 by 8 cells of its
-  box are, the size of the box, the open sky that the ink encloses, the
-  share of bark): for each of the 1225 pairs of species, two individuals of
-  one are nearer than individuals of the two; the tangle, which has no
-  order, is known by being less like itself than any other species is.
-  `flora_maps` checks that maps with `grows` and with `define plant` read
-  back from their text and draw the same, that the baked map is the map
-  drawn whole, that the plants of the biome stand on the map and no others,
-  each only on the grounds of its record and drawn for the ground it stands
-  on, top-down and from the side, that a larger share gives more of a
-  plant, that nothing of the detail layer lies on a pixel a building or an
-  object keeps clear, and that every built-in species stands on a map of a
-  biome that grows it. `flora_generated` checks for the seeds 1 to 200 that
-  a seed always makes the same record, that every individual is one piece
-  on its foot inside the largest size with no limb lost, that a record
-  printed and read back draws the same, that hardly any is drawn again
-  (none is), that a species has the size the generator says (measured on
-  the plant, not on its picture), and that the space is wide: every course,
-  every way of branching and of leaving the stem, both parts at every
-  place, every profile, none to three parts, closed rings and rings open to
-  every side, bare skeletons, lone pairs, strict order and tangles, and the
-  ends of the ranges all occur, and no combination takes more than a fifth.
+  (7344 pictures): one piece that includes its foot (or, for what floats,
+  held to it), the foot on the lowest rows of what is drawn, a clear pixel
+  around, the same twice and another for another seed, one size in tiles at
+  every tile size within a quarter of a tile, the shadow no further than the
+  height allows and none from the side, no limb thinner than a pixel and
+  none lost, flat tones, as many masses and tiers at 16 pixels as at 32,
+  within one (species with wild limbs apart, which are grown on the
+  pixels), and pixels of its own for every line of what it bears.
+  `flora_parts` draws the kit (285 cases, 2325 pictures): every kind of part
+  at every place, every kind in every form and every colour, every section,
+  run and top, every foot, every mark on a body, a part and a mass, on tiles
+  of 16, 24 and 32 pixels, top-down and from the side, on bare ground, grass
+  and snow: something of its own shows (pixels that are the part's, the
+  body's, the foot's or the mark's), with a clear pixel around, the same
+  twice. `flora_kinds` tells the species apart by a measure of outlines (how
+  full the 8 by 8 cells of its box are, the size of the box, the open sky
+  that the ink encloses, the share of bark): for each of the 2701 pairs of
+  species, two individuals of one are nearer than individuals of the two;
+  the tangle, which has no order, is known by being less like itself than
+  any other species is. `flora_maps` checks that maps with `grows` and with
+  `define plant` read back from their text and draw the same, that the
+  baked map is the map drawn whole, that the plants of the biome stand on
+  the map and no others, each only on the grounds of its record and drawn
+  for the ground it stands on, top-down and from the side, that a larger
+  share gives more of a plant, that nothing of the detail layer lies on a
+  pixel a building or an object keeps clear, that every built-in species
+  stands on a map of a biome that grows it, and that most of them (64 of 74)
+  stand together in one biome that grows them all. `flora_stand` grows
+  twenty species that want the same of the ground (the four known kinds
+  among them, broad and narrow, trees and shrubs) and checks on the woods of
+  three seeds, the list in both orders, that each stands at least a third
+  and at most three times as often as its share says, and that a share of
+  three gives two to five times as many. `flora_generated` checks for the
+  seeds 1 to 400 that a seed always makes the same record, that every
+  individual is one piece on its foot inside the largest size with no limb
+  lost (on other individuals than the generator looked at), that a record
+  printed and read back draws the same, that hardly any is drawn again (one
+  is) and only for what is broken, and that the space is covered: every
+  value of every setting, every colour of a body, a part, a mark and fruit,
+  every kind of part at every place and in every form, plants without a
+  stem, floating plants and parts, strict order to tangles and the ends of
+  the ranges all occur, and no combination of a body, a way of branching
+  and a first part takes more than a twentieth. Of the leanings it checks
+  that at pull 0 the records are those without leanings over the seeds 1 to
+  200, whatever the leanings say; that at pull 0.8 the species of one set
+  are nearer to each other than to those of a set far from it, and nearer
+  than species without leanings are (on their settings: the share of the
+  choices on which two records differ, and how far apart their numbers lie
+  in their ranges); and that at pull 1 both ends of every range still occur.
   Each of these suites was seen to fail on a small bug put in on purpose.
 * `golden_tiles` holds hashes of the inks of every biome (the sample's too,
   a mix's, five generated biomes' and six loose looks'), of the sample maps,

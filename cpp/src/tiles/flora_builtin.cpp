@@ -36,7 +36,10 @@ const char* flora_text() {
 #       spread over the range: two small ones, four in the middle, two large.
 #       Every other size of the record is that of an individual in the middle
 #       of the range, and goes with the height: a small one is small all
-#       over.                                                    [1.2]
+#       over. height 0: it has no stem; what it bears stands on the ground
+#       itself (at top: on the ground where the stem would be; around stem:
+#       round it there), and its individuals are smaller and larger all the
+#       same.                                                    [1.2]
 #
 #   stems N [M] [spread S]
 #       stems from one foot, N to M of them, nine at most. They lean apart
@@ -45,12 +48,48 @@ const char* flora_text() {
 #       shorter, each by another measure. Arches from one foot run each in
 #       its own direction around it.                             [1]
 #
-#   stem girth G [taper T] [swell AT BY] [joints N]
-#       the stem: its width at the foot, from a thread to a trunk as thick as
-#       the plant; how much of it it has lost at its top (0.3: it is 0.7 as
-#       thick there); a swelling AT that share of its height, where it is
-#       1 + BY times as thick (low: a bottle; near 1: a club); joints, rings
-#       across the stem at N even steps.             [girth 0.14 taper 0.3]
+#   stem girth G [taper T] [swell AT BY] [joints N] [beads N [spindles]]
+#        [drums N [by K]] [waist K] [club K]
+#       the stem: its width at the foot, from a thread to more than a tile
+#       (it may be thicker than it is tall); how much of it it has lost at
+#       its top (0.3: it is 0.7 as thick there); a swelling AT that share of
+#       its height, where it is 1 + BY times as thick (low: a bottle; near 1:
+#       a club); joints, rings across the stem at N even steps. And how its
+#       girth runs beyond that, one of: beads, a chain of N balls (spindles:
+#       of N spindles), a swelling between every two joints; drums, a stack
+#       of N drums, each K times as wide as the one below, their tops showing
+#       [K 0.85]; a waist, K as wide in its middle (an hourglass); a club, K
+#       times as thick at its top.                   [girth 0.14 taper 0.3]
+#
+#   section round | square | flat [thin K] [twist T] | ribbed N [deep D]
+#         | hollow [K] [inside COLOUR] | pads N [fork] [thick K]
+#       the cross-section of the stem. round: painted as a stroke (built as
+#       a solid where its top or its run asks for it); square: a corner
+#       toward the viewer; flat: a ribbon or a board K as thick as wide
+#       [0.2], which twists T turns as it rises; ribbed: a star of N ribs,
+#       its grooves D deep [0.3] (a column cactus, a fluted pillar); hollow:
+#       a tube open at its top, K of its girth open [0.6], the dark inside
+#       and a light rim showing (inside COLOUR: its inside of another colour,
+#       a glow); pads: a chain of N flat pads K as thick as wide [0.3], each
+#       grown from the upper edge of the one below, to one side and the
+#       other in turn (fork: two from each, N levels). A thick, square,
+#       ribbed, hollow or flat body is built as a solid, shaded face by face;
+#       one thinner than three pixels is painted.                [round]
+#
+#   top point | round | flat | open
+#       how the stem ends: as a stroke ends (a solid narrows to a point), a
+#       dome, flat, or open (a cup; a hollow stem is always open).  [point]
+#
+#   foot plain | flared [K] | fins N [tall H] | stilts N [from F] | bulb [K]
+#        | mound [K] | floats GAP  [of COLOUR]
+#       how it stands: on roots; flared, 1 + K times as thick at the ground
+#       [0.8]; on N fins, buttresses H tall (if not said, by the stem); on N
+#       stilts, thin roots that arch from F of the way up the stem out and
+#       down to the ground around, the stem below them gone [0.3]; on a bulb
+#       K times as wide as the stem [2.4]; on a mound K tiles wide (if not
+#       said, by the stem); or not at all: it floats GAP tiles over the
+#       ground, its shadow below it. Of COLOUR: what the foot adds (fins, a
+#       bulb, a mound) in a colour of its own.                   [plain]
 #
 #   course straight | lean BY | bow BY | wavy BY [bends N]
 #          | zigzag BY [bends N] | spiral BY [turns N] | arch SPAN
@@ -87,6 +126,8 @@ const char* flora_text() {
 #       level, droop D [crest C] (it rises to a crest C of its length high,
 #       then hangs D of its length below where it starts)      [crest 0.4]
 #       or square [up U] (out level, then straight up U tiles).
+#       Last, section S: the cross-section of the arms (as the stem's, but no
+#       pads): square arms, flat ones, ribbed, hollow.
 #       An arm is as thick as what it carries: the arms of a wheel share the
 #       cross-section of the stem, the two arms of a fork that of their
 #       parent. No limb is drawn thinner than a pixel.           [none]
@@ -133,28 +174,70 @@ const char* flora_text() {
 #       top), hourglass. spaced G: G of each step up the stem is bare between
 #       two tiers; without it they lie close, each over the one below.
 #       plates: flat plates of leaf, not boughs that end in points.
+#   bears cap WHERE [N [M]] wide W [tall H] [deep D] [FORM] ... of COLOUR
+#       the other kinds of part, each a solid: a cap (FORM dome, disc, bell,
+#       cone, funnel open above, umbrella with a brim; its underside in
+#       shade); a shelf (a half disc that stands out from where it is: FORM
+#       alternate, side, spiral, how several round a stem stand); a plate (a
+#       level disc: a table); a pod (FORM ball, egg, drop, spindle; `hangs`:
+#       it hangs from its place); a tube (upright, open above; FORM straight
+#       or trumpet, widening to its mouth; several in a cluster are of other
+#       heights); a bell (a tube that hangs mouth down, flared); a spike (a
+#       prism with a point, of `faces N` faces [4]; FORM single, fan: in one
+#       plane, burst: all ways from a point, a star); an orb of threads
+#       (thin rays from a point with a dot at the end of each, `rays N`, a
+#       seed head as large as a crown). W and H are its width and its height
+#       (a spike: `long L`), in tiles; H left out is by the kind: a cap half
+#       as tall as wide, a tube three times. N [M]: so many at a top, at a
+#       tip or under it (in a cluster), along each arm, up the stem, round
+#       the foot. Any of them may say `shrink K`, `float G` (it floats G
+#       tiles off what carries it, held by nothing) and `marks KIND [N] in
+#       COLOUR` (a mark on it, as on the body). WHERE, beyond the four above:
+#       at foot N (on the ground round the foot), under [N] (hanging under
+#       every tip, and under what sits there; a plant without arms, under the
+#       top of each stem). A cap or a plate around the stem stands on it, the
+#       stem through its middle: a stack. Masses and tiers may sit at foot and
+#       under too (a skirt of tiers round the foot; a mass hanging).
 #   bears nothing
-#       COLOUR: leaf, needle, or a flower's (white, yellow, pink, violet,
-#       red) for a plant in bloom. The biome paints them.
-#       A plant bears three parts at most, and it may bear none. Any part
-#       may sit at any place on any skeleton: a plant without arms bears what
-#       sits at tips on the tops of its stems, and what sits along arms along
-#       its stems; wild limbs bear at the tips of their twigs and along them.
+#       COLOUR, of anything (a body, a part, a mark, fruit): leaf, needle,
+#       bark, pine bark, pale bark, fruit, white, yellow, pink, violet, red,
+#       glow (lit from inside: brightest in its middle, brighter at dusk,
+#       shaded by nothing), crystal (hard facets: each face one tone, a
+#       highlight on the edges toward the light), flesh (of fungi), moss.
+#       The biome paints them.
+#       A plant bears six parts at most (the generator writes three), and it
+#       may bear none. Any part may sit at any place on any skeleton: a plant
+#       without arms bears what sits at tips on the tops of its stems, what
+#       sits along arms along its stems, and what hangs under the tips under
+#       the tops; a plant without a stem bears what sits up the stem round
+#       its foot; wild limbs bear at the tips of their twigs and along them.
 #       Nothing is refused for how it looks: closed rings, lone pairs, bare
-#       skeletons and parts that hide each other are all plants. A record is
-#       refused only for what cannot be read (an unknown word, a number
-#       outside its range) or drawn: a plant whose picture would be more than
-#       4 tiles wide or tall, or that would bear more than 400 parts.
+#       skeletons, things that float and parts that hide each other are all
+#       plants. A record is refused only for what cannot be read (an unknown
+#       word, a number outside its range). A plant whose picture would be
+#       more than 4 tiles wide or tall, or that would bear more than 400
+#       parts, is set to the largest there may be as it is read: its counts
+#       are lowered, then all its lengths by one factor, so that its
+#       proportions stay.
 #
 #   fruit N [on K] of COLOUR
 #       N fruit (on tiles of 32; fewer on smaller ones), on K of the eight
 #       individuals: in its masses; on its tiers, if it has no masses; at the
-#       ends of its limbs, if it bears nothing. COLOUR: fruit, or a
-#       flower's.                                                [none]
+#       ends of its limbs, if it bears nothing. Of any colour.   [none]
 #
 #   bark streaks | plain of COLOUR
-#       the bark of its limbs: with streaks running along them, or plain; of
-#       bark, pine bark or pale bark.                    [streaks of bark]
+#       the skin of its body (stems, arms, pads, stilts): with streaks
+#       running along it, or plain; of any colour (a stem of leaf, of a
+#       flower's colour, of crystal, glowing).           [streaks of bark]
+#
+#   marks KIND [N] in COLOUR | marks none
+#       a mark on its body in a colour of its own: streaks, rings, scales,
+#       spots, ribs, bands, thorns (short spikes on its outline), veins; N:
+#       how many (rings, bands, ribs, thorns, veins), or how dense (streaks,
+#       spots, scales); left out, by its size. Where a mark has a layout, an
+#       automaton decides it: bands by an elementary rule, spots by a
+#       majority rule run a few steps, veins by aggregation; on small tiles
+#       its cells are larger.                                    [none]
 #
 #   on GROUNDS
 #       the grounds its foot may stand on, top-down: grass, forest, dirt,
@@ -173,6 +256,10 @@ const char* flora_text() {
 #       high. Below this value of its field (of 1024) there is none of it:
 #       the lower, the wider its groves. Every species has a field of its
 #       own, by its name.                                        [800 680]
+#
+# A record is written one setting (or one part) to a line, and every line
+# reads on its own: the lines of two records may be crossed, and any mix of
+# them reads and draws.
 #
 # A biome grows plants by `grows NAME [SHARE]` (see the built-in biomes); one
 # that says none grows the four known kinds, which come first here.
@@ -822,6 +909,341 @@ bears mass at top wide 1.2 tall 1.1 deep 0.25 hollow 0.6 open above 0.35 of leaf
 bark plain of bark
 on grass forest
 thick nowhere
+plenty 50
+end
+
+# ... and those that are no trees at all: bodies that are not trunks, parts
+# that are not leaves, any colour on anything, what stands without a stem and
+# what floats.
+
+define plant giant fungus
+note a thick waisted stalk of flesh on a bulb, under one huge cap with a brim, red with white spots
+habit tree
+height 0.8 1.1
+stem girth 0.34 taper 0.1 waist 0.7
+section round
+top round
+foot bulb 1.5 of flesh
+bears cap at top wide 1.5 tall 0.55 umbrella marks spots in white of red
+bark plain of flesh
+on grass forest
+thick forest
+plenty 60
+end
+
+define plant cap stack
+note a thin stem threaded through five flat caps, each smaller than the one above it is wide: a stack
+habit tree
+height 1.2 1.6
+stem girth 0.08 taper 0.3
+bears cap around stem 5 from 0.2 wide 0.85 tall 0.22 disc shrink 0.8 of flesh
+bark plain of pale bark
+on grass forest
+thick forest
+plenty 60
+end
+
+define plant shelf tower
+note a ribbed column of moss, open at its top, with half discs of flesh standing out from it in a spiral
+habit tree
+height 1.3 1.7
+stem girth 0.28 taper 0.3
+section ribbed 9 deep 0.25
+top open
+bears shelf around stem 7 from 0.15 wide 0.5 tall 0.08 spiral shrink 0.9 of flesh
+bark plain of moss
+on grass forest
+thick forest
+plenty 50
+end
+
+define plant plate tree
+note a stem that forks twice in square arms, a level plate on every tip: tables at four heights
+habit tree
+height 0.9 1.2
+stem girth 0.14 taper 0.3
+arms fork 2 long 0.45 angle 35 shrink 0.8 section square
+bears plate at tips wide 0.55 tall 0.05 of moss
+bark plain of pale bark
+on grass forest
+thick nowhere
+plenty 50
+end
+
+define plant lantern stalk
+note a bowed stalk with rings; a wheel of drooping arms, a glowing drop hanging under every tip
+habit tree
+height 1.6 2.1
+stem girth 0.11 taper 0.45
+course bow 0.12
+arms top 6 long 0.5 droop 0.35 crest 0.3
+bears pod under wide 0.14 tall 0.2 drop of glow
+bark plain of pine bark
+marks rings 8 in pale bark
+on grass forest
+thick forest
+plenty 60
+end
+
+define plant organ tubes
+note no stem: nine to twelve upright tubes of other heights, open above and banded: organ pipes
+habit shrub
+height 0
+bears tube at top 9 12 wide 0.14 tall 0.9 marks bands in white of pink
+on grass forest sand
+thick nowhere
+plenty 60
+end
+
+define plant crystal cluster
+note no stem: a fan of crystals in the middle and a ring of smaller ones round it, standing out of the ground
+habit shrub
+height 0
+bears spike at top 5 wide 0.2 long 0.85 fan faces 6 of crystal
+bears spike at foot 8 wide 0.12 long 0.4 faces 5 of crystal
+on grass dirt sand cracked snow
+thick nowhere
+plenty 50
+end
+
+define plant crystal tree
+note a square trunk of crystal that narrows to a point, spikes for arms all up it, one spike on its top
+habit tree
+height 1.2 1.6
+stem girth 0.22 taper 0.5
+section square
+bears spike around stem 10 from 0.25 wide 0.08 long 0.45 faces 4 shrink 0.94 of crystal
+bears spike at top wide 0.12 long 0.5 of crystal
+bark plain of crystal
+on grass dirt cracked snow
+thick nowhere
+plenty 40
+end
+
+define plant star stalk
+note a bare stalk with a burst of three-sided spikes on its top: a star
+habit tree
+height 1.0 1.4
+stem girth 0.06 taper 0.3
+bears spike at top 14 wide 0.07 long 0.32 burst faces 3 of yellow
+bark plain of pale bark
+on grass forest dirt
+thick nowhere
+plenty 50
+end
+
+define plant bead column
+note a column of eight balls of moss, each smaller than the one below, a ring of pale bark where two meet
+habit tree
+height 1.2 1.6
+stem girth 0.36 taper 0.5 beads 8
+section round
+top round
+bark plain of moss
+marks rings 7 in pale bark
+on grass forest
+thick nowhere
+plenty 50
+end
+
+define plant ribbed column
+note a fluted column of leaf with three square arms that turn straight up, round-topped and thorny
+habit tree
+height 1.3 1.7
+stem girth 0.3 taper 0.1
+section ribbed 10 deep 0.2
+top round
+arms whorls 1 of 3 long 0.38 from 0.35 square up 0.5 section square
+bark plain of leaf
+marks thorns 30 in pale bark
+on grass dirt sand cracked
+thick nowhere
+plenty 50
+end
+
+define plant pad chain
+note flat pads of leaf, each grown from the edge of the one below, forking twice; spotted, a red egg on the rim of the last
+habit shrub
+height 1.0 1.3
+stem girth 0.36 taper 0.2
+section pads 3 fork thick 0.28
+bears pod at tips wide 0.1 tall 0.14 egg of red
+bark plain of leaf
+marks spots in pale bark
+on grass dirt sand cracked
+thick nowhere
+plenty 60
+end
+
+define plant glow stump
+note a short hollow stump that glows inside, on five fins, half discs of flesh standing out from it in turn
+habit shrub
+height 0.45 0.6
+stem girth 0.6 taper 0.15
+section hollow 0.7 inside glow
+foot fins 5
+bears shelf around stem 3 from 0.25 wide 0.26 tall 0.06 alternate of flesh
+bark streaks of bark
+on grass forest
+thick forest
+plenty 50
+end
+
+define plant stilt crown
+note a short stem on eight stilts high over the ground, its crown floating over its top
+habit tree
+height 1.3 1.7
+stem girth 0.14 taper 0.2
+foot stilts 8 from 0.65
+bears mass at top wide 1.0 tall 0.5 flat below 0.2 float 0.12 of leaf
+bark plain of pine bark
+on grass forest
+thick nowhere
+plenty 50
+end
+
+define plant ribbon
+note a flat ribbon of a stem that twists two turns as it rises, violet with white veins, a yellow pod on its top
+habit tree
+height 1.3 1.8
+stem girth 0.22 taper 0.3
+section flat thin 0.15 twist 2
+course wavy 0.06 bends 2
+bears pod at top wide 0.12 tall 0.12 ball of yellow
+bark plain of violet
+marks veins in white
+on grass forest
+thick nowhere
+plenty 50
+end
+
+define plant seed orb
+note a thin stalk with an orb of threads on its top as large as a crown, a dot at the end of each: a seed head
+habit tree
+height 0.9 1.2
+stem girth 0.05 taper 0.2
+bears orb at top wide 0.9 rays 28 of white
+bark plain of pale bark
+on grass forest dirt
+thick nowhere
+plenty 50
+end
+
+define plant bulb bell
+note a bulb of moss on the ground, a thin bowed stalk of leaf, and one violet bell hanging from its top
+habit shrub
+height 0.6 0.8
+stem girth 0.05 taper 0.3
+course bow 0.4
+foot bulb 3.5 of moss
+bears bell at top wide 0.34 tall 0.36 of violet
+bark plain of leaf
+on grass forest
+thick nowhere
+plenty 70
+end
+
+define plant drum tower
+note a stack of five square drums, each narrower than the one below, scaled, a plate of moss on its flat top
+habit tree
+height 1.0 1.4
+stem girth 0.5 taper 0 drums 5 by 0.82
+section square
+top flat
+bears plate at top wide 0.42 tall 0.06 of moss
+bark plain of pale bark
+marks scales in pine bark
+on grass dirt sand cracked
+thick nowhere
+plenty 40
+end
+
+define plant funnel cup
+note a club of a stem, ribbed, with an open banded funnel on its top and spindles of fruit round its foot
+habit shrub
+height 0.7 0.9
+stem girth 0.12 taper 0 club 1.8
+section round
+top flat
+bears cap at top wide 0.7 tall 0.45 funnel marks bands in white of pink
+bears pod at foot 5 wide 0.1 tall 0.18 spindle of fruit
+bark plain of leaf
+marks ribs in moss
+on grass forest
+thick forest
+plenty 60
+end
+
+define plant drifter
+note a round body of flesh that floats over the ground, veined with glow; a wheel of arms hangs from it like tentacles, a glowing bead at every tip
+habit tree
+height 0.35 0.45
+stem girth 0.45 taper 0.2
+section round
+top round
+foot floats 0.5
+arms top 7 long 0.45 droop 1.4 crest 0.15
+bears pod at tips wide 0.07 tall 0.07 ball of glow
+bark plain of flesh
+marks veins in glow
+on grass forest
+thick nowhere
+plenty 40
+end
+
+define plant cap patch
+note no stem: a mound of moss with six small caps standing round it, a glowing spindle floating over it
+habit shrub
+height 0
+foot mound 0.7 of moss
+bears cap at foot 6 wide 0.2 tall 0.14 dome of flesh
+bears pod at top wide 0.12 tall 0.25 spindle float 0.3 of glow
+on grass forest
+thick forest
+plenty 80
+end
+
+define plant thorn whip
+note four whip-thin thorny stems that bow apart, a red drop on the top of each
+habit shrub
+height 0.6 0.8
+stems 4 spread 0.3
+stem girth 0.05 taper 0.4
+course bow 0.2
+bears pod at top wide 0.09 tall 0.12 drop of red
+bark plain of pale bark
+marks thorns in red
+on grass dirt sand
+thick nowhere
+plenty 70
+end
+
+define plant trumpet tree
+note a flared trunk with level arms to the left and the right in turn, streaked, two yellow trumpets standing on each arm
+habit tree
+height 1.1 1.4
+stem girth 0.2 taper 0.4
+foot flared 1.4
+arms alternate 4 long 0.45 from 0.4 shrink 0.85 level
+bears tube along arms 2 wide 0.1 tall 0.3 trumpet of yellow
+bark plain of bark
+marks streaks in pale bark
+on grass forest
+thick forest
+plenty 50
+end
+
+define plant cone hat
+note a jointed stem with a tall cone of a cap on its top, and three level arms with a bell-shaped cap on every tip
+habit tree
+height 1.1 1.4
+stem girth 0.1 taper 0.3 joints 5
+arms top 3 long 0.35 level
+bears cap at top wide 0.42 tall 0.5 cone of violet
+bears cap at tips wide 0.2 tall 0.18 bell of white
+bark plain of pine bark
+on grass forest
+thick forest
 plenty 50
 end
 )FLORA";

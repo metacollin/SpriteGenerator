@@ -47,6 +47,11 @@ struct Options {
     // bake: the craft of the things of a scene or a map (--craft NAME); empty: not given
     std::string craft;
     std::string architecture; // bake, buildings and architecture: an architecture by name (see architecture.hpp); empty: not given
+    // flora: --parts, the sheet of every part kind at every place, every body, foot, mark and colour; --lean R T H O G
+    // P PULL, the leanings of the plants --generate draws (see leanings.hpp)
+    bool parts_sheet = false;
+    bool lean_given = false;
+    spritegen::tiles::Leanings lean;
 };
 
 // A biome the tool draws: its number (see register_biome) and what it is.
@@ -126,6 +131,13 @@ void craft_gallery(const Options& o);
 void run_architecture(const Options& o);
 void run_buildings_in(const Options& o);      // buildings --architecture NAME
 void architecture_gallery(const Options& o);  // the gallery's pictures of architectures
+// The sheet of every part kind at every place, every body, foot and mark, and every colour (flora_parts.png).
+spritegen::Image flora_parts_sheet(const spritegen::tiles::Tint& tint, uint64_t seed, int threads);
+// Plants of themes: for each of four sets of leanings far apart, eight species at 32 pixels (flora_themes.png); and a
+// piece of the woods in a biome that grows six species of one theme beside one that grows six without leanings
+// (theme_woods.png).
+spritegen::Image flora_themes_sheet(const spritegen::tiles::Tint& tint, uint64_t seed, int threads);
+spritegen::Image flora_theme_woods(uint64_t seed, int threads);
 // A small map of a line on its ground, and the line drawn whole over it, for
 // tiles of `tile` pixels: what the pictures of lines show it on.
 spritegen::Image line_scene(const std::string& kind, int design, const spritegen::tiles::Tint& tint, int weather, int tile, uint64_t seed, int frame = 0);

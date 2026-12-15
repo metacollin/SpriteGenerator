@@ -2,9 +2,10 @@
 //  * flora_records: the built-in species read from their text, the four known kinds first; every one reads back
 //    from the text that is written of it, the same record, and draws the same; the note before them explains every
 //    line; `like` starts a copy; what is at the ends of what a record can say reads (closed rings, lone pairs, bare
-//    skeletons, a tangle, arms that run down, nine stems, three parts); each kind of refusal says its line and its
-//    reason, and nothing is refused for how it looks; generated-N is the generator's name; a biome grows plants,
-//    carries those of one's own, and reads back
+//    skeletons, a tangle, arms that run down, nine stems, three parts; no stem, a plant that floats, a part off its
+//    place, the ends of the counts and runs) and draws; each kind of refusal says its line and its reason, and
+//    nothing is refused for how it looks; every value of every line occurs among the built-in species; generated-N
+//    is the generator's name; a biome grows plants, carries those of one's own, and reads back
 //  * flora_whole: every built-in species and individual, on tiles of 16, 24 and 32 pixels, in both views and all its
 //    dresses: one piece that includes its foot; its foot on the lowest rows of what is drawn of it; inside its
 //    picture with a clear pixel around; the same twice, another for another seed; of one size in tiles on every
@@ -21,6 +22,7 @@
 #include <vector>
 
 #include "check.hpp"
+#include "spritegen/rng.hpp"
 #include "spritegen/tiles.hpp"
 #include "spritegen/tiles/archetypes.hpp"
 #include "spritegen/tiles/flora.hpp"
@@ -149,15 +151,51 @@ TEST_SUITE(flora_records) {
         }
         CHECK(courses.size() == kStemCourses && arms.size() == kArmWays && attitudes.size() == 4, "the built-in species use %zu of %d courses, %zu of %d ways of branching, %zu of 4 ways an arm leaves",
               courses.size(), kStemCourses, arms.size(), kArmWays, attitudes.size());
-        CHECK(places.size() == 8 && profiles.size() == kTierProfiles, "the built-in species bear parts at %zu of 8 places, tiers in %zu of %d profiles", places.size(), profiles.size(), kTierProfiles);
+        CHECK(profiles.size() == kTierProfiles, "the built-in species bear tiers in %zu of %d profiles", profiles.size(), kTierProfiles);
         CHECK(closed >= 2 && open >= 1 && bare >= 5 && wild >= 1, "of the built-in species %d bear closed rings, %d open ones, %d bear nothing, %d are tangles", closed, open, bare, wild);
+        // ... and every kind of part, every place, every section, run, top, foot and mark, every colour (of a body, a
+        // part or a mark), plants without a stem and plants that float
+        std::set<int> kinds, wheres, sections, runs, tops, feet, marks, roles;
+        int stemless = 0, floating = 0, square_arms = 0;
+        for (const PlantRecord& p : all) {
+            sections.insert(static_cast<int>(p.section.kind));
+            runs.insert(static_cast<int>(p.run));
+            tops.insert(static_cast<int>(p.top));
+            feet.insert(static_cast<int>(p.foot));
+            marks.insert(static_cast<int>(p.mark.kind));
+            roles.insert(static_cast<int>(p.bark));
+            if (p.mark.kind != MarkKind::none) roles.insert(static_cast<int>(p.mark.role));
+            stemless += p.height_hi == 0;
+            floating += p.foot == FootKind::floats;
+            square_arms += p.arm_section.kind != Section::round;
+            for (const PlantPart& part : p.bears) {
+                kinds.insert(static_cast<int>(part.kind));
+                wheres.insert(static_cast<int>(part.where));
+                roles.insert(static_cast<int>(part.role));
+                marks.insert(static_cast<int>(part.mark.kind));
+                if (part.mark.kind != MarkKind::none) roles.insert(static_cast<int>(part.mark.role));
+                floating += part.lift > 0;
+            }
+        }
+        CHECK(kinds.size() == kPlantPartKinds && wheres.size() == kPlantPlaces, "the built-in species bear %zu of %d kinds of part, at %zu of %d places", kinds.size(), kPlantPartKinds, wheres.size(),
+              kPlantPlaces);
+        CHECK(sections.size() == kSections && runs.size() == kStemRuns && tops.size() == kStemTops && feet.size() == kFootKinds && marks.size() == kMarkKinds,
+              "the built-in species use %zu of %d sections, %zu of %d runs, %zu of %d tops, %zu of %d feet, %zu of %d marks", sections.size(), kSections, runs.size(), kStemRuns, tops.size(), kStemTops,
+              feet.size(), kFootKinds, marks.size(), kMarkKinds);
+        CHECK(roles.size() == kPlantRoles, "the built-in species use %zu of %d colours", roles.size(), kPlantRoles);
+        CHECK(stemless >= 2 && floating >= 2 && square_arms >= 1, "%d built-in species have no stem, %d float (or bear what floats), %d have arms of another section", stemless, floating, square_arms);
     }
 
     // ---- the note before them explains every line of a record
     {
         const std::string text = flora_text();
-        for (const char* key : {"note", "like", "habit", "height", "stems", "stem", "course", "arms", "order", "bears", "fruit", "bark", "on", "thick", "plenty", "drifts"})
+        for (const char* key : {"note", "like", "habit", "height", "stems", "stem", "section", "top", "foot", "course", "arms", "order", "bears", "fruit", "bark", "marks", "on", "thick", "plenty", "drifts"})
             CHECK(text.find(std::string("#   ") + key + " ") != std::string::npos, "the note before the built-in species does not explain `%s`", key);
+        for (const char* word : {"beads", "spindles", "drums", "waist", "club", "square", "flat", "twist", "ribbed", "hollow", "inside", "pads", "fork", "point", "round", "open", "flared", "fins", "stilts",
+                                 "bulb", "mound", "floats", "cap", "shelf", "plate", "pod", "tube", "bell", "spike", "orb", "dome", "disc", "cone", "funnel", "umbrella", "egg", "drop", "trumpet", "burst",
+                                 "fan", "faces", "rays", "hangs", "float", "at foot", "under", "streaks", "rings", "scales", "spots", "ribs", "bands", "thorns", "veins", "glow", "crystal", "flesh", "moss",
+                                 "height 0"})
+            CHECK(text.find(word) != std::string::npos, "the note before the built-in species does not say `%s`", word);
         for (const char* word : {"lean", "bow", "wavy", "zigzag", "spiral", "arch", "whorls", "alternate", "fork", "wild", "rise", "level", "droop", "crest", "square", "hollow", "open", "shape", "flat below",
                                  "flat above", "shrink", "profile", "spaced", "plates", "at top", "at tips", "along arms", "around stem", "swell", "joints", "taper", "spread"})
             CHECK(text.find(word) != std::string::npos, "the note before the built-in species does not say `%s`", word);
@@ -213,6 +251,14 @@ TEST_SUITE(flora_records) {
             ("define plant three\narms whorls 2 of 3 long 0.4 droop 3 crest 1\nbears tiers at tips 1 wide 0.3 profile lens plates of white\nbears tiers along arms 2 wide 0.2 tall 0.1 of needle\n"
              "bears mass around stem 12 from 0 wide 0.2 tall 0.2 shape 0.6 flat below -0.8 flat above -0.8 shrink 1.1 of red\nend\n"),
             "define plant twigs\narms wild long 0.8 wide 0.5\nbears tiers at tips 2 wide 0.2 of leaf\nbears mass along arms 2 wide 0.1 tall 0.1 of yellow\nend\n",
+            // ... and of part b: no stem at all, all of it floating, a part off its place, the ends of the counts and runs
+            "define plant ground\nheight 0\nbears spike at top 24 wide 0.06 long 0.5 burst faces 3 of crystal\nbears cap at foot 24 wide 0.1 of flesh\nend\n",
+            "define plant cloud\nheight 0.3\nstem girth 0.4 taper 0\nsection round\ntop round\nfoot floats 2\nbears pod under 3 wide 0.1 of glow\nend\n",
+            "define plant moon\nheight 0.8\nstem girth 0.05\nbears orb at top wide 0.6 rays 64 float 1.2 of glow\nbears mass at foot 3 wide 0.3 tall 0.2 float 0.4 of moss\nend\n",
+            "define plant chain\nheight 2\nstem girth 0.3 beads 24 spindles\nsection ribbed 16 deep 0.7\ntop open\nfoot fins 12 tall 2\nmarks thorns 64 in red\nend\n",
+            "define plant fan\nheight 1.2\nstem girth 0.4 taper 0\nsection pads 5 fork thick 1\nbears tube at tips 3 wide 0.05 tall 0.2 trumpet marks veins in glow of pink\nend\n",
+            "define plant tower\nheight 1.4\nstem girth 1.2 taper 0 drums 16 by 0.9\nsection hollow 0.9 inside glow\nfoot stilts 16 from 0.9 of crystal\nend\n",
+            "define plant twist\nheight 2.4\nstem girth 0.3 waist 0.1\nsection flat thin 0.05 twist 4\ntop round\nfoot bulb 6\narms alternate 16 long 0.3 level section ribbed 3\nend\n",
         };
         for (const char* text : kEnds) {
             Records r;
@@ -226,6 +272,91 @@ TEST_SUITE(flora_records) {
         }
     }
 
+    // ---- what is larger than the largest plant there may be, or bears more parts than a picture holds, is set to the
+    // largest as it is read (its counts lowered, then its lengths by one factor, so that its proportions stay)
+    {
+        const char* const kLarge[] = {
+            "define plant x\nheight 3.2\nbears mass at top wide 3 tall 3 of leaf\nend\n",
+            "define plant x\nheight 0.5\narms top 9 long 2.5 level\nend\n",
+            "define plant x\nstems 9 spread 0.5\narms whorls 8 of 12 long 0.3\nbears mass along arms 8 wide 0.1 tall 0.1 of leaf\nend\n",
+        };
+        for (int k = 0; k < 3; ++k) {
+            Records r;
+            std::string why;
+            CHECK(read_records(kLarge[k], r, why) && r.plants.size() == 1, "refused: %s\n%s", why.c_str(), kLarge[k]);
+            if (r.plants.size() != 1) continue;
+            const PlantRecord& p = r.plants[0];
+            CHECK(plant_fault(p).empty() && plant_drawn_fault(p, 1).empty(), "%s is not set to the largest: %s %s", kLarge[k], plant_fault(p).c_str(), plant_drawn_fault(p, 1).c_str());
+            if (k == 0) CHECK(p.height_hi < 3.2 && std::abs(p.height_hi / p.bears[0].wide - 3.2 / 3) < 0.06 && p.bears[0].wide == p.bears[0].tall, "set to the largest: height %g, a mass %g wide", p.height_hi, p.bears[0].wide);
+            if (k == 1) CHECK(p.arm_long < 2.5 && std::abs(p.height_hi / p.arm_long - 0.5 / 2.5) < 0.03, "set to the largest: height %g, arms %g long", p.height_hi, p.arm_long);
+            if (k == 2) CHECK(p.stems_hi < 9 || p.whorls_hi < 8 || p.arms_hi < 12 || p.bears[0].count_hi < 8, "the counts of a plant with too many parts are not lowered");
+            Records back;
+            CHECK(read_records(write_record(p), back, why) && back.plants.size() == 1 && back.plants[0] == p, "%s set to the largest does not read back: %s", kLarge[k], why.c_str());
+        }
+    }
+
+    // ---- any mix of the lines of two records reads and draws: the lines of two built-in species crossed, each line
+    // (a setting, or a part) from the one or the other, as a helper that makes kin species crosses them
+    {
+        const std::vector<PlantRecord>& all = builtin_plants();
+        const auto lines_of = [](const std::string& text, std::map<std::string, std::string>& one, std::vector<std::string>& keys, std::vector<std::string>& parts) {
+            std::size_t at = 0;
+            while (at < text.size()) {
+                const std::size_t end = text.find('\n', at);
+                const std::string line = text.substr(at, end - at);
+                at = end + 1;
+                const std::string key = line.substr(0, line.find(' '));
+                if (key == "define" || key == "end" || key == "note") continue;
+                if (key == "bears") parts.push_back(line);
+                else if (one.emplace(key, line).second) keys.push_back(key);
+            }
+        };
+        FeatureRng rc(16, 2);
+        int crossed = 0, fitted = 0;
+        for (int k = 0; k < 120; ++k) {
+            const int a = rc.below(static_cast<int>(all.size()));
+            const int b = rc.below(static_cast<int>(all.size()));
+            std::map<std::string, std::string> one_a, one_b;
+            std::vector<std::string> keys_a, keys_b, parts_a, parts_b;
+            lines_of(write_record(all[static_cast<std::size_t>(a)]), one_a, keys_a, parts_a);
+            lines_of(write_record(all[static_cast<std::size_t>(b)]), one_b, keys_b, parts_b);
+            std::string text = "define plant kin\n";
+            std::vector<std::string> keys = keys_a;
+            for (const std::string& key : keys_b)
+                if (!one_a.count(key)) keys.push_back(key);
+            for (const std::string& key : keys) {
+                const bool from_a = rc.chance(0.5);
+                const auto& from = from_a ? one_a : one_b;
+                if (from.count(key)) text += from.at(key) + "\n";
+            }
+            for (std::size_t q = 0; q < std::max(parts_a.size(), parts_b.size()); ++q) {
+                const bool from_a = rc.chance(0.5);
+                const auto& from = from_a ? parts_a : parts_b;
+                if (q < from.size()) text += from[q] + "\n";
+            }
+            text += "end\n";
+            Records r;
+            std::string why;
+            const bool read = read_records(text, r, why);
+            CHECK(read && r.plants.size() == 1, "%s crossed with %s is refused: %s\n%s", all[static_cast<std::size_t>(a)].name.c_str(), all[static_cast<std::size_t>(b)].name.c_str(), why.c_str(), text.c_str());
+            if (!read || r.plants.size() != 1) continue;
+            const std::string fault = plant_drawn_fault(r.plants[0], 1);
+            CHECK(fault.empty() && plant_broken(r.plants[0]).empty(), "%s crossed with %s: %s %s\n%s", all[static_cast<std::size_t>(a)].name.c_str(), all[static_cast<std::size_t>(b)].name.c_str(), fault.c_str(),
+                  plant_broken(r.plants[0]).c_str(), text.c_str());
+            ++crossed;
+            // (set to the largest as it was read: a line of it is not a line of the text)
+            std::map<std::string, std::string> one_r;
+            std::vector<std::string> keys_r, parts_r;
+            lines_of(write_record(r.plants[0]), one_r, keys_r, parts_r);
+            bool same = true;
+            for (const auto& [key, line] : one_r) same = same && text.find(line + "\n") != std::string::npos;
+            for (const std::string& line : parts_r) same = same && text.find(line + "\n") != std::string::npos;
+            fitted += !same;
+        }
+        CHECK(crossed == 120, "%d of 120 crossed records read and draw", crossed);
+        std::printf("flora_records: 120 records crossed line by line from two built-in species read and draw (%d of them set to the largest)\n", fitted);
+    }
+
     // ---- what is refused, on which line, and why: what cannot be read, and what cannot be drawn
     {
         struct Bad {
@@ -235,7 +366,7 @@ TEST_SUITE(flora_records) {
         };
         const std::vector<Bad> bad = {
             {"define plant x\nleaves green\nend\n", "line 2: 'leaves' is not something a plant says (note, like, habit, height", "drifts, end)"},
-            {"define plant x\nheight 9\nend\n", "line 2: the height of a stem, in tiles 9: from 0.05 to 3.2", ""},
+            {"define plant x\nheight 9\nend\n", "line 2: the height of a stem, in tiles (0: no stem) 9: from 0 to 3.2", ""},
             {"define plant x\nheight tall\nend\n", "line 2: 'tall' is not a number", ""},
             {"define plant x\nheight 1\nheight 2\nend\n", "line 3: this plant says its height twice (lines 2 and 3)", ""},
             {"define plant x\nhabit vine\nend\n", "line 2: habit tree, or habit shrub", ""},
@@ -248,23 +379,40 @@ TEST_SUITE(flora_records) {
             {"define plant x\norder 2\nend\n", "line 2: the order of its growth", "from 0 to 1"},
             {"define plant x\nstems 12\nend\n", "line 2: the stems from one foot 12: from 1 to 9", ""},
             {"define plant x\nstem girth 0.1 joints 99\nend\n", "line 2: the joints of a stem 99: from 1 to 24", ""},
-            {"define plant x\nbears cap at top wide 1 of leaf\nend\n", "line 2: 'cap' is not a part a plant bears (mass, tiers", ""},
-            {"define plant x\nbears mass on top wide 1 tall 1 of leaf\nend\n", "line 2: a part says where it sits: at top, at tips, along arms N or around stem N", ""},
+            {"define plant x\nbears frond at top wide 1 of leaf\nend\n", "line 2: 'frond' is not a part a plant bears (mass, tiers, cap, shelf, plate, pod, tube, bell, spike, orb", ""},
+            {"define plant x\nbears mass on top wide 1 tall 1 of leaf\nend\n", "line 2: a part says where it sits: at top, at tips, at foot N, along arms N, around stem N or under", ""},
             {"define plant x\nbears mass at top tall 1 of leaf\nend\n", "line 2: a mass says how wide and how tall it is", ""},
             {"define plant x\nbears mass at top wide 1 tall 1 open left of leaf\nend\n", "line 2: open left says where a hollow mass is open, and this mass is not hollow", ""},
-            {"define plant x\nbears mass at top wide 1 tall 1 of gold\nend\n", "line 2: 'gold' is not a colour for a mass", "leaf, needle, white, yellow, pink, violet, red"},
-            {"define plant x\nbears mass at top wide 1 tall 1\nend\n", "line 2: a mass says its colours last", ""},
+            {"define plant x\nbears mass at top wide 1 tall 1 of gold\nend\n", "line 2: 'gold' is not a colour for a mass", "leaf, needle, bark, pine bark, pale bark, fruit, white, yellow, pink, violet, red, glow, crystal, flesh, moss"},
+            {"define plant x\nbears mass at top wide 1 tall 1\nend\n", "line 2: a mass says its colour last", ""},
             {"define plant x\nbears tiers around stem 3 wide 1 profile pear of needle\nend\n", "line 2: the profile of tiers is cone, column, lens, funnel or hourglass", ""},
-            {"define plant x\nbears mass at top wide 0.3 tall 0.3 of leaf\nbears mass at tips wide 0.3 tall 0.3 of leaf\nbears tiers at top wide 0.3 of leaf\nbears tiers at tips wide 0.3 of leaf\nend\n",
-             "line 5: a plant bears three parts at most", ""},
+            {"define plant x\nbears mass at top wide 0.3 tall 0.3 of leaf\nbears mass at tips wide 0.3 tall 0.3 of leaf\nbears tiers at top wide 0.3 of leaf\nbears tiers at tips wide 0.3 of leaf\n"
+             "bears cap at top wide 0.3 of red\nbears pod under wide 0.1 of glow\nbears orb at top wide 0.3 of white\nend\n",
+             "line 8: a plant bears six parts at most", ""},
+            // the lines of part b: a section, a top, a foot, marks, the runs of a stem, the other kinds of part
+            {"define plant x\nsection oval\nend\n", "line 2: 'oval' is not a section (section round | square | flat", ""},
+            {"define plant x\nsection ribbed 40\nend\n", "line 2: the ribs of a ribbed body 40: from 3 to 16", ""},
+            {"define plant x\nsection pads 6 fork\nend\n", "line 2: a fork of pads has 5 levels at most", ""},
+            {"define plant x\nsection hollow 0.5 inside gold\nend\n", "line 2: 'gold' is not a colour for the inside of a hollow body", ""},
+            {"define plant x\narms top 3 long 0.4 level section pads 3\nend\n", "line 2: arms are not made of pads", ""},
+            {"define plant x\ntop spire\nend\n", "line 2: top point, top round, top flat or top open", ""},
+            {"define plant x\nfoot wheels 3\nend\n", "line 2: 'wheels' is not a foot (foot plain | flared", ""},
+            {"define plant x\nfoot floats\nend\n", "line 2: how far over the ground the plant floats, in tiles wants a number", ""},
+            {"define plant x\nfoot stilts 40\nend\n", "line 2: the stilts of a foot 40: from 2 to 16", ""},
+            {"define plant x\nmarks stars in red\nend\n", "line 2: 'stars' is not a mark (marks none | marks KIND", ""},
+            {"define plant x\nmarks spots of red\nend\n", "line 2: a mark says its colour: spots in COLOUR", ""},
+            {"define plant x\nstem girth 0.2 beads 4 drums 3\nend\n", "line 2: a stem runs one way beyond its taper", ""},
+            {"define plant x\nstem girth 0.2 club 9\nend\n", "line 2: how many times as thick a club is at its top 9: from 1.1 to 5", ""},
+            {"define plant x\nbears cap at top wide 0.4 hexagon of red\nend\n", "line 2: 'hexagon' is not something a cap can say", "dome | disc | bell | cone | funnel | umbrella"},
+            {"define plant x\nbears spike at top 3 wide 0.1 long 0.4 faces 12 of crystal\nend\n", "line 2: the faces of a spike 12: from 3 to 8", ""},
+            {"define plant x\nbears pod at foot wide 0.1 of red\nend\n", "line 2: 'wide' is not a number: how many pods there are at the place is a number from 1 to 24", ""},
+            {"define plant x\nbears tube at top 40 wide 0.1 of red\nend\n", "line 2: how many tubes there are at the place 40: from 1 to 24", ""},
+            {"define plant x\nbears pod at top tall 0.2 of red\nend\n", "line 2: a pod says how wide it is: wide W, in tiles", ""},
+            {"define plant x\nbears orb at top wide 0.4 float 3 of white\nend\n", "line 2: how far a part floats from what carries it, in tiles 3: from 0 to 2", ""},
+            {"define plant x\nbears bell under wide 0.2 marks rings in of red\nend\n", "line 2: a mark says its colour", ""},
             {"define plant x\non grass moon\nend\n", "line 2: 'moon' is not a ground a plant stands on", ""},
             {"define plant x\nfruit 3 on 2\nend\n", "line 2: fruit says its colour last", ""},
             {"define plant x\nbark rough of bark\nend\n", "line 2: bark streaks of COLOUR, or bark plain of COLOUR", ""},
-            // what cannot be drawn: larger than the largest plant there may be, more parts than a picture holds
-            {"define plant x\nheight 3.2\nbears mass at top wide 3 tall 3 of leaf\nend\n", "line 1: the plant 'x': its picture would be ", "tiles tall: a plant is 4 tiles tall at most"},
-            {"define plant x\nheight 0.5\narms top 9 long 2.5 level\nend\n", "line 1: the plant 'x': its picture would be ", "tiles wide: a plant is 4 tiles wide at most"},
-            {"define plant x\nstems 9 spread 0.5\narms whorls 8 of 12 long 0.3\nbears mass along arms 8 wide 0.1 tall 0.1 of leaf\nend\n", "line 1: the plant 'x': it would bear 6912 parts",
-             "a plant has 400 parts at most"},
             // names
             {"define plant generated-5\nheight 1\nend\n", "line 1: 'generated-5' is a name of the generator (generated-N is the plant that seed N makes)", "a plant of your own needs a name of its own"},
             {"define plant tree\nheight 1\nend\n", "line 1: 'tree' is the name of a built-in plant", ""},
@@ -393,20 +541,31 @@ TEST_SUITE(flora_whole) {
                             CHECK(false, "%s: nothing is drawn", w);
                             continue;
                         }
-                        // one piece that includes its foot (blades of grass before its foot stand by themselves)
-                        if (dress != kOnGrass) CHECK(s.pieces == 1 && q.pieces == 1, "%s: %d pieces (it counts %d)", w, s.pieces, q.pieces);
-                        CHECK(q.foot_inked && s.foot_in_piece, "%s: it does not stand on its foot", w);
+                        // one piece that includes its foot (blades of grass before its foot stand by themselves; what floats by
+                        // design is held to what carries it by its gap, which the picture does not show)
+                        if (dress != kOnGrass) CHECK((s.pieces == 1 || q.floats) && q.pieces == 1, "%s: %d pieces (it counts %d)", w, s.pieces, q.pieces);
+                        CHECK(q.foot_inked && (s.foot_in_piece || p.foot == FootKind::floats), "%s: it does not stand on its foot", w);
                         // its foot on the lowest rows of what is drawn of it: nothing of it lies more than a pixel below its
                         // foot on bare ground (in grass, the blades before it); on the far foot of an arch that runs away
                         // from the viewer, the near one lies lower by half its span
-                        if (dress == kOnBare && p.course != StemCourse::arch && !(p.attitude == Attitude::rise && p.attitude_by < 0))
+                        // (a plant that floats has its foot on the ground under it, below what is drawn of it)
+                        const bool floats = p.foot == FootKind::floats;
+                        if (dress == kOnBare && p.course != StemCourse::arch && !(p.attitude == Attitude::rise && p.attitude_by < 0) && !floats)
                             CHECK(s.y1 - q.foot_y >= 0 && s.y1 - q.foot_y <= std::max(2, tile / 8), "%s: its foot is on row %d, the lowest row of its ink is %d", w, q.foot_y, s.y1);
-                        CHECK(q.foot_x >= s.x0 - 1 && q.foot_x <= s.x1 + 1 && q.foot_y >= s.y0 && q.foot_y <= s.y1 + 1, "%s: its foot (%d, %d) is outside what is drawn of it", w, q.foot_x, q.foot_y);
+                        CHECK(q.foot_x >= s.x0 - 1 && q.foot_x <= s.x1 + 1 && q.foot_y >= s.y0 && (q.foot_y <= s.y1 + 1 || floats), "%s: its foot (%d, %d) is outside what is drawn of it", w, q.foot_x, q.foot_y);
+                        if (floats) CHECK(q.foot_y > s.y1, "%s: it floats, and its foot (row %d) is not under what is drawn of it (down to row %d)", w, q.foot_y, s.y1);
                         CHECK(q.lowest == s.y1 || dress != kOnBare, "%s: its lowest row is %d, it says %d", w, s.y1, q.lowest);
                         // inside its picture, with a clear pixel around
                         CHECK(s.border_clear, "%s: something is drawn on the border of its picture", w);
                         // no limb thinner than a pixel, and none lost
-                        CHECK(q.thinnest >= 1 && q.limbs_drawn == q.limbs && q.limbs >= 1, "%s: %d of %d limbs are drawn, the thinnest %d pixels across", w, q.limbs_drawn, q.limbs, q.thinnest);
+                        // (a plant without a stem may have no limb at all)
+                        CHECK((q.thinnest >= 1 || q.limbs == 0) && q.limbs_drawn == q.limbs && (q.limbs >= 1 || p.height_hi == 0), "%s: %d of %d limbs are drawn, the thinnest %d pixels across", w, q.limbs_drawn,
+                              q.limbs, q.thinnest);
+                        // what it bears shows, every line of it something of its own, top-down (from the side, where depth does
+                        // not show, what stands behind may be hidden)
+                        if (view == View::top)
+                            for (std::size_t line = 0; line < p.bears.size(); ++line)
+                                CHECK(line < q.part_px.size() && q.part_px[line] > 0, "%s: nothing of what it bears on line %zu shows", w, line + 1);
                         // flat tones, a few to each of its inks (leaf in the light, in shade and between, bark, fruit)
                         CHECK(s.tones <= 36, "%s: drawn in %d tones", w, s.tones);
                         // its shadow: no further east than its height allows (a point so high casts 0.4 of its height to

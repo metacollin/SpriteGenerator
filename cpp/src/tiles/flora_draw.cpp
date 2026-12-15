@@ -12,11 +12,17 @@
 // west above and dark on the other, with the streaks of the bark running
 // along them, and joints as rings. A stem widens into roots at its foot.
 // What lies behind the stem is a tone darker, and a limb throws a line of
-// shade on the limb it crosses. Then the parts: tiers around their stems,
+// shade on the limb it crosses. A body with a cross-section, a pad, the parts
+// of the other kinds and what a foot adds are solids (flora_solids.cpp), put
+// at the painter's own depth pixel by pixel, so that they and the painted
+// limbs hide each other rightly. Then the parts: tiers around their stems,
 // and all masses of leaves laid and lit together; a limb shows before a mass
-// where it is nearer than the front of that body of leaves. Leaves shade the
-// limbs under them. Top-down, every part casts its shadow on the ground by
-// the view's light: 0.4 of its height to the east, 0.2 to the south.
+// where it is nearer than the front of that body of leaves. Leaves, tiers,
+// caps, plates and shelves shade what lies under them. Marks lie on what they
+// mark, in their own colour (flora_marks.cpp). Top-down, every part casts its
+// shadow on the ground by the view's light: 0.4 of its height to the east,
+// 0.2 to the south. What floats by design is held to what carries it by its
+// gap (a tether that is not drawn), so that it counts as one piece with it.
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -37,29 +43,6 @@ const double kEast = 0.4, kSouth = 0.2;  // where the shadow of a point falls, f
 // (see fit_clumps).
 const double kLeavesAcross = 0.11, kLeavesUp = 0.07;
 
-// Where a point of the plant shows.
-struct Lens {
-    double T = 32;         // pixels to a tile
-    double a = 0.5;        // what depth counts for
-    double fx = 0, fy = 0; // the foot: the middle of its column, and the ground under it (the lower edge of its row)
-    double col(const P3& p) const { return fx + p.x * T; }
-    double row(const P3& p) const { return fy + (a * p.y - p.z) * T; }
-    double ground(const P3& p) const { return fy + a * p.y * T; }
-    double near(const P3& p) const { return p.y + a * p.z; }
-};
-
-// What is drawn of the limbs and tiers, pixel by pixel.
-struct Layer {
-    int w = 0, h = 0;
-    std::vector<float> near;   // how near the viewer what shows there is
-    std::vector<int16_t> limb; // 1 + the limb that shows there (0: none)
-    Grid tier;                 // 1 + the tier that shows there
-    Grid core;                 // where the limbs cast their shadow on the ground
-    Layer(int w_, int h_) : w(w_), h(h_), near(static_cast<std::size_t>(w_) * h_, -1e9f), limb(static_cast<std::size_t>(w_) * h_, 0), tier(w_, h_), core(w_, h_) {}
-    std::size_t idx(int x, int y) const { return static_cast<std::size_t>(y) * w + x; }
-    bool inside(int x, int y) const { return x >= 0 && y >= 0 && x < w && y < h; }
-};
-
 // The tone of a pixel of a limb, the i-th of w across it from its lit side.
 int band(int i, int w) {
     if (w == 1) return 5;
@@ -76,22 +59,30 @@ struct Painter {
     const Lens& lens;
     bool shadow;
     int thinnest = 99;
+    std::vector<SolidHit>* hits = nullptr;        // (what a painted pixel puts in front of is no longer a solid's)
+    const std::vector<int16_t>* whose = nullptr;  // whose each limb's pixels are
 
     // One pixel of limb `id` (1 and up), `near` the viewer; z pixels over the ground that shows at row `ground`.
-    void dot(int x, int y, int id, double near, Ink ink, double z, double ground) {
+    // True if it is drawn.
+    bool dot(int x, int y, int id, double near, Ink ink, double z, double ground) {
         if (shadow) {
             const int sx = static_cast<int>(std::floor(x + 0.5 + kEast * z)), sy = static_cast<int>(std::floor(ground - 0.5 + kSouth * z));
             if (L.core.inside(sx, sy)) L.core.at(sx, sy) = 1;
         }
-        if (!L.inside(x, y) || near < L.near[L.idx(x, y)]) return;
+        if (!L.inside(x, y) || near < L.near[L.idx(x, y)]) return false;
         L.near[L.idx(x, y)] = static_cast<float>(near);
         L.limb[L.idx(x, y)] = static_cast<int16_t>(id);
         s.put(x, y, ink);
+        if (hits) (*hits)[L.idx(x, y)].owner = -1;
+        if (whose && id >= 1 && id <= static_cast<int>(whose->size())) L.who[L.idx(x, y)] = (*whose)[static_cast<std::size_t>(id - 1)];
+        return true;
     }
 
     // A limb: a stroke along its nodes, as wide as it is thick there. From the share `inside_from` of its nodes on
     // it stands inside a close stack of tiers: what shows of it between the boughs is the dark `inside` of them.
-    int stroke(const Limb& l, int id, uint8_t ramp, const Grid* bark, double inside_from, Ink inside) {
+    // A mark on it (`mark`, in the ramp `mark_ramp`) lies where its layout says, across it and along it. What glows
+    // (`glow` 1, 2 at dusk) is brightest in its middle, not on its side to the light.
+    int stroke(const Limb& l, int id, uint8_t ramp, const Grid* bark, double inside_from, Ink inside, const Grid* mark = nullptr, uint8_t mark_ramp = 0, int glow = 0) {
         int stamps = 0, along = 0;
         const int n = static_cast<int>(l.path.size());
         // its joints: rings at even steps of its length (no closer than three pixels)
@@ -110,12 +101,20 @@ struct Painter {
             const int first = static_cast<int>(std::ceil(mid - w * 0.5 - 0.5));  // (a half goes left, as the foot does)
             for (int i = 0; i < w; ++i) {
                 int tone = band(i, w);
+                if (glow) {
+                    const double t = std::abs((i + 0.5) / w - 0.5) * 2;  // (0 in its middle, 1 at its edges)
+                    tone = (t < 0.4 ? 7 : (t < 0.8 ? 6 : 5)) + (glow == 2 ? 1 : 0);
+                }
                 if (bark && w >= 2 && along >= 2 && i > 0 && tone > 2 && bark->get(i + 1, along)) --tone;
                 if (ring) tone = std::max(1, tone - 2);
                 if (far) tone = std::max(1, tone - 1);
-                const Ink ink = in ? inside : Ink{ramp, static_cast<uint8_t>(tone), w == 1 ? static_cast<uint8_t>(kCrisp) : static_cast<uint8_t>(kBody)};
-                if (steep) dot(first + i, c, id, near, ink, z, ground);
-                else dot(c, first + i, id, near, ink, z + (mid - (first + i + 0.5)), ground);
+                Ink ink = in ? inside : Ink{ramp, static_cast<uint8_t>(tone), w == 1 ? static_cast<uint8_t>(kCrisp) : static_cast<uint8_t>(kBody)};
+                const bool marked = mark && !in && mark->get(std::min(mark->w - 1, i + 1), std::min(mark->h - 1, along));
+                if (marked) ink = Ink{mark_ramp, static_cast<uint8_t>(mark_ramp == ramp ? std::max(1, tone - 2) : tone), ink.kind};
+                bool drawn;
+                if (steep) drawn = dot(first + i, c, id, near, ink, z, ground);
+                else drawn = dot(c, first + i, id, near, ink, z + (mid - (first + i + 0.5)), ground);
+                if (drawn && marked) L.marked.at(steep ? first + i : c, steep ? c : first + i) = 1;
             }
             ++stamps, ++along;
         };
@@ -281,10 +280,13 @@ LimbNode at_share(const Limb& l, double t) {
 }
 
 // The pieces that the ink of a sprite falls into (what touches, at a corner too, is one piece): the size of each,
-// numbered from 1 (the first entry is not used); `label`: the piece of every pixel, 0 where there is no ink.
-std::vector<int> pieces(const Sprite& s, std::vector<int>& label) {
+// numbered from 1 (the first entry is not used); `label`: the piece of every pixel, 0 where there is no ink. Where
+// `held` is given, its pixels hold what they touch together, as ink does (the gap over which something floats by
+// design), but are not counted in the sizes.
+std::vector<int> pieces(const Sprite& s, std::vector<int>& label, const Grid* held = nullptr) {
     const int W = s.w(), H = s.h();
     label.assign(static_cast<std::size_t>(W) * H, 0);
+    const auto in = [&](int x, int y) { return s.solid(x, y) || (held && held->inside(x, y) && held->get(x, y)); };
     std::vector<int> size{0}, stack;
     for (int y = 0; y < H; ++y)
         for (int x = 0; x < W; ++x) {
@@ -296,17 +298,26 @@ std::vector<int> pieces(const Sprite& s, std::vector<int>& label) {
             while (!stack.empty()) {
                 const int at = stack.back();
                 stack.pop_back();
-                ++size[static_cast<std::size_t>(id)];
+                if (s.solid(at % W, at / W)) ++size[static_cast<std::size_t>(id)];
                 for (int dy = -1; dy <= 1; ++dy)
                     for (int dx = -1; dx <= 1; ++dx) {
                         const int nx = at % W + dx, ny = at / W + dy;
-                        if (!s.solid(nx, ny) || label[static_cast<std::size_t>(ny) * W + nx]) continue;
+                        if (!in(nx, ny) || label[static_cast<std::size_t>(ny) * W + nx]) continue;
                         label[static_cast<std::size_t>(ny) * W + nx] = id;
                         stack.push_back(ny * W + nx);
                     }
             }
         }
     return size;
+}
+
+// A line of pixels from (x0, y0) to (x1, y1) into a grid.
+void line_in(Grid& g, double x0, double y0, double x1, double y1) {
+    const int n = std::max(1, static_cast<int>(std::ceil(std::max(std::abs(x1 - x0), std::abs(y1 - y0)) * 2)));
+    for (int k = 0; k <= n; ++k) {
+        const int x = static_cast<int>(std::floor(x0 + (x1 - x0) * k / n)), y = static_cast<int>(std::floor(y0 + (y1 - y0) * k / n));
+        if (g.inside(x, y)) g.at(x, y) = 1;
+    }
 }
 
 // A place where the plant stands on the ground: the columns of its foot and the row.
@@ -318,9 +329,13 @@ struct Drawn {
     Sprite s;
     std::vector<Contact> contacts;
     int radius = 0;
+    Grid tether;  // the gaps over which something floats by design
 };
 
-Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, FeatureRng r, View view, bool snowy, const Style& style, PlantMeasures* measures) {
+// Is a part of this kind one of the solids?
+bool solid_kind(PlantPartKind k) { return k != PlantPartKind::mass && k != PlantPartKind::tiers; }
+
+Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, FeatureRng r, View view, bool snowy, const Style& style, PlantMeasures* measures, bool dusk) {
     // (its wild limbs are grown here, for this size of tile: what they bear is added to this copy of the skeleton)
     Skeleton sk = grown;
     const bool top = view == View::top;
@@ -339,12 +354,17 @@ Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, Featur
     const int H = fy + static_cast<int>(std::ceil(lens.a * sk.front * T)) + 8 + south;
     lens.fx = fx + 0.5;
     lens.fy = fy + 1.0;
-    Drawn out{Sprite(W, H), {}, 0};
+    Drawn out{Sprite(W, H), {}, 0, Grid(W, H)};
     Sprite& s = out.s;
     Layer L(W, H);
     Painter paint{S, s, L, lens, top};
+    std::vector<SolidHit> hits(static_cast<std::size_t>(W) * H);
+    std::vector<SolidItem> items;
+    paint.hits = &hits;
+    SolidPainter solids(lens, L, hits, items, top);
     const uint8_t bark = bark_ramp(rec.bark);
     PlantMeasures m;
+    m.part_px.assign(rec.bears.size(), 0);
 
     // ---- wild arms on the stems: grown on a grid of two pixels to the cell, so that they are as fine on small tiles as
     // on large ones (an individual has other limbs at another tile size, in a field of the same size)
@@ -394,18 +414,67 @@ Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, Featur
         };
         for (std::size_t pi = 0; pi < rec.bears.size(); ++pi) {
             const PlantPart& part = rec.bears[pi];
-            if (part.where != PlantPartWhere::tips && part.where != PlantPartWhere::along_arms) continue;
-            const bool along = part.where == PlantPartWhere::along_arms;
+            if (part.where != PlantPartWhere::tips && part.where != PlantPartWhere::along_arms && part.where != PlantPartWhere::under) continue;
+            const bool along = part.where == PlantPartWhere::along_arms, under = part.where == PlantPartWhere::under;
             const double k = sk.scale;
+            std::size_t twig_no = 0;
             for (const std::vector<int>& cells : twigs) {
+                ++twig_no;
                 if (cells.empty()) continue;
-                const int each = along ? std::max(1, part.count) : 1;
+                const int each = along || solid_kind(part.kind) ? std::max(1, part.count) : 1;
                 for (int i = 0; i < each; ++i) {
-                    if (static_cast<int>(sk.masses.size() + sk.tiers.size()) >= kPlantParts) break;
+                    if (static_cast<int>(sk.masses.size() + sk.tiers.size() + sk.bodies.size()) >= kPlantParts) break;
                     // (along a twig: from where it leaves the limb out to its tip)
                     const std::size_t c = along ? std::min(cells.size() - 1, static_cast<std::size_t>((each - i - 0.5) / each * static_cast<double>(cells.size()))) : 0;
                     const P3 on = spot(cells[c]);
                     const double f = along ? detmath::pow(part.shrink, static_cast<double>(i)) : 1.0;
+                    if (solid_kind(part.kind)) {
+                        // a part of the other kinds on a twig: on its tip (several round it), along it, or hanging under its tip
+                        PartBody b;
+                        b.part = static_cast<int>(pi), b.limb = wt.limb, b.index = i, b.count = each;
+                        const double size = (along ? f : 1.0) * (1.0 + 0.06 * (static_cast<int>((twig_no * 7 + static_cast<std::size_t>(i) * 3) % 5) - 2) / 2.0);
+                        b.wide = std::max(1.0 / 32, part.wide * k * size);
+                        b.tall = std::max(1.0 / 32, (part.tall > 0 ? part.tall : part_tall(part.kind, part.form) * part.wide) * k * size);
+                        b.deep = part.deep * k * size;
+                        P3 axis{0, 0, 1};
+                        const bool hangs = under || part.kind == PlantPartKind::bell || part.hangs;
+                        if (hangs) axis = P3{0, 0, -1};
+                        else if (part.kind == PlantPartKind::spike || part.kind == PlantPartKind::shelf) {
+                            // out along the twig, from a cell further down it to its tip
+                            const P3 back = spot(cells[std::min(cells.size() - 1, c + 2)]);
+                            const double dx = on.x - back.x, dz = on.z - back.z, l2 = std::sqrt(dx * dx + dz * dz);
+                            axis = l2 > 1e-9 ? P3{dx / l2, 0, dz / l2} : P3{0, 0, 1};
+                            if (part.kind == PlantPartKind::shelf) axis = P3{axis.x >= 0 ? 1.0 : -1.0, 0, 0};
+                        }
+                        const double ring = !along && each > 1 ? 0.5 * b.wide : 0.0;
+                        const double az = static_cast<double>(i) / each + 0.13 * static_cast<double>(twig_no);
+                        b.from = P3{on.x + ring * detmath::cos_turns(az), on.y + ring * detmath::sin_turns(az), on.z};
+                        b.at = P3{b.from.x + axis.x * part.lift * k, b.from.y + axis.y * part.lift * k, b.from.z + axis.z * part.lift * k};
+                        b.axis = axis, b.turn = az;
+                        sk.bodies.push_back(b);
+                        continue;
+                    }
+                    if (under && part.kind == PlantPartKind::mass) {
+                        // a mass that hangs under the tip of a twig
+                        MassBody mb;
+                        mb.part = static_cast<int>(pi), mb.limb = wt.limb, mb.from = on, mb.from_r = 1.0 / 32;
+                        mb.wx = std::max(0.09, part.wide * 0.5 * k);
+                        mb.wz = std::max(0.075, part.tall * 0.5 * k);
+                        mb.wy = std::max(0.09, (part.deep > 0 ? part.deep : part.wide) * 0.5 * k);
+                        mb.at = P3{on.x, on.y, std::max(mb.wz, on.z - 0.95 * mb.wz - part.lift * k)};
+                        sk.masses.push_back(mb);
+                        continue;
+                    }
+                    if (under) {
+                        // tiers that hang under the tip of a twig: one stack below it
+                        const double one = (part.tall > 0 ? part.tall : 0.9 * part.wide) * k;
+                        TierStack t;
+                        t.part = static_cast<int>(pi), t.limb = wt.limb, t.count = 1, t.half = part.wide * 0.5 * k, t.lone = true, t.index = 0;
+                        t.tip = P3{on.x, on.y, std::max(0.0, on.z - part.lift * k)};
+                        t.end = P3{on.x, on.y, std::max(0.0, on.z - part.lift * k - one)};
+                        sk.tiers.push_back(t);
+                        continue;
+                    }
                     if (part.kind == PlantPartKind::mass) {
                         MassBody mb;
                         mb.part = static_cast<int>(pi), mb.limb = wt.limb, mb.from = on, mb.from_r = 1.0 / 32;
@@ -450,25 +519,71 @@ Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, Featur
         inside_from[static_cast<std::size_t>(st.limb)] = st.t0 + (1.0 - st.t0) * 0.5 / st.count;
         inside[static_cast<std::size_t>(st.limb)] = tier_inside(part.role);
     }
+    // whose the pixels of each limb are: the stems and the pads the body's, the stilts the foot's, the rest the arms'
+    std::vector<int16_t> whose(sk.limbs.size(), kWhoArm);
+    for (std::size_t q = 0; q < sk.limbs.size(); ++q)
+        whose[q] = sk.limbs[q].level == 0 || sk.limbs[q].pad ? static_cast<int16_t>(kWhoBody) : (sk.limbs[q].stilt ? static_cast<int16_t>(kWhoFoot) : static_cast<int16_t>(kWhoArm));
+    paint.whose = &whose;
+    // A body that is built: a stem with a cross-section, a top or a run that a stroke cannot show, an arm with a
+    // cross-section, where it is three pixels thick at least; a pad always. (A thinner one is painted: on small
+    // tiles it is drawn simpler.)
+    const bool stem_solid = rec.section.kind != Section::round || rec.top != StemTop::point || rec.run == StemRun::beads || rec.run == StemRun::drums;
+    const bool arm_solid = rec.arm_section.kind != Section::round;
+    const bool body_marked = rec.mark.kind != MarkKind::none && rec.mark.kind != MarkKind::thorns;
+    const int glow_body = rec.bark == PlantRole::glow ? (dusk ? 2 : 1) : 0;
+    std::vector<int> built;  // the limbs that are built, and their solids
+    std::vector<int> built_item;
     for (std::size_t q = 0; q < sk.limbs.size(); ++q) {
         const Limb& l = sk.limbs[q];
+        if (l.hidden) {
+            // a plant without a stem stands where its stem would: its arms rise from there, what it bears sits there
+            const int cx = static_cast<int>(std::floor(lens.col(l.path.back().p))), row = static_cast<int>(std::floor(lens.ground(l.path.back().p) - 0.5));
+            if (l.path.back().p.z <= 0.01) out.contacts.push_back(Contact{cx - S.px(2), cx + S.px(2), row, 2});
+            continue;
+        }
         FeatureRng rl = r.fork(100 + q);
         Grid streak;
         const int widest = std::max(1, rounded(2 * l.path.front().r * T));
-        if (rec.bark_streaks && widest >= 2) {
-            StreakParams sp;
-            sp.start = 0.30;
-            sp.keep = 0.86;
-            sp.wander = 0.10;
-            sp.split = 0.03;
-            sp.birth = 0.03;
-            int most = widest;
-            for (const LimbNode& n : l.path) most = std::max(most, rounded(2 * n.r * T));
-            streak = streaks(most + 6, static_cast<int>(l.length * T * 1.5) + 8, sp, rl.fork(1), false);
+        int thickest = widest;
+        for (const LimbNode& n : l.path) thickest = std::max(thickest, rounded(2 * n.r * T));
+        const bool is_body = !l.spike && !l.stilt && !l.stalk;
+        const bool solid = l.pad || (is_body && thickest >= 3 && (l.level == 0 ? stem_solid : arm_solid));
+        if (solid) {
+            SolidItem it;
+            it.role = rec.bark, it.mark = rec.mark, it.whose = whose[q], it.limb = static_cast<int>(q);
+            const BodySection& sec = l.level == 0 || l.pad ? rec.section : rec.arm_section;
+            it.faceted = sec.kind == Section::square || sec.kind == Section::flat || sec.kind == Section::ribbed;
+            it.streaks = rec.bark_streaks && !l.pad;
+            it.rings = l.rings;
+            it.length = l.length * T;
+            it.around = 6.3 * 0.5 * thickest;
+            it.inside_set = sec.inside_set, it.inside = sec.inside;
+            it.seed = rl.fork(5).next();
+            const int id = solids.item(it);
+            if (l.pad) solids.pad(id, l.path.front().p, l.path.back().p, 0.5 * thickest / T, l.pad_thick, l.pad_face);
+            else solids.body(id, l.path, l.level == 0 ? rec.section : rec.arm_section, 0.0, l.level == 0 ? rec.top : (sec.kind == Section::hollow ? StemTop::open : StemTop::flat), true);
+            ++m.limbs;
+            built.push_back(static_cast<int>(q));
+            built_item.push_back(id);
+            paint.thinnest = std::min(paint.thinnest, std::max(1, rounded(2 * l.path.back().r * T)));
+        } else {
+            if (rec.bark_streaks && widest >= 2) {
+                StreakParams sp;
+                sp.start = 0.30;
+                sp.keep = 0.86;
+                sp.wander = 0.10;
+                sp.split = 0.03;
+                sp.birth = 0.03;
+                int most = widest;
+                for (const LimbNode& n : l.path) most = std::max(most, rounded(2 * n.r * T));
+                streak = streaks(most + 6, static_cast<int>(l.length * T * 1.5) + 8, sp, rl.fork(1), false);
+            }
+            Grid mark;
+            if (body_marked && is_body) mark = mark_layout(rec.mark, thickest + 4, static_cast<int>(l.length * T * 1.5) + 8, S, rl.fork(6));
+            const int stamps = paint.stroke(l, static_cast<int>(q) + 1, bark, streak.w ? &streak : nullptr, inside_from[q], inside[q], mark.w ? &mark : nullptr, bark_ramp(rec.mark.role), glow_body);
+            ++m.limbs;
+            m.limbs_drawn += stamps > 0;
         }
-        const int stamps = paint.stroke(l, static_cast<int>(q) + 1, bark, streak.w ? &streak : nullptr, inside_from[q], inside[q]);
-        ++m.limbs;
-        m.limbs_drawn += stamps > 0;
         if (l.roots) {
             paint.foot(l.path.front().p, widest, static_cast<int>(q) + 1, bark, rl.fork(3));
             const int cx = static_cast<int>(std::floor(lens.col(l.path.front().p))), row = static_cast<int>(std::floor(lens.ground(l.path.front().p) - 0.5));
@@ -495,6 +610,52 @@ Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, Featur
                 if (mine.at(x, y)) paint.dot(x, y, wt.limb + 1, from.y + lens.a * (ground - y) / T, limbs.get(x, y), ground - y - 0.5, ground);
         paint.thinnest = std::min(paint.thinnest, 1);
     }
+    // ---- what the foot adds: fins, a bulb, a mound, built in the colour of the foot
+    for (std::size_t q = 0; q < sk.feet.size(); ++q) {
+        SolidItem it;
+        it.role = rec.foot_role_set ? rec.foot_role : rec.bark, it.mark = rec.mark, it.whose = kWhoFoot;
+        it.faceted = rec.foot == FootKind::fins;
+        it.length = sk.feet[q].size * T, it.around = 3.2 * sk.feet[q].size * T;
+        it.seed = r.fork(700 + q).next();
+        solids.foot(solids.item(it), sk.feet[q], rec.foot);
+        const FootBody& f = sk.feet[q];
+        const double reach = rec.foot == FootKind::fins ? f.r + 0.8 * f.size : 0.5 * f.size;
+        const int cx = static_cast<int>(std::floor(lens.col(f.at))), row = static_cast<int>(std::floor(lens.ground(f.at) - 0.5));
+        if (f.at.z <= 0.01) out.contacts.push_back(Contact{cx - rounded(reach * T), cx + rounded(reach * T), row, 3 + rounded(reach * T) / 2});
+    }
+    // ---- the parts of the other kinds: each a solid
+    std::vector<int> body_item(sk.bodies.size(), -1);
+    for (std::size_t q = 0; q < sk.bodies.size(); ++q) {
+        const PartBody& b = sk.bodies[q];
+        const PlantPart& part = rec.bears[static_cast<std::size_t>(b.part)];
+        SolidItem it;
+        it.role = part.role, it.mark = part.mark, it.whose = static_cast<int16_t>(kWhoPart + b.part);
+        it.faceted = part.kind == PlantPartKind::spike;
+        it.caster = part.kind == PlantPartKind::cap || part.kind == PlantPartKind::plate || part.kind == PlantPartKind::shelf;
+        it.length = b.tall * T, it.around = 3.2 * std::max(b.wide, b.deep) * T;
+        it.seed = r.fork(800 + q).next();
+        const int id = solids.item(it);
+        body_item[q] = id;
+        solids.part(id, b, part, r.fork(850 + q), S.T / 32.0);
+        // what floats is held to what carries it by its gap
+        if (part.lift > 0) line_in(L.tether, lens.col(b.from), lens.row(b.from), lens.col(b.at), lens.row(b.at));
+        // what stands on the ground stands there
+        double across = 0, along = 0;
+        part_reach(part.kind, part.form, b.wide, b.tall, b.deep, across, along);
+        const double low = std::min(b.at.z, b.at.z + b.axis.z * along);
+        if (low <= 0.02 && sk.lift <= 0) {
+            const int cx = static_cast<int>(std::floor(lens.col(b.at))), row = static_cast<int>(std::floor(lens.ground(b.at) - 0.5));
+            out.contacts.push_back(Contact{cx - rounded(across * T), cx + rounded(across * T), row, 2 + rounded(across * T) / 2});
+        }
+    }
+    // a plant that floats is held to the ground under it by its gap; so is a mass that floats from what carries it
+    if (sk.lift > 0) line_in(L.tether, lens.fx - 0.5, lens.fy - 0.5, lens.fx - 0.5, lens.row(P3{0, 0, sk.lift}));
+    for (const MassBody& mb : sk.masses)
+        if (rec.bears[static_cast<std::size_t>(mb.part)].lift > 0) line_in(L.tether, lens.col(mb.from), lens.row(mb.from), lens.col(mb.at), lens.row(mb.at));
+    // ---- the solids shaded, from what shows of them
+    shade_solids(S, s, L, hits, items, style, dusk, lens.a);
+    // (a limb that is built is drawn: its surface is laid, as a painted one's strokes are)
+    m.limbs_drawn += static_cast<int>(built.size());
     shade_crossings(s, L, sk.limbs);
 
     // ---- tiers: each stack around its stem, the farther stacks first
@@ -558,7 +719,7 @@ Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, Featur
             for (TierShape& ts : shapes) ts.ax -= wx0, ts.y0 -= wy0, ts.y1 -= wy0;
             Sprite drawn(wx1 - wx0 + 1, wy1 - wy0 + 1);
             Grid body(drawn.w(), drawn.h());
-            draw_tiers(S, drawn, body, r.fork(400 + q), shapes, 0, part.role, top ? 0.15 : 0.30, style, snowy);
+            draw_tiers(S, drawn, body, r.fork(400 + q), shapes, 0, part.role, top ? 0.15 : 0.30, style, snowy, dusk);
             const double near = lens.near(st.lone ? st.tip : at_share(stem, (1.0 + st.t0) * 0.5).p) + 0.02;
             std::vector<uint8_t> seen(static_cast<std::size_t>(n) + 2, 0);
             for (int by = 0; by < drawn.h(); ++by)
@@ -570,6 +731,8 @@ Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, Featur
                     L.near[L.idx(x, y)] = static_cast<float>(near + st.half * 0.5);
                     L.limb[L.idx(x, y)] = 0;
                     L.tier.at(x, y) = static_cast<uint8_t>(std::min(255, first + body.at(bx, by)));
+                    L.who[L.idx(x, y)] = static_cast<int16_t>(kWhoPart + st.part);
+                    hits[L.idx(x, y)].owner = -1;
                     seen[body.at(bx, by)] = 1;
                 }
             m.tiers += n;
@@ -652,6 +815,12 @@ Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, Featur
                 c.z += 3.0 * static_cast<double>(rank);
                 c.mass = static_cast<int>(q);
                 c.role = static_cast<uint8_t>(part.role);
+                if (part.role == PlantRole::glow) {
+                    // lit from inside: its clumps the brighter the nearer its middle, whatever the light; brighter at dusk
+                    const double du = (c.x - p.cx) / p.rx, dv = (c.y - p.cy) / shown, d = std::sqrt(du * du + dv * dv);
+                    c.level = d < 0.35 ? 5 : (d < 0.6 ? 4 : (d < 0.85 ? 3 : 2));
+                    c.lit = dusk;
+                }
                 // snow lies on the clumps of its top
                 c.snow = snowy && c.level >= 3 && (c.y - p.cy) / shown < -0.15;
                 clumps.push_back(c);
@@ -690,6 +859,7 @@ Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, Featur
             const MassBody& mb = sk.masses[q];
             if (mb.limb < 0) continue;
             const PlantPart& part = rec.bears[static_cast<std::size_t>(mb.part)];
+            if (part.lift > 0) continue;  // (what floats is held by its gap, not by a limb)
             const double beyond = part.hollow > 0 && part.gap > 0 && part.open == MassOpen::below ? 2.0 : 1.0;
             const double far = std::sqrt((lens.col(mb.at) - lens.col(mb.from)) * (lens.col(mb.at) - lens.col(mb.from)) + (lens.row(mb.at) - lens.row(mb.from)) * (lens.row(mb.at) - lens.row(mb.from)));
             const int steps = static_cast<int>(std::ceil(far * 2));
@@ -720,7 +890,13 @@ Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, Featur
                 if (L.near[L.idx(x, y)] > lens.near(mb.at) + bulge + 0.03) hidden.at(x, y) = 1;
                 else shows[static_cast<std::size_t>(strand[static_cast<std::size_t>(q)])] = 1;
             }
-        draw_crown(s, crown, r.fork(4), style, &hidden);
+        draw_crown(s, crown, r.fork(4), style, &hidden, dusk);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                if (crown.leaf(x, y) && !hidden.get(x, y)) {
+                    L.who[L.idx(x, y)] = static_cast<int16_t>(kWhoPart + sk.masses[static_cast<std::size_t>(crown.clumps[static_cast<std::size_t>(crown.at(x, y))].mass)].part);
+                    hits[L.idx(x, y)].owner = -1;
+                }
         m.masses = strands;
         for (const uint8_t v : shows) m.masses_drawn += v;
         // their shadows: every clump casts a disc from where it lies on the body
@@ -736,7 +912,37 @@ Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, Featur
     }
     const auto leaf = [&](int x, int y) { return crown.leaf(x, y) && !hidden.get(x, y); };
 
-    // ---- limbs under leaves and under tiers stand in their shadow: two tones darker right below, one below that
+    // ---- marks on masses and tiers: laid over what shows of each, in their own colour
+    for (std::size_t pi = 0; pi < rec.bears.size(); ++pi) {
+        const PlantPart& part = rec.bears[pi];
+        if (solid_kind(part.kind) || part.mark.kind == MarkKind::none || part.mark.kind == MarkKind::thorns) continue;
+        const int16_t mine = static_cast<int16_t>(kWhoPart + static_cast<int>(pi));
+        int x0 = W, x1 = -1, y0 = H, y1 = -1;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                if (L.who[L.idx(x, y)] == mine && (leaf(x, y) || L.tier.get(x, y))) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+        if (x1 < 0) continue;
+        const Grid layout = mark_layout(part.mark, x1 - x0 + 1, y1 - y0 + 1, S, r.fork(900 + pi));
+        const uint8_t ramp = role_ramps(part.mark.role).plain;
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x) {
+                if (L.who[L.idx(x, y)] != mine || !(leaf(x, y) || L.tier.get(x, y)) || !layout.get(x - x0, y - y0)) continue;
+                const Ink here = s.get(x, y);
+                s.put(x, y, Ink{ramp, static_cast<uint8_t>(ramp == here.ramp ? std::max(1, here.tone - 2) : here.tone), here.kind});
+                L.marked.at(x, y) = 1;
+            }
+    }
+
+    // ---- limbs (and solids) under leaves and under tiers stand in their shadow: two tones darker right below, one
+    // below that (what glows is shaded by nothing)
+    const auto shaded = [&](int x, int y, const Ink& here) {
+        const SolidHit& h = hits[L.idx(x, y)];
+        if (h.owner >= 0) {
+            const SolidItem& it = items[static_cast<std::size_t>(h.owner)];
+            return (h.inner && it.inside_set ? it.inside : it.role) != PlantRole::glow;
+        }
+        return here.ramp == bark && !glow_body;
+    };
     for (int x = 0; x < W; ++x)
         for (int y = 0; y + 1 < H; ++y) {
             const bool mass = leaf(x, y), tier = !mass && L.tier.get(x, y);
@@ -744,10 +950,23 @@ Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, Featur
             for (int d = 1; d <= S.px(mass ? 5 : 3) && y + d < H; ++d) {
                 if (leaf(x, y + d) || L.tier.get(x, y + d)) break;
                 const Ink here = s.get(x, y + d);
-                if (here.ramp != bark) continue;
-                s.put(x, y + d, Ink{bark, static_cast<uint8_t>(std::max(1, here.tone - (d <= S.px(2) ? 2 : 1))), here.kind});
+                if (!shaded(x, y + d, here)) continue;
+                s.put(x, y + d, Ink{here.ramp, static_cast<uint8_t>(std::max(1, here.tone - (d <= S.px(2) ? 2 : 1))), here.kind});
             }
         }
+    // ... and what lies under a cap, a plate or a shelf (the leaves and tiers too)
+    if (!items.empty())
+        for (int x = 0; x < W; ++x)
+            for (int y = 0; y + 1 < H; ++y) {
+                const int o = hits[L.idx(x, y)].owner;
+                if (o < 0 || !items[static_cast<std::size_t>(o)].caster || hits[L.idx(x, y + 1)].owner == o) continue;
+                for (int d = 1; d <= S.px(4) && y + d < H; ++d) {
+                    if (hits[L.idx(x, y + d)].owner == o) break;
+                    const Ink here = s.get(x, y + d);
+                    if (!s.solid(x, y + d) || !(shaded(x, y + d, here) || leaf(x, y + d) || L.tier.get(x, y + d))) continue;
+                    s.put(x, y + d, Ink{here.ramp, static_cast<uint8_t>(std::max(1, here.tone - (d <= S.px(2) ? 2 : 1))), here.kind});
+                }
+            }
 
     // ---- a mass that stands on the ground: its lowest leaves are dark where they meet it
     for (std::size_t q = 0; q < sk.masses.size(); ++q) {
@@ -773,10 +992,7 @@ Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, Featur
         };
         std::vector<At> at;
         const int want = std::max(1, S.px(rec.fruit));
-        const uint8_t ramp = rec.fruit_role == PlantRole::fruit ? static_cast<uint8_t>(kFruit)
-                                                           : (rec.fruit_role == PlantRole::white ? static_cast<uint8_t>(kWhite)
-                                                                                            : (rec.fruit_role == PlantRole::yellow ? static_cast<uint8_t>(kYellow)
-                                                                                                                              : (rec.fruit_role == PlantRole::pink ? static_cast<uint8_t>(kPink) : (rec.fruit_role == PlantRole::violet ? static_cast<uint8_t>(kViolet) : static_cast<uint8_t>(kRed)))));
+        const uint8_t ramp = role_ramps(rec.fruit_role).plain;
         const auto body = [&](int x, int y) { return leaf(x, y) || (L.inside(x, y) && L.tier.get(x, y) != 0); };
         const auto apart = [&](int x, int y) {
             for (const At& o : at)
@@ -815,29 +1031,44 @@ Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, Featur
                 if (apart(o.x, o.y)) at.push_back(o);
             }
         }
+        const auto fruit_px = [&](int x, int y, uint8_t tone) {
+            s.put(x, y, Ink{ramp, tone, kCrisp});
+            if (L.inside(x, y)) L.who[L.idx(x, y)] = kWhoFruit;
+        };
         for (const At& o : at) {
-            s.put(o.x, o.y, Ink{ramp, 6, kCrisp});
+            fruit_px(o.x, o.y, 6);
             if (S.small() || shrub) {
-                s.put(o.x, o.y + 1, Ink{ramp, 3, kCrisp});  // a pixel, and its dark side
+                fruit_px(o.x, o.y + 1, 3);  // a pixel, and its dark side
                 continue;
             }
-            s.put(o.x + 1, o.y, Ink{ramp, 5, kCrisp});
-            s.put(o.x, o.y + 1, Ink{ramp, 4, kCrisp});
-            s.put(o.x + 1, o.y + 1, Ink{ramp, 3, kCrisp});
+            fruit_px(o.x + 1, o.y, 5);
+            fruit_px(o.x, o.y + 1, 4);
+            fruit_px(o.x + 1, o.y + 1, 3);
         }
         m.fruit = static_cast<int>(at.size());
     }
 
+    // ---- thorns: short spikes on the outlines of what bears them (the body: its stems, arms and foot; a part)
+    if (rec.mark.kind == MarkKind::thorns) {
+        thorns(S, s, L, kWhoBody, rec.mark, r.fork(950));
+        thorns(S, s, L, kWhoArm, rec.mark, r.fork(951));
+        thorns(S, s, L, kWhoFoot, rec.mark, r.fork(952));
+    }
+    for (std::size_t pi = 0; pi < rec.bears.size(); ++pi)
+        if (rec.bears[pi].mark.kind == MarkKind::thorns) thorns(S, s, L, static_cast<int16_t>(kWhoPart + static_cast<int>(pi)), rec.bears[pi].mark, r.fork(960 + pi));
+
     // ---- specks: what does not hang together with the plant is not of it
     {
         std::vector<int> label;
-        const std::vector<int> size = pieces(s, label);
+        const std::vector<int> size = pieces(s, label, &L.tether);
         const int most = static_cast<int>(std::max_element(size.begin(), size.end()) - size.begin());
-        // (a piece with something of a limb in it is no speck: it is joined to the plant below)
+        // (a piece with something of a limb in it is no speck: it is joined to the plant below; nor is one with
+        // something of a solid in it)
         std::vector<uint8_t> limbed(size.size(), 0);
         for (int y = 0; y < H; ++y)
             for (int x = 0; x < W; ++x)
-                if (label[static_cast<std::size_t>(y) * W + x] && L.limb[L.idx(x, y)] > 0 && !leaf(x, y) && !L.tier.get(x, y)) limbed[static_cast<std::size_t>(label[static_cast<std::size_t>(y) * W + x])] = 1;
+                if (label[static_cast<std::size_t>(y) * W + x] && ((L.limb[L.idx(x, y)] > 0 && !leaf(x, y) && !L.tier.get(x, y)) || hits[L.idx(x, y)].owner >= 0))
+                    limbed[static_cast<std::size_t>(label[static_cast<std::size_t>(y) * W + x])] = 1;
         for (int y = 0; y < H; ++y)
             for (int x = 0; x < W; ++x) {
                 const int id = label[static_cast<std::size_t>(y) * W + x];
@@ -849,7 +1080,7 @@ Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, Featur
     // beside a thin arm) is joined to it by a twig, the shortest way
     for (int guard = 0; guard < 64; ++guard) {
         std::vector<int> label;
-        const std::vector<int> size = pieces(s, label);
+        const std::vector<int> size = pieces(s, label, &L.tether);
         if (size.size() <= 2) break;
         const int most = static_cast<int>(std::max_element(size.begin(), size.end()) - size.begin());
         // breadth first from the largest piece over the empty pixels, to the first pixel of another piece
@@ -872,7 +1103,12 @@ Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, Featur
         for (int at = from[static_cast<std::size_t>(found)]; label[static_cast<std::size_t>(at)] != most; at = from[static_cast<std::size_t>(at)]) {
             s.put(at % W, at / W, Ink{bark, 4, kCrisp});
             L.limb[static_cast<std::size_t>(at)] = 1;
+            L.who[static_cast<std::size_t>(at)] = kWhoArm;
         }
+    }
+    {
+        std::vector<int> label;
+        m.pieces = static_cast<int>(pieces(s, label, &L.tether).size()) - 1;
     }
 
     // ---- what shows of it in the end: the pixels of every stem, of every mass and of every tier
@@ -888,11 +1124,32 @@ Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, Featur
         // (so many pixels on tiles of 16: as much of it on larger ones)
         const int area = std::max(1, S.T * S.T / 256), across = std::max(1, S.T / 16);
         for (std::size_t q = 0; q < sk.limbs.size(); ++q) {
-            if (sk.limbs[q].level == 0) ++m.stems, m.stems_clear += of_limb[q] >= 2 * across;
-            if (sk.limbs[q].level == 1 && !sk.limbs[q].spike) ++m.arms, m.arms_clear += of_limb[q] >= 2 * across;
+            const Limb& l = sk.limbs[q];
+            if (l.hidden) continue;
+            if (l.level == 0) ++m.stems, m.stems_clear += of_limb[q] >= 2 * across;
+            if (l.level == 1 && !l.spike && !l.stilt && !l.stalk) ++m.arms, m.arms_clear += of_limb[q] >= 2 * across;
         }
         for (const int n : of_mass) m.masses_clear += n >= 5 * area;
         for (const int n : of_tier) m.tiers_clear += n >= 3 * area;
+        // whose its pixels are, and those in the colour of a mark; the parts of the other kinds that show
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                if (!s.solid(x, y)) continue;
+                const int who = L.who[L.idx(x, y)];
+                if (who == kWhoBody) ++m.body_px;
+                else if (who == kWhoArm) ++m.arm_px;
+                else if (who == kWhoFoot) ++m.foot_px;
+                else if (who >= kWhoPart && who - kWhoPart < static_cast<int>(m.part_px.size())) ++m.part_px[static_cast<std::size_t>(who - kWhoPart)];
+                m.mark_px += L.marked.at(x, y) != 0;
+            }
+        m.bodies = static_cast<int>(sk.bodies.size());
+        std::vector<uint8_t> seen(items.size(), 0);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const int o = hits[L.idx(x, y)].owner;
+                if (o >= 0 && s.solid(x, y) && L.who[L.idx(x, y)] == items[static_cast<std::size_t>(o)].whose) seen[static_cast<std::size_t>(o)] = 1;
+            }
+        for (const int id : body_item) m.bodies_drawn += id >= 0 && seen[static_cast<std::size_t>(id)];
     }
 
     // ---- its shadow on the ground, where nothing of it is drawn: the limbs' pixel by pixel, a core and a fringe
@@ -923,7 +1180,7 @@ Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, Featur
     int radius;
     if (!top) radius = shrub ? std::max(2, static_cast<int>(half * 2 / 3)) : S.px(6);
     else if (shrub) radius = std::max(2, static_cast<int>(half * 0.75));
-    else if (sk.masses.empty() && sk.tiers.empty()) radius = girth + S.px(4);
+    else if (sk.masses.empty() && sk.tiers.empty() && sk.bodies.empty() && sk.feet.empty()) radius = girth + S.px(4);
     else if (sk.masses.empty()) radius = std::min(S.px(24), static_cast<int>(half * 0.75));
     else radius = std::min(S.px(24), std::max(girth + S.px(3), static_cast<int>(half * 0.55)));
     if (sk.span > 0) radius = std::max(radius, rounded(sk.span * 0.5 * T) + girth);
@@ -935,6 +1192,11 @@ Drawn draw(const Scale& S, const PlantRecord& rec, const Skeleton& grown, Featur
     for (const Contact& c : out.contacts)
         for (int x = c.x0; x <= c.x1; ++x) m.stands = m.stands || s.solid(x, c.row);
     m.stands = m.stands && lowest - s.foot_y >= 0 && lowest - s.foot_y <= 1;
+    // (a plant that floats stands on nothing, by design: it is held over the ground under it by its gap)
+    if (sk.lift > 0) m.stands = true;
+    m.floats = sk.lift > 0;
+    for (const PlantPart& part : rec.bears) m.floats = m.floats || part.lift > 0;
+    out.tether = L.tether;
     if (measures) *measures = m;
     return out;
 }
@@ -962,7 +1224,7 @@ PlantReach plant_reach(const PlantRecord& rec) {
     const auto take = [&](const Skeleton& sk) {
         out.wide = std::max(out.wide, sk.right - sk.left + kReachMargin);
         out.tall = std::max(out.tall, sk.top + 0.5 * (sk.front - sk.back) + kReachMargin);
-        out.parts = std::max(out.parts, static_cast<int>(sk.masses.size() + sk.tiers.size()));
+        out.parts = std::max(out.parts, static_cast<int>(sk.masses.size() + sk.tiers.size() + sk.bodies.size()));
         out.limbs = std::max(out.limbs, static_cast<int>(sk.limbs.size()));
     };
     take(grow_plant(rec, FeatureRng(0, salt("flora fault")), kIndividuals - 1, 1.0));
@@ -970,8 +1232,8 @@ PlantReach plant_reach(const PlantRecord& rec) {
     return out;
 }
 
-Sprite draw_individual(const Scale& S, const PlantRecord& rec, const Skeleton& sk, FeatureRng r, View view, Dress dress, const Style& style, int* radius, PlantMeasures* measures) {
-    Drawn d = draw(S, rec, sk, r, view, dress == kInSnow, style, measures);
+Sprite draw_individual(const Scale& S, const PlantRecord& rec, const Skeleton& sk, FeatureRng r, View view, Dress dress, const Style& style, int* radius, PlantMeasures* measures, bool dusk) {
+    Drawn d = draw(S, rec, sk, r, view, dress == kInSnow, style, measures, dusk);
     if (dress == kInGrass) dress_in_grass(S, d, r.fork(6));
     if (radius) *radius = d.radius;
     return d.s;
@@ -980,7 +1242,7 @@ Sprite draw_individual(const Scale& S, const PlantRecord& rec, const Skeleton& s
 KindRule flora_rule(const PlantRecord& rec, View view) {
     const bool shrub = rec.habit == PlantHabit::shrub;
     bool tiers = false, masses = false;
-    for (const PlantPart& p : rec.bears) (p.kind == PlantPartKind::tiers ? tiers : masses) = true;
+    for (const PlantPart& p : rec.bears) (p.kind == PlantPartKind::tiers ? tiers : masses) = true;  // (any other kind counts with the masses)
     KindRule rule{};
     rule.name = rec.name.c_str();
     // its field of drifts is its own, by its name: the order of a flora does not move the others (the four known
@@ -989,7 +1251,9 @@ KindRule flora_rule(const PlantRecord& rec, View view) {
     rule.drift = 16 + static_cast<int>(salt(rec.name) % 4096);
     for (int k = 0; k < 4; ++k)
         if (rec.name == kKnown[k]) rule.drift = 9 + k;
-    rule.order = shrub ? 10 : 13;
+    // (plants are of one order, whatever their habit: where two want the same room neither habit wins, so that a full
+    // stand is shared by the shares of its species, its shrubs among its trees)
+    rule.order = 13;
     rule.hangs = 0;
     rule.family = shrub ? 3 : (tiers ? 2 : (masses ? 1 : 4));
     if (view == View::top) {
@@ -1015,6 +1279,7 @@ void make_flora(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint
     const uint8_t bare = dress_bit(kBare), grassy = dress_bit(kInGrass), snowy = dress_bit(kInSnow);
     const Style& style = style_of(tint);
     const bool top = view == View::top;
+    const bool dusk = biome_of(tint).lamps;  // (what glows is brighter at dusk, as the lamps are lit)
     for (std::size_t f = 0; f < flora.size(); ++f) {
         const PlantRecord& rec = flora[f].plant;
         const bool leafy = !rec.bears.empty();
@@ -1023,7 +1288,7 @@ void make_flora(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint
         for (int i = 0; i < kIndividuals; ++i) {
             const FeatureRng r = individual_rng(rec, seed, i);
             const Skeleton sk = grow_plant(rec, r.fork(1), i);
-            Drawn d = draw(S, rec, sk, r.fork(2), view, false, style, nullptr);
+            Drawn d = draw(S, rec, sk, r.fork(2), view, false, style, nullptr, dusk);
             // on bare ground (a plant without leaves stands in the snow as it stands on bare ground); in the side view
             // only what grows from bare earth
             if (top || deep) add(S, out, d.s, inks, tint, rec.name.c_str(), kind + static_cast<int>(f), in_snow && !leafy ? bare | snowy : bare, d.radius, false);
@@ -1039,7 +1304,7 @@ void make_flora(std::vector<Made>& out, const Inks& inks, const Tint& tint, uint
         for (int i = 0; i < kIndividuals; ++i) {
             const FeatureRng r = individual_rng(rec, seed, i);
             const Skeleton sk = grow_plant(rec, r.fork(1), i);
-            const Drawn d = draw(S, rec, sk, r.fork(2), view, true, style, nullptr);
+            const Drawn d = draw(S, rec, sk, r.fork(2), view, true, style, nullptr, dusk);
             add(S, out, d.s, inks, tint, rec.name.c_str(), kind + static_cast<int>(f), snowy, d.radius, false);
         }
     }
@@ -1060,19 +1325,42 @@ std::string plant_drawn_fault(const PlantRecord& rec, uint64_t seed) {
                 const FeatureRng r = individual_rng(rec, seed, i);
                 const Skeleton sk = grow_plant(rec, r.fork(1), i);
                 PlantMeasures m;
-                const Drawn d = draw(S, rec, sk, r.fork(2), view, false, plain, &m);
+                const Drawn d = draw(S, rec, sk, r.fork(2), view, false, plain, &m, false);
                 const std::string who = "individual " + std::to_string(i) + " on tiles of " + std::to_string(tile) + (view == View::top ? ", top-down" : ", from the side");
-                std::vector<int> label;
-                const int count = static_cast<int>(pieces(d.s, label).size()) - 1;
+                // (what floats by design hangs together with what carries it by its gap)
+                const int count = m.pieces;
                 if (count == 0) return who + ": nothing is drawn of it";
                 if (count != 1) return who + ": it falls into " + std::to_string(count) + " pieces";
                 if (!m.stands) return who + ": it does not stand on its foot";
-                if (m.limbs_drawn != m.limbs || m.thinnest < 1) return who + ": a limb is lost";
+                if (m.limbs_drawn != m.limbs || (m.limbs > 0 && m.thinnest < 1)) return who + ": a limb is lost";
                 int x0 = d.s.w(), x1 = -1, y0 = d.s.h(), y1 = -1;
                 for (int y = 0; y < d.s.h(); ++y)
                     for (int x = 0; x < d.s.w(); ++x)
                         if (d.s.solid(x, y)) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
                 if (x1 - x0 + 1 > kPlantWide * tile || y1 - y0 + 1 > kPlantTall * tile) return who + ": it is larger than the largest plant there may be";
+            }
+        }
+    return "";
+}
+
+std::string plant_broken(const PlantRecord& rec) {
+    using namespace detail;
+    const Tint classic{0, 0, 0};
+    const Style& plain = style_of(classic);
+    for (const int tile : {16, 24, 32})
+        for (const View view : {View::top, View::side}) {
+            const Scale S{tile};
+            for (int i = 0; i < kIndividuals; ++i) {
+                const FeatureRng r = individual_rng(rec, 0, i);
+                const Skeleton sk = grow_plant(rec, r.fork(1), i);
+                const Drawn d = draw(S, rec, sk, r.fork(2), view, false, plain, nullptr, false);
+                const std::string who = "individual " + std::to_string(i) + " on tiles of " + std::to_string(tile) + (view == View::top ? ", top-down" : ", from the side");
+                int x0 = d.s.w(), x1 = -1, y0 = d.s.h(), y1 = -1;
+                for (int y = 0; y < d.s.h(); ++y)
+                    for (int x = 0; x < d.s.w(); ++x)
+                        if (d.s.solid(x, y)) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+                if (x1 < 0) return who + ": nothing is drawn of it";
+                if (x1 - x0 + 1 > kPlantWide * tile || y1 - y0 + 1 > kPlantTall * tile) return who + ": it is larger than the detail layer places";
             }
         }
     return "";
@@ -1087,8 +1375,8 @@ std::string plant_shows_fault(const PlantRecord& rec, uint64_t seed) {
         const FeatureRng r = individual_rng(rec, seed, i);
         const Skeleton sk = grow_plant(rec, r.fork(1), i);
         PlantMeasures m, big;
-        draw(small, rec, sk, r.fork(2), View::top, false, plain, &m);
-        draw(large, rec, sk, r.fork(2), View::top, false, plain, &big);
+        draw(small, rec, sk, r.fork(2), View::top, false, plain, &m, false);
+        draw(large, rec, sk, r.fork(2), View::top, false, plain, &big, false);
         const std::string who = "individual " + std::to_string(i) + " on tiles of 16, top-down";
         // its skeleton: every stem of a shrub (or it is a heap of leaves); of a tree, something of it
         if (rec.habit == PlantHabit::shrub && m.stems_clear < m.stems) return who + ": " + std::to_string(m.stems - m.stems_clear) + " of its " + std::to_string(m.stems) + (m.stems - m.stems_clear == 1 ? " stems does not show" : " stems do not show");
@@ -1119,7 +1407,7 @@ PlantPicture draw_plant(const PlantRecord& rec, const Tint& tint, uint64_t seed,
     PlantMeasures m;
     int radius = 0;
     const Dress d = dress & kOnSnow ? kInSnow : (dress & kOnGrass ? kInGrass : kBare);
-    const Sprite s = draw_individual(S, rec, sk, r.fork(2), view, d, style_of(tint), &radius, &m);
+    const Sprite s = draw_individual(S, rec, sk, r.fork(2), view, d, style_of(tint), &radius, &m, biome_of(tint).lamps);
     PlantPicture out;
     std::vector<Made> made;
     add(S, made, s, ink, tint, rec.name.c_str(), 0, dress, radius, false);
@@ -1134,6 +1422,9 @@ PlantPicture draw_plant(const PlantRecord& rec, const Tint& tint, uint64_t seed,
     out.stems = m.stems, out.stems_clear = m.stems_clear, out.masses_clear = m.masses_clear, out.tiers_clear = m.tiers_clear;
     out.arms = m.arms, out.arms_clear = m.arms_clear;
     out.bark = m.bark, out.leaf = m.leaf, out.fruit = m.fruit;
+    out.bodies = m.bodies, out.bodies_drawn = m.bodies_drawn;
+    out.body_px = m.body_px, out.arm_px = m.arm_px, out.foot_px = m.foot_px, out.mark_px = m.mark_px, out.part_px = m.part_px;
+    out.floats = m.floats;
     out.height = m.height;
     // what its ink is: its pieces, its reach
     int x0 = s.w(), x1 = -1, y0 = s.h(), y1 = -1, shadow_x = -1;
@@ -1143,8 +1434,8 @@ PlantPicture draw_plant(const PlantRecord& rec, const Tint& tint, uint64_t seed,
             if (!s.solid(x, y)) continue;
             x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
         }
-    std::vector<int> label;
-    out.pieces = static_cast<int>(pieces(s, label).size()) - 1;
+    // (its pieces, with what floats by design held to what carries it: the measure of the picture undressed)
+    out.pieces = m.pieces;
     if (x1 >= 0) {
         out.wide = (x1 - x0 + 1) / static_cast<double>(tile);
         out.tall = (y1 - y0 + 1) / static_cast<double>(tile);
